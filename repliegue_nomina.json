@@ -1,0 +1,958 @@
+{
+  "vinculacion_abierta": false,
+  "last_update_id": 0,
+  "personal": [
+    {
+      "numero": 1,
+      "nombre": "CNEL OSMAN MUÑOZ GARCIA",
+      "cedula": "13770741",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 2,
+      "nombre": "TCNEL LEO MATOS CAPAGNO",
+      "cedula": "15076121",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 3,
+      "nombre": "TCNEL JOSE MIERES ACOSTA",
+      "cedula": "13551820",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 4,
+      "nombre": "TCNEL HILDA MANRIQUE RUIZ",
+      "cedula": "17754879",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 5,
+      "nombre": "TCNEL LUIS RODRIGUEZ CONDE",
+      "cedula": "16318050",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 6,
+      "nombre": "MY JOSÉ NOGUERA VILLARREAL",
+      "cedula": "16862704",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 7,
+      "nombre": "CC AGUSTIN CHAVEZ URRIBARRI",
+      "cedula": "18370564",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 8,
+      "nombre": "CC WILMER FERRER OCHOA",
+      "cedula": "18302367",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 9,
+      "nombre": "CC NESTOR CHIRINOS DURAN",
+      "cedula": "18032056",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 10,
+      "nombre": "MY DOMINGO ZURITA HERNANDEZ",
+      "cedula": "16856414",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 11,
+      "nombre": "MY RONALD LOPEZ PALLARES",
+      "cedula": "15871314",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 12,
+      "nombre": "MY FRANCISCO ERCOLANO MORENO",
+      "cedula": "19317942",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 13,
+      "nombre": "CC RICARDO VEGA ALTUVE",
+      "cedula": "18966490",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 14,
+      "nombre": "MY ALBIS MACHADO CHOURIO",
+      "cedula": "19529292",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 15,
+      "nombre": "MY JHOAN JOSE PEREZ",
+      "cedula": "16154377",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 16,
+      "nombre": "CAP EDINSON ALFREDO PEÑA",
+      "cedula": "19788709",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 17,
+      "nombre": "TN OBNI CASTILLO NUÑEZ",
+      "cedula": "20143198",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 18,
+      "nombre": "CAP ELIANA PIRONA PIRELA",
+      "cedula": "20682190",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 19,
+      "nombre": "CAP DAVID TIGRERO CHIRINO",
+      "cedula": "19448989",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 20,
+      "nombre": "CAP JUAN CADENAS CORTEZ",
+      "cedula": "18911145",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 21,
+      "nombre": "CAP YULIMAR TALAVERA CHIRINOS",
+      "cedula": "20681252",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 22,
+      "nombre": "CAP ERICK MORA QUERO",
+      "cedula": "21449897",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 23,
+      "nombre": "CAP JUAN PINEDA AQUINO",
+      "cedula": "21021972",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 24,
+      "nombre": "CAP OMAR DELGADO HERNANDEZ",
+      "cedula": "17927251",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 25,
+      "nombre": "CAP YONNILIS ALVAREZ MANZANO",
+      "cedula": "24614037",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 26,
+      "nombre": "TN CARLOS ZORRILLA RIOS",
+      "cedula": "18312103",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 27,
+      "nombre": "CAP KLEIVER PEINADO ROJAS",
+      "cedula": "25220317",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 28,
+      "nombre": "CAP LUIS TORO CAMPO",
+      "cedula": "25226319",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 29,
+      "nombre": "TF JORGE RONDON MARCANO",
+      "cedula": "20376933",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 30,
+      "nombre": "TF JOSE MARICUTO BLANCO",
+      "cedula": "21362104",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 31,
+      "nombre": "PTTE ANGEL MERCADO BRICEÑO",
+      "cedula": "24276519",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 32,
+      "nombre": "PTTE SANDERSON PARRA VALERO",
+      "cedula": "25442707",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 33,
+      "nombre": "PTTE KEIBER RUIZ HERNANDEZ",
+      "cedula": "23563908",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 34,
+      "nombre": "PTTE ANTHONY CARDELLICCHIO PEREZ",
+      "cedula": "25948002",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 35,
+      "nombre": "TF ROSEMARY SOLORZANO AREVALO",
+      "cedula": "28142182",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 36,
+      "nombre": "PTTE ARGENIS AGUIRRE ESCALANTE",
+      "cedula": "24424143",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 37,
+      "nombre": "PTTE ELIMAR JASPE VALENCIA",
+      "cedula": "22039728",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 38,
+      "nombre": "PTTE VICTOR GONZALEZ REBOLLEDO",
+      "cedula": "26374638",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 39,
+      "nombre": "PTTE RAULYN MENDEZ",
+      "cedula": "14708990",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 40,
+      "nombre": "PTTE MAIRENE MIRANDA",
+      "cedula": "21531812",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 41,
+      "nombre": "PTTE ANGEL DIAZ OROZCO",
+      "cedula": "20949119",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 42,
+      "nombre": "TF ALESKA DIAZ SZABICS",
+      "cedula": "19250810",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 43,
+      "nombre": "TTE ANTHONY OLIVEROS SANCHEZ",
+      "cedula": "24424200",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 44,
+      "nombre": "TTE LUIS GONZALEZ SEQUERA",
+      "cedula": "30303155",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 45,
+      "nombre": "TTE EULIYIS FORNTADO ZUNIAGA",
+      "cedula": "21197093",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 46,
+      "nombre": "TTE JOBERTLIN YLARRAZA CLOSIER",
+      "cedula": "27407982",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 47,
+      "nombre": "TC KATERIN SABALA GALLARDO",
+      "cedula": "29769284",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 48,
+      "nombre": "TTE GRECIA BRANCHI MENDEZ",
+      "cedula": "24850897",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 49,
+      "nombre": "TTE ARLENIS ZUMETA HERNANDEZ",
+      "cedula": "29882955",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 50,
+      "nombre": "SM1 RUBEN CHAVEZ PEREZ",
+      "cedula": "17292320",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 51,
+      "nombre": "SM2 JHONY ESCALONA COLMENARES",
+      "cedula": "18548604",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 52,
+      "nombre": "SM2 ANDRY DOMINGUEZ",
+      "cedula": "18608143",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 53,
+      "nombre": "SM2 JOSE SOTO MOLINA",
+      "cedula": "19466437",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 54,
+      "nombre": "SM2 LUIS ROMERO VALERO",
+      "cedula": "19576509",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 55,
+      "nombre": "SM2 LUCY ROJAS BOADA",
+      "cedula": "19952076",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 56,
+      "nombre": "SM3 JAYSON BLANCO OROZCO",
+      "cedula": "24309169",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 57,
+      "nombre": "SM3 CARLOS ARIAS ERAILAN",
+      "cedula": "16101682",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 58,
+      "nombre": "SM3 MIGUEL PIRELA CLAVEL",
+      "cedula": "18284303",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 59,
+      "nombre": "SM3 KLEIVER FREITER BRAVO",
+      "cedula": "24174500",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 60,
+      "nombre": "S1 JOSE SOTO MOLINA",
+      "cedula": "26735723",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 61,
+      "nombre": "S1 JUAN USECHE HERNANDEZ",
+      "cedula": "23615017",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 62,
+      "nombre": "S1 RUBEN MARTINEZ RUDA",
+      "cedula": "20491920",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 63,
+      "nombre": "S1 YAIRIANA RANGEL HERNANDEZ",
+      "cedula": "26630409",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 64,
+      "nombre": "S1 LUIS HERNANDEZ YNAGA",
+      "cedula": "28541625",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 65,
+      "nombre": "S1 DOUGLAS ACOSTA COLMENARES",
+      "cedula": "30411118",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 66,
+      "nombre": "S1 CARLOS PADILLA SOTO",
+      "cedula": "20592344",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 67,
+      "nombre": "S1 XAVIER GUILLEN AMARISCUA",
+      "cedula": "21582301",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 68,
+      "nombre": "S2 JHILWI RODRIGUEZ CAMPOS",
+      "cedula": "26656016",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 69,
+      "nombre": "S2 CRUZ GALINDO CALDERON",
+      "cedula": "28632153",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 70,
+      "nombre": "S2 EIDY ALFIERI NADIEL",
+      "cedula": "27880628",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 71,
+      "nombre": "S2 CARLOS REYES GONZALEZ",
+      "cedula": "27742824",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 72,
+      "nombre": "S2 MISAEL BENJAMIN BENITEZ",
+      "cedula": "30011560",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 73,
+      "nombre": "S2 EDIVER ESCALONA ALVARADO",
+      "cedula": "31263008",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 74,
+      "nombre": "S2 EDUARD PARRA FUENTES",
+      "cedula": "30955469",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 75,
+      "nombre": "S2 JOSE ORTIZ SUMOZA",
+      "cedula": "34204175",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 76,
+      "nombre": "S2 JEFERSON ROMERO RODRIGUEZ",
+      "cedula": "30073349",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 77,
+      "nombre": "S2 LISANDRO LOPEZ RAMIREZ",
+      "cedula": "28012177",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 78,
+      "nombre": "S2 LUIS ARTEAGA LOPEZ",
+      "cedula": "32446210",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 79,
+      "nombre": "S2 LUIS MORENO",
+      "cedula": "25761379",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 80,
+      "nombre": "S2 JEFFERSON GOMEZ RUIZ",
+      "cedula": "28677962",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 81,
+      "nombre": "S2 SEBASTIAN OJEDA MEDINA",
+      "cedula": "32226239",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 82,
+      "nombre": "S2 CRISTHIAN MORENO JIMENEZ",
+      "cedula": "32827814",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 83,
+      "nombre": "S2 YHONDERVIS MORILLO GONZALEZ",
+      "cedula": "32875999",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 84,
+      "nombre": "S2 ANTONY MORILLO GONZALEZ",
+      "cedula": "32876033",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 85,
+      "nombre": "S2 ANTONY YZARRA BOHORQUEZ",
+      "cedula": "31118208",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 86,
+      "nombre": "S2 JHOAN DOMINGUEZ YEPEZ",
+      "cedula": "31146705",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 87,
+      "nombre": "S2 CRISOPHER CAPOTE CASTILLO",
+      "cedula": "31568417",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 88,
+      "nombre": "S2 JHON MENDOZA GALLARDO",
+      "cedula": "31568838",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 89,
+      "nombre": "S2LUIS FREITEZ ESCOVAR",
+      "cedula": "31569135",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 90,
+      "nombre": "S2 EDUARDO RODRIGUEZ DURAN",
+      "cedula": "31925846",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 91,
+      "nombre": "S2 FRAN PEREZ ESPINOZA",
+      "cedula": "32398800",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 92,
+      "nombre": "S2 JHONAIKER HERNANDEZ LOBATON",
+      "cedula": "32520146",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 93,
+      "nombre": "S2 GEIDERSON RODRIGUEZ PULGAR",
+      "cedula": "32674242",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 94,
+      "nombre": "S2 YONAIBER ECHEGARAY LOPEZ",
+      "cedula": "32693774",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 95,
+      "nombre": "S2 CRISTIAN CHIRINO GONZALEZ",
+      "cedula": "32874528",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 96,
+      "nombre": "S2 JAIVER ANDRADE PEREZ",
+      "cedula": "32906110",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 97,
+      "nombre": "S2 ALEXON PEREIRA GUTIERREZ",
+      "cedula": "33034720",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 98,
+      "nombre": "S2 FELIX SANCHEZ PEREZ",
+      "cedula": "33167388",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 99,
+      "nombre": "S2 JAINNER VERA TROCEL",
+      "cedula": "32396241",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 100,
+      "nombre": "S2 SHANNYEL VARGAS ESPARRAGOZA",
+      "cedula": "33438246",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 101,
+      "nombre": "S2 MOISES CONTRERAS ARROYO",
+      "cedula": "34247117",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 102,
+      "nombre": "S2 LEONALDO MOTA PADRON",
+      "cedula": "31828639",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 103,
+      "nombre": "S2 CARLOS ORELLANA TEJEDA",
+      "cedula": "32724684",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 104,
+      "nombre": "S2 CESAR TOVAR GONZALEZ",
+      "cedula": "32915196",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 105,
+      "nombre": "S2 WILMER ESPINOZA HENRIQUEZ",
+      "cedula": "33177027",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 106,
+      "nombre": "S2 RANDY MATERANO AZUAJE",
+      "cedula": "32443845",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 107,
+      "nombre": "S2 DIOSNEL GUTIERREZ YEPEZ",
+      "cedula": "31802715",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 108,
+      "nombre": "S2 MANUEL PETIT MARTINEZ",
+      "cedula": "32693223",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 109,
+      "nombre": "S2 ANDRY ALEJOS COBIS",
+      "cedula": "31693167",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 110,
+      "nombre": "S2 ALESSANDRO AGNELLO RODRIGUEZ",
+      "cedula": "31267161",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 111,
+      "nombre": "S2 LUIS ACEVEDO BASANTA",
+      "cedula": "31439386",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 112,
+      "nombre": "S2 ANGEL PIÑA MENDOZA",
+      "cedula": "31925963",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 113,
+      "nombre": "S2 ISACAR CASTILLO CALDARELLI",
+      "cedula": "31137584",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 114,
+      "nombre": "S2 ERIANNYER MARTINEZ MARQUEZ",
+      "cedula": "31975519",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 115,
+      "nombre": "S2 GABRIEL GONZALEZ HIGUERA",
+      "cedula": "32060326",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 116,
+      "nombre": "S2 YEIDER JUAREZ ALARZA",
+      "cedula": "32324182",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 117,
+      "nombre": "S2 AQUILES FIGUEROA MEZA",
+      "cedula": "32526834",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 118,
+      "nombre": "KLEIBER HIDALGO ROMERO",
+      "cedula": "32729267",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 119,
+      "nombre": "S2 MARCOS SALAZAR MURILLO",
+      "cedula": "32655884",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 120,
+      "nombre": "S2 LUIYERSON FERNANDEZ REVERON",
+      "cedula": "33512773",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 121,
+      "nombre": "S2 GABRIEL NAVARRO MEZA",
+      "cedula": "29708929",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 122,
+      "nombre": "S2 EDWUIN GARCIA URBINA",
+      "cedula": "30002120",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 123,
+      "nombre": "S2 HAIKER MARQUEZ RIVERO",
+      "cedula": "30942027",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 124,
+      "nombre": "S2 YILFREDO GUERRERO ARAUJO",
+      "cedula": "31569423",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 125,
+      "nombre": "S2 ENYER OLIVA RUIZ",
+      "cedula": "31948634",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 126,
+      "nombre": "S2 LIONER ROSALES MARTINEZ",
+      "cedula": "31975095",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 127,
+      "nombre": "S2 MANUEL LINARES ALBORNOZ",
+      "cedula": "32020389",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 128,
+      "nombre": "S2 FLAVIO PEDARZA HERNANDEZ",
+      "cedula": "32434128",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 129,
+      "nombre": "S2 DANIEL BRAZON PAEZ",
+      "cedula": "32491196",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 130,
+      "nombre": "S2 KEVIN GRATEROL BOGADO",
+      "cedula": "32978422",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 131,
+      "nombre": "S2 JHONATHAN PIRA SANCHEZ",
+      "cedula": "33386148",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 132,
+      "nombre": "S2 LEIBER REINA PEDROZA",
+      "cedula": "34483122",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 133,
+      "nombre": "S2 JESUS MORALES ALMEIDA",
+      "cedula": "36357099",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 134,
+      "nombre": "S2 JOSE AREVALO DIAZ",
+      "cedula": "36978062",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 135,
+      "nombre": "S2 JORDY DIAZ SANDREA",
+      "cedula": "32280177",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    },
+    {
+      "numero": 136,
+      "nombre": "S2 JONATHAN RODRIGUEZ GUEREZ",
+      "cedula": "32310187",
+      "cuadrilla": "USAR",
+      "chat_id": null
+    }
+  ]
+}
