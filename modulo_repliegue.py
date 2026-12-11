@@ -671,8 +671,246 @@ async def diagnostico_bot_repliegue():
     }
 
 
+import hashlib
+
+PLANTILLA_HTML_RUTA_VIVA = """<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>UTEE • Ruta Continua GPS</title>
+<style>
+  body { margin:0; padding:18px; background:#070b14; color:#f1f5f9; font-family:system-ui,-apple-system,sans-serif; display:flex; flex-direction:column; gap:14px; min-height:100vh; box-sizing:border-box; }
+  .card { background:#0f172a; border:1px solid #1e3a5f; border-radius:14px; padding:16px; box-shadow:0 8px 24px rgba(0,0,0,0.45); }
+  .tag { display:inline-block; padding:5px 10px; border-radius:999px; font-size:0.75rem; font-weight:800; letter-spacing:0.4px; }
+  .tag-on { background:rgba(0,230,118,0.18); color:#00e676; border:1px solid #00e676; }
+  .tag-wait { background:rgba(255,171,0,0.18); color:#ffab00; border:1px solid #ffab00; }
+  .tag-off { background:rgba(255,82,82,0.18); color:#ff8a80; border:1px solid #ff5252; }
+  .dist { font-size:2rem; font-weight:900; color:#38bdf8; margin:8px 0 4px; }
+  .meta { font-size:0.82rem; color:#94a3b8; line-height:1.45; }
+  .btn { width:100%; min-height:48px; border-radius:10px; border:none; font-size:0.9rem; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; text-decoration:none; box-sizing:border-box; }
+  .btn-start { background:linear-gradient(135deg,#0284c7,#0ea5e9); color:#fff; border:1px solid #7dd3fc; }
+  .btn-maps { background:#1e293b; color:#e2e8f0; border:1px solid #334155; }
+  .btn-stop { background:rgba(213,0,0,0.2); color:#ff8a80; border:1px solid #ff5252; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div style="font-size:0.75rem;color:#38bdf8;font-weight:800;">SALA SITUACIONAL UTEE • TELEMETRÍA GPS</div>
+    <h2 style="margin:6px 0 10px;font-size:1.1rem;">#__NUM__ · __NOMBRE__</h2>
+    <span id="badgeEstado" class="tag tag-wait">🛰️ INICIANDO GPS CONTINUO...</span>
+    <div id="txtDistancia" class="dist">-- m</div>
+    <div id="txtDetalle" class="meta">Mantenga esta pantalla activa mientras avanza hacia el Punto de Encuentro.</div>
+  </div>
+
+  <button type="button" id="btnIniciarGps" class="btn btn-start">🛰️ ACTIVAR / RECONECTAR RUTA CONTINUA</button>
+  <a id="btnGoogleMaps" href="__URL_GMAPS__" target="_blank" rel="noopener" class="btn btn-maps">🗺️ VER RUTA EN GOOGLE MAPS</a>
+  <button type="button" id="btnDetenerGps" class="btn btn-stop">⏹️ PAUSAR TRANSMISIÓN</button>
+
+<script>
+(function() {
+  const UNIDAD = __NUM__;
+  const FIRMA = "__FIRMA__";
+  let watchId = null;
+  let timerRespaldo = null;
+  let activo = true;
+  let pulsos = 0;
+  let ultimoEnvioMs = 0;
+
+  const badge = document.getElementById("badgeEstado");
+  const txtDist = document.getElementById("txtDistancia");
+  const txtDet = document.getElementById("txtDetalle");
+
+  async function mantenerPantallaActiva() {
+    try { if (navigator.wakeLock) await navigator.wakeLock.request("screen"); } catch (_) {}
+  }
+
+  async function enviarCoordenada(pos) {
+    if (!activo || !pos || !pos.coords) return;
+    const ahora = Date.now();
+    if (ahora - ultimoEnvioMs < 2800) return;
+    ultimoEnvioMs = ahora;
+
+    const lat = pos.coords.latitude;
+    const lng = pos.coords.longitude;
+    const acc = pos.coords.accuracy || 15;
+
+    try {
+      const r = await fetch("/api/repliegue/pulso-vivo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ u: UNIDAD, k: FIRMA, lat: lat, lng: lng, acc: acc })
+      });
+      const d = await r.json();
+      if (!d.activo) {
+        detener("REPLIEGUE FINALIZADO POR EL COMANDANTE");
+        return;
+      }
+      pulsos++;
+      const hora = new Date().toLocaleTimeString("es-VE");
+      if (d.estado === "seguro") {
+        badge.className = "tag tag-on";
+        badge.textContent = "🟢 EN PUNTO DE ENCUENTRO SEGURO";
+        txtDist.style.color = "#00e676";
+      } else {
+        badge.className = "tag tag-on";
+        badge.textContent = "🟢 TRANSMITIENDO RUTA EN VIVO";
+        txtDist.style.color = "#38bdf8";
+      }
+      txtDist.textContent = Math.round(d.distancia_m) + " m al PE";
+      txtDet.innerHTML =
+        "<b>Pulsos enviados:</b> " + pulsos + " • <b>Hora:</b> " + hora + "<br>" +
+        "<b>GPS:</b> " + lat.toFixed(5) + ", " + lng.toFixed(5) + " (±" + Math.round(acc) + " m)";
+    } catch (e) {
+      badge.className = "tag tag-wait";
+      badge.textContent = "⚠️ REINTENTANDO SEÑAL...";
+    }
+  }
+
+  function errorGps(err) {
+    badge.className = "tag tag-off";
+    badge.textContent = "⚠️ PULSE EL BOTÓN AZUL Y PERMITA EL GPS";
+    txtDet.textContent = "Active la Ubicación del teléfono y pulse 'Activar / Reconectar Ruta Continua'.";
+  }
+
+  function iniciar() {
+    if (!navigator.geolocation) {
+      badge.className = "tag tag-off";
+      badge.textContent = "⛔ GPS NO DISPONIBLE EN ESTE NAVEGADOR";
+      return;
+    }
+    activo = true;
+    mantenerPantallaActiva();
+    badge.className = "tag tag-wait";
+    badge.textContent = "🛰️ CONECTANDO SATÉLITES GPS...";
+    if (watchId !== null) { try { navigator.geolocation.clearWatch(watchId); } catch (_) {} }
+    watchId = navigator.geolocation.watchPosition(enviarCoordenada, errorGps, {
+      enableHighAccuracy: true,
+      maximumAge: 2000,
+      timeout: 10000
+    });
+    if (timerRespaldo) clearInterval(timerRespaldo);
+    timerRespaldo = setInterval(() => {
+      if (!activo) return;
+      if (Date.now() - ultimoEnvioMs > 4500) {
+        navigator.geolocation.getCurrentPosition(enviarCoordenada, () => {}, {
+          enableHighAccuracy: true,
+          timeout: 8000
+        });
+      }
+    }, 5000);
+  }
+
+  function detener(motivo) {
+    activo = false;
+    if (watchId !== null) { try { navigator.geolocation.clearWatch(watchId); } catch (_) {} watchId = null; }
+    if (timerRespaldo) { clearInterval(timerRespaldo); timerRespaldo = null; }
+    badge.className = "tag tag-off";
+    badge.textContent = "⏹️ " + (motivo || "TRANSMISIÓN EN PAUSA");
+  }
+
+  document.getElementById("btnIniciarGps").addEventListener("click", iniciar);
+  document.getElementById("btnDetenerGps").addEventListener("click", () => detener("TRANSMISIÓN PAUSADA POR EL USUARIO"));
+  iniciar();
+})();
+</script>
+</body>
+</html>"""
+
+
+def _firma_rastreo_unidad(numero: int, chat_id: Any) -> str:
+    semilla = f"utee-ruta-{int(numero)}-{chat_id}-{CLAVE_CREADOR}"
+    return hashlib.sha256(semilla.encode("utf-8")).hexdigest()[:16]
+
+
+class PulsoGpsVivo(BaseModel):
+    u: int
+    k: str
+    lat: float
+    lng: float
+    acc: float = 15.0
+
+
+@router_repliegue.get("/rastreo-vivo")
+async def pagina_rastreo_continuo_movil(u: int, k: str):
+    nomina = cargar_nomina()
+    efectivo = next((p for p in nomina.get("personal", []) if int(p.get("numero", 0)) == int(u)), None)
+    if not efectivo or not efectivo.get("chat_id") or _firma_rastreo_unidad(u, efectivo["chat_id"]) != k:
+        return Response(
+            "<h3 style='font-family:sans-serif;color:#ff5252;background:#070b14;padding:24px;'>⛔ Enlace táctico inválido o vencido.</h3>",
+            media_type="text/html; charset=utf-8",
+            status_code=403,
+        )
+    estado = cargar_estado()
+    pe = estado.get("punto_encuentro") or {}
+    lat_pe = pe.get("lat", 10.4806)
+    lng_pe = pe.get("lng", -66.9036)
+    url_gmaps = f"https://www.google.com/maps/dir/?api=1&destination={lat_pe},{lng_pe}&travelmode=driving"
+    html = (
+        PLANTILLA_HTML_RUTA_VIVA
+        .replace("__NUM__", str(int(efectivo["numero"])))
+        .replace("__NOMBRE__", str(efectivo.get("nombre", "Efectivo UTEE")))
+        .replace("__FIRMA__", k)
+        .replace("__URL_GMAPS__", url_gmaps)
+    )
+    return Response(html, media_type="text/html; charset=utf-8")
+
+
+@router_repliegue.post("/pulso-vivo")
+async def recibir_pulso_ruta_continua(datos: PulsoGpsVivo):
+    nomina = cargar_nomina()
+    rescatista = next((p for p in nomina.get("personal", []) if int(p.get("numero", 0)) == int(datos.u)), None)
+    if not rescatista or not rescatista.get("chat_id") or _firma_rastreo_unidad(datos.u, rescatista["chat_id"]) != datos.k:
+        raise HTTPException(status_code=403, detail="No autorizado")
+
+    estado = cargar_estado()
+    pe = estado.get("punto_encuentro")
+    if not estado.get("activo") or not pe:
+        return {"ok": True, "activo": False}
+
+    dist = round(calcular_distancia_m(datos.lat, datos.lng, float(pe["lat"]), float(pe["lng"])), 1)
+    clave = str(rescatista["numero"])
+    actual = estado.get("posiciones", {}).get(clave, {"ruta": []})
+    ya_seguro = actual.get("estado") == "seguro"
+    ruta = actual.get("ruta", [])
+    if not ruta or calcular_distancia_m(ruta[-1][0], ruta[-1][1], datos.lat, datos.lng) >= 2.5:
+        ruta.append([datos.lat, datos.lng])
+
+    en_seguro = dist <= RADIO_PUNTO_SEGURO_M
+    estado.setdefault("posiciones", {})[clave] = {
+        "numero": rescatista["numero"],
+        "nombre": rescatista["nombre"],
+        "cuadrilla": rescatista.get("cuadrilla", ""),
+        "lat": datos.lat,
+        "lng": datos.lng,
+        "distancia_m": dist,
+        "estado": "seguro" if en_seguro else "en_ruta",
+        "modo": "Tiempo real",
+        "ts": int(time.time()),
+        "ruta": ruta[-250:],
+    }
+    guardar_estado(estado)
+
+    if en_seguro and not ya_seguro and _bot_configurado():
+        await tg_api("sendMessage", {
+            "chat_id": rescatista["chat_id"],
+            "text": "🟢 LLEGADA CONFIRMADA AL PUNTO DE ENCUENTRO (Ruta continua GPS)."
+        })
+
+    return {
+        "ok": True,
+        "activo": True,
+        "distancia_m": dist,
+        "estado": "seguro" if en_seguro else "en_ruta",
+    }
+
+
 @router_repliegue.post("/activar")
-async def activar_orden_repliegue(orden: OrdenRepliegue, x_clave_comandante: Optional[str] = Header(default=None)):
+async def activar_orden_repliegue(
+    orden: OrdenRepliegue,
+    request: Request,
+    x_clave_comandante: Optional[str] = Header(default=None),
+):
     verificar_comandante(x_clave_comandante)
     estado = {
         "activo": True,
@@ -687,44 +925,68 @@ async def activar_orden_repliegue(orden: OrdenRepliegue, x_clave_comandante: Opt
     guardar_estado(estado)
     despertar_bot_si_requerido()
 
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip()
+    es_local = (not host) or ("127.0.0.1" in host) or ("localhost" in host) or host.startswith("192.168.") or host.startswith("10.")
+    if es_local:
+        base_publica = os.getenv("UTEE_PUBLIC_URL", "https://sala-situacional-utee.onrender.com").rstrip("/")
+    else:
+        base_publica = f"https://{host}" if "onrender.com" in host else f"{proto}://{host}"
+
     nomina = cargar_nomina()
     con_cid = [p for p in nomina.get("personal", []) if p.get("chat_id")]
     enviados = 0
     errores = []
 
     if _bot_configurado():
-        teclado_gps = {
+        teclado_pulso = {
             "keyboard": [[{"text": "📍 REPORTAR POSICIÓN (PULSO GPS)", "request_location": True}]],
             "resize_keyboard": True,
-            "is_persistent": True,
+            "is_persistent": False,
             "one_time_keyboard": False
         }
+        url_gmaps = f"https://www.google.com/maps/dir/?api=1&destination={orden.lat},{orden.lng}&travelmode=driving"
+
         for p in con_cid:
             cid = p.get("chat_id")
             es_privado = str(cid).lstrip("-").isdigit() and not str(cid).startswith("-")
+            firma = _firma_rastreo_unidad(int(p["numero"]), cid)
+            url_ruta_viva = f"{base_publica}/api/repliegue/rastreo-vivo?u={p['numero']}&k={firma}"
+
             texto_alerta = (
                 f"🚨 ORDEN DE REPLIEGUE INMEDIATO — UTEE\n"
                 f"Unidad: #{p['numero']} · {p['nombre']}\n\n"
                 f"Diríjase de inmediato al Punto de Encuentro fijado por el Comandante.\n"
-                f"📍 Coordenadas PE: {orden.lat:.5f}, {orden.lng:.5f}\n"
-                f"🗺️ Google Maps: https://www.google.com/maps?q={orden.lat},{orden.lng}\n\n"
-                f"• Batería baja: pulse el botón '📍 REPORTAR POSICIÓN (PULSO GPS)' abajo.\n"
-                f"• Ruta continua: toque el clip (📎) → Ubicación → Tiempo real."
+                f"📍 Coordenadas PE: {orden.lat:.5f}, {orden.lng:.5f}\n\n"
+                f"• Ruta continua automática: toque el botón '🛰️ ACTIVAR RUTA CONTINUA (1 CLIC)' aquí abajo.\n"
+                f"• Ahorro de batería: use '📍 REPORTAR POSICIÓN (PULSO GPS)' en la barra inferior."
             )
-            payload_msg: Dict[str, Any] = {"chat_id": cid, "text": texto_alerta}
-            if es_privado:
-                payload_msg["reply_markup"] = teclado_gps
+            botones_inline = {
+                "inline_keyboard": [
+                    [{"text": "🛰️ ACTIVAR RUTA CONTINUA EN VIVO (1 CLIC)", "url": url_ruta_viva}],
+                    [{"text": "🗺️ NAVEGAR AL PUNTO EN GOOGLE MAPS", "url": url_gmaps}],
+                ]
+            }
 
-            r_msg = await tg_api("sendMessage", payload_msg)
-            if not r_msg.get("ok") and "reply_markup" in payload_msg:
+            r_msg = await tg_api("sendMessage", {
+                "chat_id": cid,
+                "text": texto_alerta,
+                "reply_markup": botones_inline
+            })
+            if not r_msg.get("ok"):
                 r_msg = await tg_api("sendMessage", {"chat_id": cid, "text": texto_alerta})
 
             if r_msg.get("ok"):
-                await tg_api("sendLocation", {
+                payload_loc: Dict[str, Any] = {
                     "chat_id": cid,
                     "latitude": orden.lat,
                     "longitude": orden.lng
-                })
+                }
+                if es_privado:
+                    payload_loc["reply_markup"] = teclado_pulso
+                r_loc = await tg_api("sendLocation", payload_loc)
+                if not r_loc.get("ok") and "reply_markup" in payload_loc:
+                    await tg_api("sendLocation", {"chat_id": cid, "latitude": orden.lat, "longitude": orden.lng})
                 enviados += 1
             else:
                 errores.append(f"#{p['numero']}: {r_msg.get('error', 'Error desconocido')}")
