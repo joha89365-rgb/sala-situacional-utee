@@ -612,6 +612,65 @@ async def cambiar_candado_vinculacion(abrir: int, x_clave_creador: Optional[str]
     return {"ok": True, "vinculacion_abierta": nomina["vinculacion_abierta"]}
 
 
+import urllib.error
+
+REPLIEGUE_BOT_TOKEN = (REPLIEGUE_BOT_TOKEN or "").strip().strip('"').strip("'")
+
+
+def _tg_request_sync(metodo: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    if not _bot_configurado():
+        return {"ok": False, "error": "Token REPLIEGUE_BOT_TOKEN pendiente"}
+    url = f"https://api.telegram.org/bot{REPLIEGUE_BOT_TOKEN}/{metodo}"
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detalle = str(e)
+        try:
+            raw_err = e.read().decode("utf-8", errors="ignore")
+            data_err = json.loads(raw_err)
+            detalle = data_err.get("description") or raw_err or str(e)
+        except Exception:
+            pass
+        print(f"[REPLIEGUE TG ERROR {metodo}] HTTP {e.code}: {detalle}")
+        return {"ok": False, "error_code": e.code, "error": detalle}
+    except Exception as e:
+        print(f"[REPLIEGUE TG EXCEPCION {metodo}] {e}")
+        return {"ok": False, "error": str(e)}
+
+
+@router_repliegue.get("/diagnostico-bot")
+async def diagnostico_bot_repliegue():
+    info_me = await tg_api("getMe", {}) if _bot_configurado() else {"ok": False, "error": "Sin token"}
+    bot_data = info_me.get("result") or {}
+    nomina = cargar_nomina()
+    vinculados = [
+        {
+            "numero": p.get("numero"),
+            "nombre": p.get("nombre"),
+            "chat_id": p.get("chat_id"),
+            "tipo_chat": (
+                "GRUPO (no soporta botón GPS; re-vincular en chat privado)"
+                if str(p.get("chat_id", "")).startswith("-")
+                else "PRIVADO OK"
+            ),
+        }
+        for p in nomina.get("personal", [])
+        if p.get("chat_id")
+    ]
+    return {
+        "bot_conectado": bool(info_me.get("ok")),
+        "bot_username": f"@{bot_data.get('username')}" if bot_data.get("username") else None,
+        "bot_nombre": bot_data.get("first_name"),
+        "error_telegram": None if info_me.get("ok") else info_me.get("error"),
+        "vinculacion_abierta": bool(nomina.get("vinculacion_abierta")),
+        "total_vinculados": len(vinculados),
+        "efectivos_vinculados": vinculados,
+    }
+
+
 @router_repliegue.post("/activar")
 async def activar_orden_repliegue(orden: OrdenRepliegue, x_clave_comandante: Optional[str] = Header(default=None)):
     verificar_comandante(x_clave_comandante)
@@ -629,35 +688,56 @@ async def activar_orden_repliegue(orden: OrdenRepliegue, x_clave_comandante: Opt
     despertar_bot_si_requerido()
 
     nomina = cargar_nomina()
+    con_cid = [p for p in nomina.get("personal", []) if p.get("chat_id")]
     enviados = 0
+    errores = []
+
     if _bot_configurado():
         teclado_gps = {
             "keyboard": [[{"text": "📍 REPORTAR POSICIÓN (PULSO GPS)", "request_location": True}]],
             "resize_keyboard": True,
-            "persistent": True
+            "is_persistent": True,
+            "one_time_keyboard": False
         }
-        for p in nomina["personal"]:
+        for p in con_cid:
             cid = p.get("chat_id")
-            if cid:
-                await tg_api("sendMessage", {
-                    "chat_id": cid,
-                    "text": (
-                        f"🚨 ORDEN DE REPLIEGUE INMEDIATO — UTEE\n"
-                        f"Unidad: #{p['numero']} · {p['nombre']}\n\n"
-                        f"Diríjase de inmediato al Punto de Encuentro fijado por el Comandante.\n"
-                        f"• Batería baja: pulse el botón '📍 REPORTAR POSICIÓN' por tramos.\n"
-                        f"• Ruta continua: toque el clip (📎) -> Ubicación -> Tiempo real."
-                    ),
-                    "reply_markup": teclado_gps
-                })
+            es_privado = str(cid).lstrip("-").isdigit() and not str(cid).startswith("-")
+            texto_alerta = (
+                f"🚨 ORDEN DE REPLIEGUE INMEDIATO — UTEE\n"
+                f"Unidad: #{p['numero']} · {p['nombre']}\n\n"
+                f"Diríjase de inmediato al Punto de Encuentro fijado por el Comandante.\n"
+                f"📍 Coordenadas PE: {orden.lat:.5f}, {orden.lng:.5f}\n"
+                f"🗺️ Google Maps: https://www.google.com/maps?q={orden.lat},{orden.lng}\n\n"
+                f"• Batería baja: pulse el botón '📍 REPORTAR POSICIÓN (PULSO GPS)' abajo.\n"
+                f"• Ruta continua: toque el clip (📎) → Ubicación → Tiempo real."
+            )
+            payload_msg: Dict[str, Any] = {"chat_id": cid, "text": texto_alerta}
+            if es_privado:
+                payload_msg["reply_markup"] = teclado_gps
+
+            r_msg = await tg_api("sendMessage", payload_msg)
+            if not r_msg.get("ok") and "reply_markup" in payload_msg:
+                r_msg = await tg_api("sendMessage", {"chat_id": cid, "text": texto_alerta})
+
+            if r_msg.get("ok"):
                 await tg_api("sendLocation", {
                     "chat_id": cid,
                     "latitude": orden.lat,
                     "longitude": orden.lng
                 })
                 enviados += 1
+            else:
+                errores.append(f"#{p['numero']}: {r_msg.get('error', 'Error desconocido')}")
 
-    return {"ok": True, "alertados_telegram": enviados}
+    if con_cid and enviados == 0 and errores:
+        estado["activo"] = False
+        guardar_estado(estado)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Telegram rechazó la alerta ({'; '.join(errores[:2])}). Revise /api/repliegue/diagnostico-bot."
+        )
+
+    return {"ok": True, "alertados_telegram": enviados, "errores": errores}
 
 
 @router_repliegue.post("/finalizar")
