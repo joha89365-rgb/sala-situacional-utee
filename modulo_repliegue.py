@@ -499,47 +499,300 @@ def verificar_comandante(clave: Optional[str]) -> None:
 
 
 INTERVALO_POLLING_SEG = 2
+import re as _re
 
 PRE_HOOK_MAPA_UTEE_JS = r"""
-(function preCapturarLeafletUTEE() {
+(function preAislarCapasRepliegueUTEE() {
+    // 1. Inyectar reglas CSS antes de que repliegue_tactico.js dibuje cualquier pin
+    if (!document.getElementById("uteeEstilosSeparacionEstrictaV10")) {
+        const st = document.createElement("style");
+        st.id = "uteeEstilosSeparacionEstrictaV10";
+        st.textContent = `
+            [data-utee-pase-oculto="1"],
+            [data-utee-atenuar-oculto="1"],
+            #barraTacticaRepliegueUtee {
+                display: none !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
+            }
+            /* MAPA DE EVENTOS (por defecto): CERO elementos de repliegue visibles */
+            html body:not(.utee-vista-repliegue) [data-utee-es-repliegue="1"],
+            html body:not(.utee-vista-repliegue) .utee-icono-repliegue-origen,
+            html body:not(.utee-vista-repliegue) .utee-tooltip-repliegue-origen,
+            html body:not(.utee-vista-repliegue) #uteeResumenRepliegueBajoMapa {
+                display: none !important;
+                visibility: hidden !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+            }
+            /* REPLIEGUE INACTIVO O FINALIZADO: CERO elementos de repliegue en cualquier vista */
+            html body.utee-repliegue-inactivo [data-utee-es-repliegue="1"],
+            html body.utee-repliegue-inactivo .utee-icono-repliegue-origen,
+            html body.utee-repliegue-inactivo .utee-tooltip-repliegue-origen,
+            html body.utee-repliegue-inactivo #uteeResumenRepliegueBajoMapa {
+                display: none !important;
+                visibility: hidden !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+            }
+            /* VISTA EXCLUSIVA REPLIEGUE: CERO eventos visibles */
+            html body.utee-vista-repliegue [data-utee-es-evento="1"],
+            html body.utee-vista-repliegue #map .leaflet-marker-pane > *:not([data-utee-es-repliegue="1"]):not(.utee-icono-repliegue-origen),
+            html body.utee-vista-repliegue .leaflet-container .leaflet-marker-pane > *:not([data-utee-es-repliegue="1"]):not(.utee-icono-repliegue-origen),
+            html body.utee-vista-repliegue #map .leaflet-tooltip-pane > *:not([data-utee-es-repliegue="1"]):not(.utee-tooltip-repliegue-origen),
+            html body.utee-vista-repliegue .leaflet-container .leaflet-tooltip-pane > *:not([data-utee-es-repliegue="1"]):not(.utee-tooltip-repliegue-origen),
+            html body.utee-vista-repliegue #map .leaflet-popup-pane > *:not([data-utee-es-repliegue="1"]),
+            html body.utee-vista-repliegue #map .leaflet-shadow-pane > *,
+            html body.utee-vista-repliegue #map .leaflet-overlay-pane canvas,
+            html body.utee-vista-repliegue .leaflet-container .leaflet-overlay-pane canvas,
+            html body.utee-vista-repliegue #map .leaflet-overlay-pane svg path:not([data-utee-es-repliegue="1"]):not([data-utee-es-frontera="1"]),
+            html body.utee-vista-repliegue .leaflet-container .leaflet-overlay-pane svg path:not([data-utee-es-repliegue="1"]):not([data-utee-es-frontera="1"]) {
+                display: none !important;
+                visibility: hidden !important;
+                opacity: 0 !important;
+                pointer-events: none !important;
+            }
+        `;
+        (document.head || document.documentElement).appendChild(st);
+    }
+
+    function textoEsDeRepliegue(txt) {
+        const t = String(txt || "").trim();
+        if (!t) return false;
+        if (/^(#\d+|PE|🎯)$/i.test(t)) return true;
+        return /PUNTO DE ENCUENTRO|REPLIEGUE|#\d+\s*[·•|-]/i.test(t);
+    }
+
+    window._uteeClasificarCapaMapa = function clasificarCapa(layer) {
+        if (!layer) return;
+        const tipTxt = String(layer.getTooltip?.()?.getContent?.() || "");
+        const popTxt = String(layer.getPopup?.()?.getContent?.() || "");
+        const iconEl = layer._icon;
+        const iconCls = String(iconEl?.className || "");
+        const iconTxt = String(iconEl?.textContent || "").trim();
+        const esSimboloEvento = /^([STICVDFWO▲⚡🌊🔥🌪️🌋]|\d+)$/i.test(iconTxt);
+
+        const esRep = Boolean(
+            layer._uteeOrigenRepliegue ||
+            (!esSimboloEvento && (
+                /utee-icono-repliegue-origen|utee-pe-repliegue|utee-unidad-repliegue|repliegue/i.test(iconCls) ||
+                textoEsDeRepliegue(iconTxt) ||
+                textoEsDeRepliegue(tipTxt) ||
+                textoEsDeRepliegue(popTxt)
+            ))
+        );
+
+        if (esRep) {
+            layer._uteeOrigenRepliegue = true;
+            if (layer._icon) {
+                layer._icon.setAttribute("data-utee-es-repliegue", "1");
+                layer._icon.removeAttribute("data-utee-es-evento");
+            }
+            if (layer._path) {
+                layer._path.setAttribute("data-utee-es-repliegue", "1");
+                layer._path.removeAttribute("data-utee-es-evento");
+            }
+            const tEl = layer.getTooltip?.()?._container;
+            if (tEl) {
+                tEl.setAttribute("data-utee-es-repliegue", "1");
+                tEl.removeAttribute("data-utee-es-evento");
+            }
+            const pEl = layer.getPopup?.()?._container;
+            if (pEl) {
+                pEl.setAttribute("data-utee-es-repliegue", "1");
+                pEl.removeAttribute("data-utee-es-evento");
+            }
+            return;
+        }
+
+        const esFrontera = Boolean(
+            layer.feature && layer.feature.geometry && /Polygon/i.test(layer.feature.geometry.type || "")
+        );
+        if (esFrontera) {
+            if (layer._path) {
+                layer._path.setAttribute("data-utee-es-frontera", "1");
+                layer._path.removeAttribute("data-utee-es-evento");
+            }
+            return;
+        }
+
+        if (layer._icon) layer._icon.setAttribute("data-utee-es-evento", "1");
+        if (layer._path) layer._path.setAttribute("data-utee-es-evento", "1");
+        const tEv = layer.getTooltip?.()?._container;
+        if (tEv) tEv.setAttribute("data-utee-es-evento", "1");
+        const pEv = layer.getPopup?.()?._container;
+        if (pEv) pEv.setAttribute("data-utee-es-evento", "1");
+    };
+
+    window._uteeMarcarOrigenRepliegue = function marcarOrigenRepliegue(obj) {
+        if (!obj || (typeof obj !== "object" && typeof obj !== "function")) return obj;
+        obj._uteeOrigenRepliegue = true;
+
+        if (typeof obj.on === "function" && !obj._uteeHooksOrigenRep) {
+            obj._uteeHooksOrigenRep = true;
+            obj.on("add", function() { window._uteeClasificarCapaMapa(this); });
+            obj.on("tooltipopen", function(e) {
+                if (e?.tooltip?._container) {
+                    e.tooltip._container.setAttribute("data-utee-es-repliegue", "1");
+                    e.tooltip._container.removeAttribute("data-utee-es-evento");
+                }
+            });
+            obj.on("popupopen", function(e) {
+                if (e?.popup?._container) {
+                    e.popup._container.setAttribute("data-utee-es-repliegue", "1");
+                    e.popup._container.removeAttribute("data-utee-es-evento");
+                }
+            });
+        }
+
+        if (typeof obj.bindTooltip === "function" && !obj._uteeBindTipHook) {
+            obj._uteeBindTipHook = true;
+            const origBindTip = obj.bindTooltip;
+            obj.bindTooltip = function(content, options) {
+                const opts = Object.assign({}, options || {});
+                opts.className = ((opts.className || "") + " utee-tooltip-repliegue-origen").trim();
+                const res = origBindTip.call(this, content, opts);
+                window._uteeClasificarCapaMapa(this);
+                return res;
+            };
+        }
+
+        if (typeof obj.addLayer === "function" && !obj._uteeGrupoRepHook) {
+            obj._uteeGrupoRepHook = true;
+            if (typeof obj.eachLayer === "function") {
+                obj.eachLayer(function(ch) { marcarOrigenRepliegue(ch); });
+            }
+            const origAdd = obj.addLayer;
+            obj.addLayer = function(ch) {
+                marcarOrigenRepliegue(ch);
+                const r = origAdd.apply(this, arguments);
+                window._uteeClasificarCapaMapa(ch);
+                return r;
+            };
+        }
+
+        if (typeof obj.onAdd === "function" && typeof obj.getPosition === "function" && !obj._uteeCtrlRepHook) {
+            obj._uteeCtrlRepHook = true;
+            const origCtrlAdd = obj.onAdd;
+            obj.onAdd = function() {
+                const div = origCtrlAdd.apply(this, arguments);
+                if (div && div.setAttribute) {
+                    div.setAttribute("data-utee-pase-oculto", "1");
+                    div.setAttribute("data-utee-es-repliegue", "1");
+                }
+                return div;
+            };
+        }
+
+        window._uteeClasificarCapaMapa(obj);
+        return obj;
+    };
+
+    // Fábrica exclusiva para repliegue_tactico.js
+    window._L_REP = new Proxy({}, {
+        get: function(_, prop) {
+            const Lref = window.L;
+            if (!Lref) return undefined;
+            const orig = Lref[prop];
+            if (typeof orig !== "function") return orig;
+            return function(...args) {
+                if (prop === "divIcon") {
+                    const opts = Object.assign({}, args[0] || {});
+                    opts.className = ((opts.className || "") + " utee-icono-repliegue-origen").trim();
+                    args[0] = opts;
+                }
+                const res = orig.apply(Lref, args);
+                return window._uteeMarcarOrigenRepliegue(res);
+            };
+        }
+    });
+
+    function fijarInstanciaMapa(inst) {
+        if (!inst || typeof inst.addLayer !== "function" || typeof inst.eachLayer !== "function") return;
+        const eraNuevo = window._uteeLeafletReal !== inst;
+        window._uteeLeafletReal = window.mapaUTEE = inst;
+        try {
+            Object.defineProperty(window, "map", { value: inst, writable: true, configurable: true });
+        } catch (_) {
+            try { window.map = inst; } catch (__) {}
+        }
+        if (eraNuevo) {
+            inst.eachLayer(function(ly) { window._uteeClasificarCapaMapa(ly); });
+        }
+    }
+
     try {
         if (typeof map !== "undefined" && map && typeof map.addLayer === "function") {
-            window._uteeLeafletReal = window.mapaUTEE = map;
-            Object.defineProperty(window, "map", { value: map, writable: true, configurable: true });
+            fijarInstanciaMapa(map);
         }
     } catch (_) {}
-    if (window.L && L.Map && L.Map.prototype && !L.Map.prototype._uteePreHookV9) {
-        L.Map.prototype._uteePreHookV9 = true;
-        const fijar = function(inst) {
-            if (!inst || typeof inst.addLayer !== "function") return;
-            window._uteeLeafletReal = window.mapaUTEE = inst;
-            try {
-                Object.defineProperty(window, "map", { value: inst, writable: true, configurable: true });
-            } catch (_) {
-                try { window.map = inst; } catch (__) {}
-            }
-        };
+
+    if (window.L && L.Map && L.Map.prototype && !L.Map.prototype._uteePreHookV10) {
+        L.Map.prototype._uteePreHookV10 = true;
+
         if (typeof L.Map.addInitHook === "function") {
-            L.Map.addInitHook(function() { fijar(this); });
+            L.Map.addInitHook(function() { fijarInstanciaMapa(this); });
         }
-        ["invalidateSize", "setView", "eachLayer", "addLayer", "getCenter"].forEach(function(m) {
+
+        if (typeof L.Map.prototype._layerAdd === "function") {
+            const origLayerAdd = L.Map.prototype._layerAdd;
+            L.Map.prototype._layerAdd = function(e) {
+                fijarInstanciaMapa(this);
+                const r = origLayerAdd.apply(this, arguments);
+                if (e && e.layer) window._uteeClasificarCapaMapa(e.layer);
+                return r;
+            };
+        }
+
+        if (L.Tooltip && L.Tooltip.prototype && typeof L.Tooltip.prototype.onAdd === "function") {
+            const origTipAdd = L.Tooltip.prototype.onAdd;
+            L.Tooltip.prototype.onAdd = function(mp) {
+                const r = origTipAdd.apply(this, arguments);
+                if (this._container) {
+                    const esRep = Boolean(this._source?._uteeOrigenRepliegue || textoEsDeRepliegue(this._content));
+                    this._container.setAttribute(esRep ? "data-utee-es-repliegue" : "data-utee-es-evento", "1");
+                    this._container.removeAttribute(esRep ? "data-utee-es-evento" : "data-utee-es-repliegue");
+                }
+                return r;
+            };
+        }
+
+        if (L.Popup && L.Popup.prototype && typeof L.Popup.prototype.onAdd === "function") {
+            const origPopAdd = L.Popup.prototype.onAdd;
+            L.Popup.prototype.onAdd = function(mp) {
+                const r = origPopAdd.apply(this, arguments);
+                if (this._container) {
+                    const esRep = Boolean(this._source?._uteeOrigenRepliegue || textoEsDeRepliegue(this._content));
+                    this._container.setAttribute(esRep ? "data-utee-es-repliegue" : "data-utee-es-evento", "1");
+                    this._container.removeAttribute(esRep ? "data-utee-es-evento" : "data-utee-es-repliegue");
+                }
+                return r;
+            };
+        }
+
+        ["_onResize", "_handleDOMEvent", "invalidateSize", "setView", "eachLayer", "addLayer", "getCenter"].forEach(function(m) {
             const orig = L.Map.prototype[m];
             if (typeof orig === "function") {
                 L.Map.prototype[m] = function() {
-                    fijar(this);
+                    fijarInstanciaMapa(this);
                     return orig.apply(this, arguments);
                 };
             }
         });
+
         try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+        const mapDiv = document.querySelector(".leaflet-container");
+        if (mapDiv) {
+            try { mapDiv.dispatchEvent(new MouseEvent("mousemove")); } catch (_) {}
+        }
     }
 })();
 """
 
 PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
-(function configurarRepliegueDirectoYSoloRepliegueV9() {
-    if (window._uteeMapaSoloRepliegueV9) return;
-    window._uteeMapaSoloRepliegueV9 = true;
+(function configurarSeparacionTotalEventosYRepliegueV10() {
+    if (window._uteeMapaSoloRepliegueV10) return;
+    window._uteeMapaSoloRepliegueV10 = true;
 
     window._uteeRepliegueMovilV3Listo = true;
     window._uteeRepliegueWebV4Listo = true;
@@ -547,12 +800,14 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
     window._uteeRepliegueWebV6Listo = true;
     window._uteeMapaSoloRepliegueV7 = true;
     window._uteeMapaSoloRepliegueV8 = true;
+    window._uteeMapaSoloRepliegueV9 = true;
 
     const ROLES_ORDENAR_MOVIL = ["comandante"];
     const ROLES_ORDENAR_PC = ["comandante", "creador"];
     const ROLES_MAPA_MOVIL = ["comandante", "creador", "sala_situacional"];
     const ROLES_VER_REPLIEGUE = ["comandante", "creador", "segundo_comandante", "sala_situacional"];
 
+    // Por defecto SIEMPRE arranca en Mapa de Eventos (false = 0% repliegue visible)
     let soloRepliegueActivo = false;
     let esperandoToqueMapa = false;
     let ultimoDisparoMs = 0;
@@ -570,43 +825,19 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
     let marcadorPEPropio = null;
     let circuloPEPropio = null;
     let capasUnidadesPropias = [];
-    let observadorMapa = null;
     let clickMapaEnganchado = false;
     let rafPendiente = false;
-    let resizeInicialDisparado = false;
 
-    function inyectarEstilosTacticos() {
-        document.getElementById("uteeControlRepliegueYMapaMovilEstilos")?.remove();
-        document.getElementById("uteeEstilosSoloRepliegueV7")?.remove();
-        document.getElementById("uteeEstilosSoloRepliegueV8")?.remove();
+    function inyectarEstilosUI() {
+        ["uteeControlRepliegueYMapaMovilEstilos", "uteeEstilosSoloRepliegueV7", "uteeEstilosSoloRepliegueV8", "uteeEstilosSoloRepliegueV9"].forEach(id => {
+            document.getElementById(id)?.remove();
+        });
         document.getElementById("barraTacticaRepliegueUtee")?.remove();
 
-        if (document.getElementById("uteeEstilosSoloRepliegueV9")) return;
+        if (document.getElementById("uteeEstilosControlesRepliegueV10")) return;
         const st = document.createElement("style");
-        st.id = "uteeEstilosSoloRepliegueV9";
+        st.id = "uteeEstilosControlesRepliegueV10";
         st.textContent = `
-            [data-utee-pase-oculto="1"],
-            [data-utee-atenuar-oculto="1"],
-            #barraTacticaRepliegueUtee {
-                display: none !important;
-                visibility: hidden !important;
-                pointer-events: none !important;
-            }
-            html body.utee-modo-solo-repliegue #map .leaflet-marker-pane > *:not([data-utee-es-repliegue="1"]),
-            html body.utee-modo-solo-repliegue .leaflet-container .leaflet-marker-pane > *:not([data-utee-es-repliegue="1"]),
-            html body.utee-modo-solo-repliegue #map .leaflet-tooltip-pane > *:not([data-utee-es-repliegue="1"]),
-            html body.utee-modo-solo-repliegue .leaflet-container .leaflet-tooltip-pane > *:not([data-utee-es-repliegue="1"]),
-            html body.utee-modo-solo-repliegue #map .leaflet-popup-pane > *:not([data-utee-es-repliegue="1"]),
-            html body.utee-modo-solo-repliegue #map .leaflet-shadow-pane > *,
-            html body.utee-modo-solo-repliegue #map .leaflet-overlay-pane canvas,
-            html body.utee-modo-solo-repliegue .leaflet-container .leaflet-overlay-pane canvas,
-            html body.utee-modo-solo-repliegue #map .leaflet-overlay-pane svg path:not([data-utee-es-repliegue="1"]),
-            html body.utee-modo-solo-repliegue .leaflet-container .leaflet-overlay-pane svg path:not([data-utee-es-repliegue="1"]) {
-                display: none !important;
-                visibility: hidden !important;
-                opacity: 0 !important;
-                pointer-events: none !important;
-            }
             body.utee-seleccionando-pe .leaflet-container {
                 cursor: crosshair !important;
                 outline: 2px dashed #ffab00 !important;
@@ -665,7 +896,7 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             #btnUteeVistaSoloRepliegue.con-repliegue-activo:not(.activo-aislado) {
                 border-color: #ffd600;
                 color: #ffe57f;
-                box-shadow: 0 0 10px rgba(255, 214, 0, 0.28);
+                box-shadow: 0 0 10px rgba(255, 214, 0, 0.3);
             }
             #btnUteeVistaSoloRepliegue.activo-aislado {
                 background: linear-gradient(135deg, #065f46, #059669) !important;
@@ -703,7 +934,7 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
                 flex-wrap: wrap;
                 gap: 10px;
             }
-            #uteeResumenRepliegueBajoMapa.visible {
+            html body.utee-vista-repliegue:not(.utee-repliegue-inactivo) #uteeResumenRepliegueBajoMapa.visible {
                 display: flex;
             }
             @media (max-width: 950px) {
@@ -730,65 +961,16 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
                 }
             }
         `;
-        document.body ? document.body.appendChild(st) : document.head.appendChild(st);
-    }
-
-    function registrarMapaReal(inst) {
-        if (!inst || typeof inst.addLayer !== "function" || typeof inst.eachLayer !== "function") return null;
-        const eraNuevo = window._uteeLeafletReal !== inst;
-        window._uteeLeafletReal = inst;
-        window.mapaUTEE = inst;
-        try {
-            Object.defineProperty(window, "map", { value: inst, writable: true, configurable: true });
-        } catch (_) {
-            try { window.map = inst; } catch (__) {}
-        }
-        engancharClickSeleccionMapa();
-        conectarObservadorPanesMapa();
-        if (eraNuevo) programarActualizacionUI();
-        return inst;
+        (document.head || document.documentElement).appendChild(st);
     }
 
     function obtenerMapaLeaflet() {
         if (window._uteeLeafletReal && typeof window._uteeLeafletReal.eachLayer === "function") {
             return window._uteeLeafletReal;
         }
-        try {
-            if (typeof map !== "undefined" && map && typeof map.eachLayer === "function") {
-                return registrarMapaReal(map);
-            }
-        } catch (_) {}
-        try {
-            if (typeof mapaUTEE !== "undefined" && mapaUTEE && typeof mapaUTEE.eachLayer === "function") {
-                return registrarMapaReal(mapaUTEE);
-            }
-        } catch (_) {}
-
-        if (window.L && L.Map && L.Map.prototype && !L.Map.prototype._uteeHookV9) {
-            L.Map.prototype._uteeHookV9 = true;
-            if (typeof L.Map.addInitHook === "function") {
-                L.Map.addInitHook(function() { registrarMapaReal(this); });
-            }
-            ["invalidateSize", "setView", "eachLayer", "addLayer", "getCenter", "mouseEventToLatLng"].forEach(m => {
-                const orig = L.Map.prototype[m];
-                if (typeof orig === "function") {
-                    L.Map.prototype[m] = function() {
-                        registrarMapaReal(this);
-                        return orig.apply(this, arguments);
-                    };
-                }
-            });
-            if (L.Layer && L.Layer.prototype && typeof L.Layer.prototype.addTo === "function") {
-                const origAdd = L.Layer.prototype.addTo;
-                L.Layer.prototype.addTo = function(dest) {
-                    registrarMapaReal(dest);
-                    return origAdd.apply(this, arguments);
-                };
-            }
-        }
-        if (!window._uteeLeafletReal && !resizeInicialDisparado) {
-            resizeInicialDisparado = true;
-            try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+        const mapDiv = document.querySelector(".leaflet-container");
+        if (mapDiv) {
+            try { mapDiv.dispatchEvent(new MouseEvent("mousemove")); } catch (_) {}
         }
         return window._uteeLeafletReal || null;
     }
@@ -828,13 +1010,10 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
         const mSes = textoCabecera.match(/SESI[ÓO]N:\s*[^\n(]*\(([^)]+)\)/i);
         if (mSes) {
             const r = normalizarRol(mSes[1]);
-            if (r !== "invitado") {
-                return { rol: r, clave: buscarClavePorRol(r) };
-            }
+            if (r !== "invitado") return { rol: r, clave: buscarClavePorRol(r) };
         }
         const guardada = buscarClavePorRol("");
-        if (guardada) return guardada;
-        return { rol: "invitado", clave: "" };
+        return guardada || { rol: "invitado", clave: "" };
     }
 
     function construirHeadersRepliegue() {
@@ -860,39 +1039,64 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
         };
     }
 
+    function limpiarCapasRepliegueInactivas() {
+        const m = obtenerMapaLeaflet();
+        if (!m) return;
+
+        capasUnidadesPropias.forEach(c => { try { m.removeLayer(c); } catch (_) {} });
+        capasUnidadesPropias = [];
+        if (marcadorPEPropio) { try { m.removeLayer(marcadorPEPropio); } catch (_) {} marcadorPEPropio = null; }
+        if (circuloPEPropio) { try { m.removeLayer(circuloPEPropio); } catch (_) {} circuloPEPropio = null; }
+
+        if (!estadoCache.activo) {
+            const capasBorrar = [];
+            m.eachLayer(function(ly) {
+                if (!ly || !ly._uteeOrigenRepliegue) return;
+                if (typeof ly.clearLayers === "function") {
+                    try { ly.clearLayers(); } catch (_) {}
+                } else {
+                    capasBorrar.push(ly);
+                }
+            });
+            capasBorrar.forEach(ly => { try { m.removeLayer(ly); } catch (_) {} });
+        }
+    }
+
     function procesarDatosEstado(d) {
         if (!d || typeof d !== "object") return;
         const antesActivo = estadoCache.activo;
         const nuevoActivo = Boolean(d.activo);
-        const pe = d.punto_encuentro || null;
+        const pe = nuevoActivo ? (d.punto_encuentro || null) : null;
         const lista = Array.isArray(d.personal) ? d.personal : [];
         const unidades = [];
         let enRuta = 0, seguros = 0, pendientes = 0;
 
-        lista.forEach(p => {
-            const rep = p?.reporte;
-            if (rep && rep.lat != null && (rep.lng != null || rep.lon != null)) {
-                unidades.push({
-                    numero: p.numero,
-                    nombre: p.nombre || "",
-                    estado: rep.estado || "en_ruta",
-                    distancia_m: rep.distancia_m || 0,
-                    lat: Number(rep.lat),
-                    lng: Number(rep.lng != null ? rep.lng : rep.lon),
-                    ruta: Array.isArray(rep.ruta) ? rep.ruta : []
-                });
-                if (rep.estado === "seguro") seguros++;
-                else enRuta++;
-            } else {
-                pendientes++;
-            }
-        });
+        if (nuevoActivo) {
+            lista.forEach(p => {
+                const rep = p?.reporte;
+                if (rep && rep.lat != null && (rep.lng != null || rep.lon != null)) {
+                    unidades.push({
+                        numero: p.numero,
+                        nombre: p.nombre || "",
+                        estado: rep.estado || "en_ruta",
+                        distancia_m: rep.distancia_m || 0,
+                        lat: Number(rep.lat),
+                        lng: Number(rep.lng != null ? rep.lng : rep.lon),
+                        ruta: Array.isArray(rep.ruta) ? rep.ruta : []
+                    });
+                    if (rep.estado === "seguro") seguros++;
+                    else enRuta++;
+                } else {
+                    pendientes++;
+                }
+            });
+        }
 
         estadoCache = {
             activo: nuevoActivo,
             pe: (pe && pe.lat != null && (pe.lng != null || pe.lon != null))
                 ? { lat: Number(pe.lat), lng: Number(pe.lng != null ? pe.lng : pe.lon) }
-                : (nuevoActivo ? estadoCache.pe : null),
+                : null,
             unidades: unidades,
             enRuta: enRuta,
             seguros: seguros,
@@ -900,14 +1104,15 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             alertados: nuevoActivo ? estadoCache.alertados : null
         };
 
-        if (antesActivo && !nuevoActivo && soloRepliegueActivo) {
-            soloRepliegueActivo = false;
+        if (!nuevoActivo) {
+            if (antesActivo) soloRepliegueActivo = false;
+            limpiarCapasRepliegueInactivas();
         }
         programarActualizacionUI();
     }
 
-    if (!window._uteeFetchV9Interceptado && typeof window.fetch === "function") {
-        window._uteeFetchV9Interceptado = true;
+    if (!window._uteeFetchV10Interceptado && typeof window.fetch === "function") {
+        window._uteeFetchV10Interceptado = true;
         const origFetch = window.fetch;
         window.fetch = async function(...args) {
             try {
@@ -937,10 +1142,7 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
         if (!ROLES_VER_REPLIEGUE.includes(rol)) return;
         try {
             const r = await fetch("/api/repliegue/estado", { headers: construirHeadersRepliegue() });
-            if (r.ok) {
-                const d = await r.json();
-                procesarDatosEstado(d);
-            }
+            if (r.ok) procesarDatosEstado(await r.json());
         } catch (_) {}
     }
 
@@ -954,7 +1156,7 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
                 try { panel.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (_) {}
             }
         }
-        sincronizarBotonesEncabezadoMapa();
+        ejecutarCicloUI();
     }
 
     async function emitirOrdenRepliegue(lat, lng, precisionM) {
@@ -969,6 +1171,7 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
         const precF = Number(precisionM || 15.0);
 
         if (!window.confirm("¿Confirmar ORDEN DE REPLIEGUE INMEDIATO hacia el Punto de Encuentro (" + latF.toFixed(5) + ", " + lngF.toFixed(5) + ")?")) {
+            ejecutarCicloUI();
             return;
         }
 
@@ -993,6 +1196,7 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
                 estadoCache.activo = false;
                 estadoCache.pe = null;
                 soloRepliegueActivo = false;
+                limpiarCapasRepliegueInactivas();
                 programarActualizacionUI();
                 window.alert("⛔ No se pudo activar el repliegue: " + (res.detail || ("Error HTTP " + r.status)));
                 return;
@@ -1001,9 +1205,9 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             estadoCache.alertados = env;
             await refrescarEstadoServidor();
             if (env > 0) {
-                window.alert("✅ Orden de Repliegue enviada por Telegram a " + env + " efectivo(s). Modo 'Solo Repliegue' activado en el mapa.");
+                window.alert("✅ Orden enviada por Telegram a " + env + " efectivo(s). Está en 'Mapa Repliegue'; pulse '🌐 Volver a Mapa de Eventos' cuando desee ver solo los eventos.");
             } else {
-                window.alert("⚠️ Punto de Encuentro activo en el mapa, pero hay 0 efectivos vinculados en la nómina actual de Render. Vincule con /vincular NUMERO CEDULA en '📋 Nómina Repliegue'.");
+                window.alert("⚠️ Punto de Encuentro activo en 'Mapa Repliegue', pero hay 0 efectivos vinculados en Nómina Repliegue.");
             }
         } catch (err) {
             window.alert("⚠️ Error de red al activar repliegue: " + err);
@@ -1031,7 +1235,7 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
 
         estadoCache = { activo: false, pe: null, unidades: [], enRuta: 0, seguros: 0, pendientes: 0, alertados: null };
         soloRepliegueActivo = false;
-        limpiarCapasPropias();
+        limpiarCapasRepliegueInactivas();
         await refrescarEstadoServidor();
         ejecutarCicloUI();
     }
@@ -1103,934 +1307,10 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             panel = document.createElement("div");
             panel.id = "uteePanelSeleccionPE";
             panel.innerHTML =
-                '<div>📍 <b>Toque cualquier punto sobre el mapa</b> para fijar el Punto de Encuentro, o elija:</div>' +
+                '<div>📍 <b>Toque cualquier punto sobre el mapa limpio</b> para fijar el Punto de Encuentro, o elija:</div>' +
                 '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
                     '<button type="button" id="btnUteePeGps" data-utee-accion-panel="1" style="flex:1;min-width:130px;min-height:36px;border-radius:6px;border:1px solid #38bdf8;background:#0284c7;color:#fff;font-weight:700;font-size:0.75rem;cursor:pointer;">📍 Usar mi GPS</button>' +
-                    '<button type="button" id="btnUteePeCoords" data-utee-accion-panel="1" style="flex:1;min-width:130px;min-height:36px;border-radius:6px;border:1px solid #a78bfa;background:#4c1d95;color:#fff;font-weight:700;font-size:0.75rem;cursor:pointer;">✍️ Coordenadas</button>' +
-                    '<button type="button" id="btnUteePeCancelar" data-utee-accion-panel="1" style="min-height:36px;padding:0 12px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#cbd5e1;font-weight:700;font-size:0.75rem;cursor:pointer;">✖ Cancelar</button>' +
-                '</div>';
-            mapDiv.parentElement.insertBefore(panel, mapDiv);
-
-            document.getElementById("btnUteePeCancelar").addEventListener("click", () => cambiarModoSeleccionPE(false));
-
-            document.getElementById("btnUteePeGps").addEventListener("click", () => {
-                if (!navigator.geolocation) {
-                    window.alert("GPS no disponible en este navegador; toque un punto en el mapa.");
-                    return;
-                }
-                navigator.geolocation.getCurrentPosition(
-                    pos => emitirOrdenRepliegue(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy || 15.0),
-                    () => window.alert("No se pudo obtener el GPS; toque directamente el punto en el mapa."),
-                    { enableHighAccuracy: true, timeout: 9000 }
-                );
-            });
-
-            document.getElementById("btnUteePeCoords").addEventListener("click", () => {
-                const m = obtenerMapaLeaflet();
-                let sug = "10.2500, -67.6000";
-                if (m && typeof m.getCenter === "function") {
-                    const c = m.getCenter();
-                    sug = c.lat.toFixed(5) + ", " + c.lng.toFixed(5);
-                }
-                const txt = window.prompt("Ingrese Latitud, Longitud del Punto de Encuentro:", sug);
-                if (!txt) return;
-                const nums = txt.split(/[,\s]+/).map(Number).filter(Number.isFinite);
-                if (nums.length < 2) {
-                    window.alert("Formato inválido. Ejemplo: 10.2500, -67.6000");
-                    return;
-                }
-                emitirOrdenRepliegue(nums[0], nums[1], 15.0);
-            });
-        }
-        return panel;
-    }
-
-    function limpiarCapasPropias() {
-        const m = obtenerMapaLeaflet();
-        if (!m) return;
-        capasUnidadesPropias.forEach(c => { try { m.removeLayer(c); } catch (_) {} });
-        capasUnidadesPropias = [];
-        if (marcadorPEPropio) { try { m.removeLayer(marcadorPEPropio); } catch (_) {} marcadorPEPropio = null; }
-        if (circuloPEPropio) { try { m.removeLayer(circuloPEPropio); } catch (_) {} circuloPEPropio = null; }
-    }
-
-    function actualizarDibujoRespaldoMapa() {
-        const m = obtenerMapaLeaflet();
-        if (!m || typeof L === "undefined") return;
-
-        if (!estadoCache.activo || !estadoCache.pe) {
-            limpiarCapasPropias();
-            return;
-        }
-
-        let hayPENativo = false;
-        m.eachLayer(layer => {
-            if (layer === marcadorPEPropio || layer === circuloPEPropio || capasUnidadesPropias.includes(layer)) return;
-            const tipTxt = String(layer?.getTooltip?.()?.getContent?.() || "");
-            if (/PUNTO DE ENCUENTRO/i.test(tipTxt)) {
-                hayPENativo = true;
-                return;
-            }
-            if (layer && layer._icon && typeof layer.getLatLng === "function") {
-                const ll = layer.getLatLng();
-                const txt = (layer._icon.textContent || "").trim();
-                if (!/^[STICVDFWO▲⚡]$/.test(txt) && ll &&
-                    Math.abs(ll.lat - estadoCache.pe.lat) < 0.0003 &&
-                    Math.abs(ll.lng - estadoCache.pe.lng) < 0.0003) {
-                    hayPENativo = true;
-                }
-            }
-        });
-
-        if (hayPENativo) {
-            limpiarCapasPropias();
-            return;
-        }
-
-        limpiarCapasPropias();
-        const { lat, lng } = estadoCache.pe;
-
-        const icPE = L.divIcon({
-            className: "utee-pe-repliegue-icon",
-            html: '<div style="width:30px;height:30px;border-radius:50%;background:#d50000;border:3px solid #ffd600;color:#fff;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 16px rgba(255,23,68,0.95);">PE</div>',
-            iconSize: [30, 30],
-            iconAnchor: [15, 15]
-        });
-        marcadorPEPropio = L.marker([lat, lng], { icon: icPE }).addTo(m);
-        marcadorPEPropio.bindPopup(
-            '<div style="font-size:0.78rem;"><b>🚨 PUNTO DE ENCUENTRO UTEE</b><br>' +
-            lat.toFixed(5) + ', ' + lng.toFixed(5) + ' (Radio seguro 25 m)</div>'
-        );
-        circuloPEPropio = L.circle([lat, lng], {
-            radius: 25,
-            color: "#00e676",
-            fillColor: "#00e676",
-            fillOpacity: 0.24,
-            weight: 2
-        }).addTo(m);
-
-        estadoCache.unidades.forEach(u => {
-            const seg = u.estado === "seguro";
-            const col = seg ? "#00e676" : "#ff9100";
-            const icU = L.divIcon({
-                className: "utee-unidad-repliegue-pin",
-                html: '<div style="padding:2px 6px;border-radius:10px;background:' + col + ';color:#070b14;font-weight:900;font-size:11px;border:2px solid #fff;white-space:nowrap;">#' + u.numero + '</div>',
-                iconSize: [34, 20],
-                iconAnchor: [17, 10]
-            });
-            const mk = L.marker([u.lat, u.lng], { icon: icU }).addTo(m);
-            mk.bindPopup('<div style="font-size:0.76rem;"><b>#' + u.numero + ' · ' + u.nombre + '</b><br>' +
-                (seg ? "🟢 En Punto Seguro" : "🟠 En ruta (" + Math.round(u.distancia_m) + " m)") + '</div>');
-            capasUnidadesPropias.push(mk);
-
-            if (u.ruta && u.ruta.length > 1) {
-                capasUnidadesPropias.push(L.polyline(u.ruta, { color: col, weight: 2, dashArray: "4,4" }).addTo(m));
-            }
-        });
-    }
-
-    function quitarListaEncimaDelMapa() {
-        const mapDiv = document.querySelector(".leaflet-container");
-        if (!mapDiv) return;
-        const seccionMapa = mapDiv.closest(".panel-box, .map-centered-section") || mapDiv.parentElement;
-        if (!seccionMapa) return;
-
-        seccionMapa.querySelectorAll("div, aside, section").forEach(el => {
-            if (el.id === "uteeResumenRepliegueBajoMapa" || el.id === "uteePanelSeleccionPE") return;
-            if (el.classList.contains("leaflet-container") || el.classList.contains("leaflet-pane")) return;
-            if (el.classList.contains("leaflet-control-container") || el.classList.contains("leaflet-top") || el.classList.contains("leaflet-right")) return;
-            if (el.querySelector(".leaflet-container") || el.querySelector(".leaflet-map-pane") || el.querySelector("input")) return;
-
-            const txt = el.textContent || "";
-            if (!txt.includes("PASE DE LISTA REPLIEGUE")) return;
-
-            let raizLista = el;
-            while (
-                raizLista.parentElement &&
-                raizLista.parentElement !== seccionMapa &&
-                raizLista.parentElement !== mapDiv &&
-                !raizLista.parentElement.classList.contains("leaflet-container") &&
-                !raizLista.parentElement.classList.contains("leaflet-control-container") &&
-                !raizLista.parentElement.classList.contains("leaflet-top") &&
-                !raizLista.parentElement.classList.contains("leaflet-right") &&
-                !raizLista.parentElement.querySelector(".leaflet-container") &&
-                !raizLista.parentElement.querySelector(".leaflet-map-pane")
-            ) {
-                raizLista = raizLista.parentElement;
-            }
-            raizLista.setAttribute("data-utee-pase-oculto", "1");
-        });
-
-        let barraResumen = document.getElementById("uteeResumenRepliegueBajoMapa");
-        if (!barraResumen && mapDiv.parentElement) {
-            barraResumen = document.createElement("div");
-            barraResumen.id = "uteeResumenRepliegueBajoMapa";
-            mapDiv.insertAdjacentElement("afterend", barraResumen);
-        }
-        if (barraResumen) {
-            barraResumen.classList.toggle("visible", estadoCache.activo);
-            if (estadoCache.activo) {
-                const extraTg = typeof estadoCache.alertados === "number"
-                    ? ' • <span style="color:#38bdf8;">📲 TG: ' + estadoCache.alertados + '</span>'
-                    : '';
-                barraResumen.innerHTML =
-                    '<span>🚨 <b>REPLIEGUE ACTIVO</b>' + extraTg + '</span>' +
-                    '<span style="display:flex;gap:12px;flex-wrap:wrap;">' +
-                        '<b style="color:#ffab00;">🟠 En ruta: ' + estadoCache.enRuta + '</b>' +
-                        '<b style="color:#00e676;">🟢 Seguros: ' + estadoCache.seguros + '</b>' +
-                        '<span style="color:#94a3b8;">⚪ Sin señal: ' + estadoCache.pendientes + '</span>' +
-                    '</span>';
-            }
-        }
-    }
-
-    function coordCercanaRepliegue(ll) {
-        if (!estadoCache.activo || !ll || !Number.isFinite(ll.lat) || !Number.isFinite(ll.lng)) return false;
-        if (estadoCache.pe && Math.abs(ll.lat - estadoCache.pe.lat) < 0.00045 && Math.abs(ll.lng - estadoCache.pe.lng) < 0.00045) {
-            return true;
-        }
-        for (const u of estadoCache.unidades) {
-            if (Math.abs(ll.lat - u.lat) < 0.00045 && Math.abs(ll.lng - u.lng) < 0.00045) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    function textoEsRepliegue(txt) {
-        const t = String(txt || "").trim();
-        if (!t) return false;
-        if (/^(#\d+|PE|🎯)$/i.test(t)) return true;
-        if (/PUNTO DE ENCUENTRO|REPLIEGUE|#\d+\s*[·•|-]/i.test(t)) return true;
-        return false;
-    }
-
-    function extraerTranslateXY(el) {
-        const tr = el?.style?.transform || "";
-        const m = tr.match(/translate3d\(\s*(-?\d+(?:\.\d+)?)px\s*,\s*(-?\d+(?:\.\d+)?)px/i)
-               || tr.match(/translate\(\s*(-?\d+(?:\.\d+)?)px\s*,\s*(-?\d+(?:\.\d+)?)px/i);
-        return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
-    }
-
-    function aplicarOcultamientoFuerte(el, ocultar) {
-        if (!el || !el.style) return;
-        if (ocultar) {
-            if (el.dataset.uteeOcultado !== "1") {
-                el.dataset.uteePrevDisplay = el.style.getPropertyValue("display") || "";
-                el.dataset.uteePrevDisplayPrio = el.style.getPropertyPriority("display") || "";
-                el.dataset.uteeOcultado = "1";
-            }
-            el.style.setProperty("display", "none", "important");
-            el.style.setProperty("visibility", "hidden", "important");
-            el.style.setProperty("opacity", "0", "important");
-            el.style.setProperty("pointer-events", "none", "important");
-        } else if (el.dataset.uteeOcultado === "1") {
-            if (el.dataset.uteePrevDisplay) {
-                el.style.setProperty("display", el.dataset.uteePrevDisplay, el.dataset.uteePrevDisplayPrio || "");
-            } else {
-                el.style.removeProperty("display");
-            }
-            el.style.removeProperty("visibility");
-            el.style.removeProperty("opacity");
-            el.style.removeProperty("pointer-events");
-            delete el.dataset.uteeOcultado;
-            delete el.dataset.uteePrevDisplay;
-            delete el.dataset.uteePrevDisplayPrio;
-        }
-    }
-
-    function aplicarFiltroSoloRepliegueEnMapa() {
-        document.body?.classList.toggle("utee-modo-solo-repliegue", soloRepliegueActivo);
-        const mapDiv = document.querySelector(".leaflet-container");
-        if (!mapDiv) return;
-
-        // Limpiar marca temporal de capa antes de recalcular
-        mapDiv.querySelectorAll("[data-utee-layer-rep]").forEach(n => n.removeAttribute("data-utee-layer-rep"));
-
-        const puntosPixelRepliegue = [];
-        const m = obtenerMapaLeaflet();
-        let mTieneCapas = false;
-
-        if (m && typeof m.latLngToLayerPoint === "function" && estadoCache.activo) {
-            if (estadoCache.pe) {
-                try { puntosPixelRepliegue.push(m.latLngToLayerPoint([estadoCache.pe.lat, estadoCache.pe.lng])); } catch (_) {}
-            }
-            estadoCache.unidades.forEach(u => {
-                try { puntosPixelRepliegue.push(m.latLngToLayerPoint([u.lat, u.lng])); } catch (_) {}
-            });
-        }
-
-        if (m && typeof m.eachLayer === "function") {
-            m.eachLayer(function(layer) {
-                if (!layer) return;
-                mTieneCapas = true;
-
-                const esPropio = (layer === marcadorPEPropio || layer === circuloPEPropio || capasUnidadesPropias.includes(layer));
-                const tipContent = String(layer.getTooltip?.()?.getContent?.() || "");
-                const popContent = String(layer.getPopup?.()?.getContent?.() || "");
-                const metaRepliegue = esPropio || textoEsRepliegue(tipContent) || textoEsRepliegue(popContent);
-
-                if (layer._icon) {
-                    const txtIcon = (layer._icon.textContent || "").trim();
-                    const clsIcon = String(layer._icon.className || "");
-                    const esSimboloEvento = /^([STICVDFWO▲⚡🌊🔥🌪️🌋]|\d+)$/i.test(txtIcon);
-                    const esRep = !esSimboloEvento && (
-                        metaRepliegue ||
-                        textoEsRepliegue(txtIcon) ||
-                        /repliegue|utee-pe|punto[-_]?encuentro/i.test(clsIcon) ||
-                        (typeof layer.getLatLng === "function" && coordCercanaRepliegue(layer.getLatLng()))
-                    );
-
-                    layer._icon.setAttribute("data-utee-layer-rep", esRep ? "1" : "0");
-                    const tipEl = layer.getTooltip?.()?._container;
-                    if (tipEl) tipEl.setAttribute("data-utee-layer-rep", esRep ? "1" : "0");
-                    return;
-                }
-
-                if (layer._path) {
-                    const esFronteraGeoJson = Boolean(
-                        layer.feature && layer.feature.geometry && /Polygon/i.test(layer.feature.geometry.type || "")
-                    );
-                    const esCirculoGeo = Boolean(
-                        typeof L !== "undefined" && L.Circle && (layer instanceof L.Circle) &&
-                        !(L.CircleMarker && (layer instanceof L.CircleMarker))
-                    );
-                    const esCirculoSeguroPE = esCirculoGeo && (
-                        typeof layer.getRadius === "function" && layer.getRadius() <= 150 &&
-                        typeof layer.getLatLng === "function" && coordCercanaRepliegue(layer.getLatLng())
-                    );
-                    const esPuntoRepliegueVector = Boolean(
-                        metaRepliegue ||
-                        (!esCirculoGeo && typeof layer.getLatLng === "function" && coordCercanaRepliegue(layer.getLatLng()))
-                    );
-                    const esRutaPolilinea = Boolean(
-                        typeof L !== "undefined" && L.Polyline && (layer instanceof L.Polyline) &&
-                        !(L.Polygon && (layer instanceof L.Polygon)) &&
-                        !(L.Circle && (layer instanceof L.Circle)) &&
-                        !(L.CircleMarker && (layer instanceof L.CircleMarker)) &&
-                        !layer.feature
-                    );
-
-                    const conservar = esPropio || esFronteraGeoJson || esCirculoSeguroPE || esPuntoRepliegueVector || esRutaPolilinea;
-                    layer._path.setAttribute("data-utee-layer-rep", conservar ? "1" : "0");
-                    const tipEl = layer.getTooltip?.()?._container;
-                    if (tipEl) tipEl.setAttribute("data-utee-layer-rep", (esPropio || metaRepliegue || esPuntoRepliegueVector) ? "1" : "0");
-                }
-            });
-        }
-
-        // Recolectar coordenadas en píxeles de etiquetas de repliegue visibles en el DOM
-        mapDiv.querySelectorAll(".leaflet-map-pane > .leaflet-pane:not(.leaflet-tile-pane) > *:not(svg):not(canvas)").forEach(el => {
-            if (textoEsRepliegue(el.textContent) || /repliegue|utee-pe/i.test(el.className || "")) {
-                const pt = extraerTranslateXY(el);
-                if (pt) puntosPixelRepliegue.push(pt);
-            }
-        });
-
-        // Recorrer TODOS los paneles del mapa (excepto el mapa base de imágenes satelitales/calles)
-        const panes = mapDiv.querySelectorAll(".leaflet-map-pane > .leaflet-pane:not(.leaflet-tile-pane)");
-        panes.forEach(pane => {
-            const esShadowPane = pane.classList.contains("leaflet-shadow-pane");
-
-            Array.from(pane.children).forEach(el => {
-                const tag = (el.tagName || "").toLowerCase();
-                if (tag === "svg" || tag === "canvas") return;
-
-                const txt = (el.textContent || "").trim();
-                const esSimboloEvento = /^([STICVDFWO▲⚡🌊🔥🌪️🌋]|\d+)$/i.test(txt);
-                let esRep = false;
-
-                if (!esShadowPane && !esSimboloEvento) {
-                    if (el.getAttribute("data-utee-layer-rep") === "1") {
-                        esRep = true;
-                    } else if (textoEsRepliegue(txt) || /repliegue|utee-pe/i.test(el.className || "")) {
-                        esRep = true;
-                    } else if (txt === "" && estadoCache.activo && puntosPixelRepliegue.length > 0) {
-                        const pt = extraerTranslateXY(el);
-                        if (pt && puntosPixelRepliegue.some(p => Math.hypot(p.x - pt.x, p.y - pt.y) <= 32)) {
-                            esRep = true;
-                        }
-                    }
-                }
-
-                el.setAttribute("data-utee-es-repliegue", esRep ? "1" : "0");
-                aplicarOcultamientoFuerte(el, soloRepliegueActivo && !esRep);
-            });
-
-            pane.querySelectorAll("canvas").forEach(cv => {
-                aplicarOcultamientoFuerte(cv, soloRepliegueActivo);
-            });
-
-            pane.querySelectorAll("svg path, svg circle").forEach(path => {
-                let conservarPath = false;
-                const marcaLayer = path.getAttribute("data-utee-layer-rep");
-
-                if (marcaLayer !== null) {
-                    conservarPath = (marcaLayer === "1");
-                } else if (!mTieneCapas) {
-                    const d = path.getAttribute("d") || "";
-                    const mArc = d.match(/M\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*a\s*(\d+(?:\.\d+)?)\s*,/i);
-                    const esCirculoSvg = (path.tagName.toLowerCase() === "circle") || Boolean(mArc) || /0\s+1,0/.test(d);
-
-                    if (!esCirculoSvg) {
-                        conservarPath = true; // Fronteras de Venezuela y polilíneas de ruta GPS
-                    } else if (mArc && estadoCache.activo && puntosPixelRepliegue.length > 0) {
-                        const rPx = Number(mArc[3]);
-                        const cx = Number(mArc[1]) + rPx;
-                        const cy = Number(mArc[2]);
-                        if (rPx <= 80 && puntosPixelRepliegue.some(p => Math.hypot(p.x - cx, p.y - cy) <= 35)) {
-                            conservarPath = true;
-                        }
-                    }
-                }
-
-                path.setAttribute("data-utee-es-repliegue", conservarPath ? "1" : "0");
-                aplicarOcultamientoFuerte(path, soloRepliegueActivo && !conservarPath);
-            });
-        });
-    }
-
-    function centrarEnRepliegueSiActivo() {
-        const m = obtenerMapaLeaflet();
-        if (!m || !estadoCache.activo || !estadoCache.pe) return;
-        try {
-            if (estadoCache.unidades.length > 0 && typeof L !== "undefined" && L.latLngBounds) {
-                const pts = [[estadoCache.pe.lat, estadoCache.pe.lng]];
-                estadoCache.unidades.forEach(u => pts.push([u.lat, u.lng]));
-                m.fitBounds(L.latLngBounds(pts), { padding: [55, 55], maxZoom: 16 });
-            } else if (typeof m.setView === "function") {
-                m.setView([estadoCache.pe.lat, estadoCache.pe.lng], Math.max(m.getZoom?.() || 13, 13));
-            }
-        } catch (_) {}
-    }
-
-    function sincronizarBotonesEncabezadoMapa() {
-        let contenedorControles = null;
-        let btnReferencia = null;
-        let btnOrdenarNativo = null;
-
-        document.querySelectorAll("button").forEach(b => {
-            if (b.id === "btnUteeVistaSoloRepliegue" || b.id === "btnUteeOrdenarRepliegueRespaldo" || b.dataset.uteeAccionPanel === "1") return;
-            b.classList.remove("utee-btn-nativo-oculto");
-
-            const txt = (b.textContent || "").trim();
-            if (/atenuar\s+eventos|mostrar\s+eventos|eventos\s+atenuados/i.test(txt)) {
-                b.setAttribute("data-utee-atenuar-oculto", "1");
-                if (!contenedorControles) {
-                    contenedorControles = b.parentElement;
-                    btnReferencia = b;
-                }
-            } else if (b.getAttribute("data-utee-btn-ordenar") === "1" || /ordenar\s+repliegue|finalizar\s+repliegue|toque\s+el\s+mapa/i.test(txt)) {
-                b.setAttribute("data-utee-btn-ordenar", "1");
-                btnOrdenarNativo = b;
-                if (!contenedorControles) {
-                    contenedorControles = b.parentElement;
-                    btnReferencia = b.nextSibling;
-                }
-            } else if (/centrar\s+venezuela/i.test(txt) && !contenedorControles) {
-                contenedorControles = b.parentElement;
-            }
-        });
-
-        if (!contenedorControles) return;
-
-        const rol = obtenerSesionActual().rol;
-        const esMovil = window.innerWidth <= 950;
-        const puedeOrdenar = esMovil
-            ? ROLES_ORDENAR_MOVIL.includes(rol)
-            : ROLES_ORDENAR_PC.includes(rol);
-
-        let btnOrdenar = btnOrdenarNativo || document.getElementById("btnUteeOrdenarRepliegueRespaldo");
-        if (!btnOrdenar && puedeOrdenar) {
-            btnOrdenar = document.createElement("button");
-            btnOrdenar.type = "button";
-            btnOrdenar.id = "btnUteeOrdenarRepliegueRespaldo";
-            btnOrdenar.setAttribute("data-utee-btn-ordenar", "1");
-            contenedorControles.appendChild(btnOrdenar);
-        }
-
-        if (btnOrdenar) {
-            btnOrdenar.style.display = puedeOrdenar ? "inline-flex" : "none";
-            if (estadoCache.activo) {
-                btnOrdenar.classList.remove("utee-btn-ordenar-seleccionando");
-                btnOrdenar.classList.add("utee-btn-ordenar-activo");
-                btnOrdenar.textContent = "🛑 FINALIZAR REPLIEGUE";
-            } else if (esperandoToqueMapa) {
-                btnOrdenar.classList.remove("utee-btn-ordenar-activo");
-                btnOrdenar.classList.add("utee-btn-ordenar-seleccionando");
-                btnOrdenar.textContent = "👆 TOQUE EL MAPA (O CANCELE)";
-            } else {
-                btnOrdenar.classList.remove("utee-btn-ordenar-activo", "utee-btn-ordenar-seleccionando");
-                btnOrdenar.textContent = "🚨 ORDENAR REPLIEGUE";
-            }
-        }
-
-        let btnSolo = document.getElementById("btnUteeVistaSoloRepliegue");
-        if (!btnSolo) {
-            btnSolo = document.createElement("button");
-            btnSolo.type = "button";
-            btnSolo.id = "btnUteeVistaSoloRepliegue";
-            btnSolo.addEventListener("click", () => {
-                soloRepliegueActivo = !soloRepliegueActivo;
-                if (soloRepliegueActivo) {
-                    const m = obtenerMapaLeaflet();
-                    if (m && typeof m.closePopup === "function") {
-                        try { m.closePopup(); } catch (_) {}
-                    }
-                    centrarEnRepliegueSiActivo();
-                }
-                aplicarFiltroSoloRepliegueEnMapa();
-                sincronizarBotonesEncabezadoMapa();
-            });
-            if (btnReferencia && btnReferencia.parentElement === contenedorControles) {
-                contenedorControles.insertBefore(btnSolo, btnReferencia);
-            } else {
-                contenedorControles.appendChild(btnSolo);
-            }
-        }
-
-        const autorizadoVer = estadoCache.activo || ROLES_VER_REPLIEGUE.includes(rol);
-        btnSolo.style.display = autorizadoVer ? "inline-flex" : "none";
-        btnSolo.classList.toggle("con-repliegue-activo", estadoCache.activo);
-        btnSolo.classList.toggle("activo-aislado", soloRepliegueActivo);
-        btnSolo.textContent = soloRepliegueActivo
-            ? "🌐 Volver a Eventos (Solo Repliegue)"
-            : "🎯 Solo Repliegue";
-
-        document.body.classList.toggle("utee-movil-sin-ordenar", !ROLES_ORDENAR_MOVIL.includes(rol));
-        document.body.classList.toggle("utee-movil-sin-mapa", !ROLES_MAPA_MOVIL.includes(rol));
-    }
-
-    function conectarObservadorPanesMapa() {
-        if (observadorMapa) return;
-        const mapPane = document.querySelector(".leaflet-container .leaflet-map-pane");
-        if (!mapPane || typeof MutationObserver === "undefined") return;
-        observadorMapa = new MutationObserver(() => {
-            if (soloRepliegueActivo) programarActualizacionUI();
-        });
-        observadorMapa.observe(mapPane, { childList: true, subtree: true });
-    }
-
-    function ejecutarCicloUI() {
-        rafPendiente = false;
-        inyectarEstilosTacticos();
-        obtenerMapaLeaflet();
-        asegurarPanelSeleccionPE();
-        engancharClickSeleccionMapa();
-        actualizarDibujoRespaldoMapa();
-        quitarListaEncimaDelMapa();
-        sincronizarBotonesEncabezadoMapa();
-        aplicarFiltroSoloRepliegueEnMapa();
-        conectarObservadorPanesMapa();
-    }
-
-    function programarActualizacionUI() {
-        if (rafPendiente) return;
-        rafPendiente = true;
-        window.requestAnimationFrame(ejecutarCicloUI);
-    }
-
-    if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", () => {
-            ejecutarCicloUI();
-            refrescarEstadoServidor();
-        });
-    } else {
-        ejecutarCicloUI();
-        refrescarEstadoServidor();
-    }
-    window.addEventListener("resize", programarActualizacionUI);
-    setInterval(ejecutarCicloUI, 900);
-    setInterval(refrescarEstadoServidor, 4000);
-})();
-"""
-
-
-@router_repliegue.get("/script.js")
-async def servir_script_frontend():
-    base_js = (
-        ARCHIVO_JS.read_text(encoding="utf-8")
-        if ARCHIVO_JS.exists()
-        else "console.warn('repliegue_tactico.js no encontrado');"
-    )
-    return Response(
-        PRE_HOOK_MAPA_UTEE_JS + "\n;\n" + base_js + "\n;\n" + PARCHE_UI_MAPA_REPLIEGUE_JS,
-        media_type="application/javascript",
-        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
-    )
-
-
-@router_repliegue.get("/estado")
-async def obtener_estado_mapa(
-    x_usuario_utee: Optional[str] = Header(default=None),
-    x_clave_utee: Optional[str] = Header(default=None)
-):
-    despertar_bot_si_requerido()
-    nomina = cargar_nomina()
-    estado = cargar_estado()
-    sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
-
-    autorizado_ver_repliegue = bool(
-        sesion and sesion["rol"] in ("creador", "comandante", "segundo_comandante", "sala_situacional")
-    )
-    if not autorizado_ver_repliegue:
-        return {
-            "activo": False,
-            "repliegue_activo_reserva": bool(estado["activo"]),
-            "inicio_ts": None,
-            "punto_encuentro": None,
-            "vinculacion_abierta": False,
-            "bot_listo": _bot_configurado(),
-            "personal": []
-        }
-
-    ahora = int(time.time())
-    pase_lista = []
-    for p in nomina["personal"]:
-        clave = str(p["numero"])
-        pos = estado["posiciones"].get(clave)
-        pase_lista.append({
-            "numero": p["numero"],
-            "nombre": p["nombre"],
-            "cuadrilla": p.get("cuadrilla", ""),
-            "vinculado": bool(p.get("chat_id")),
-            "reporte": pos,
-            "segundos_sin_senal": (ahora - pos["ts"]) if pos else None
-        })
-
-    return {
-        "activo": estado["activo"],
-        "repliegue_activo_reserva": bool(estado["activo"]),
-        "inicio_ts": estado["inicio_ts"],
-        "punto_encuentro": estado["punto_encuentro"],
-        "vinculacion_abierta": nomina["vinculacion_abierta"],
-        "bot_listo": _bot_configurado(),
-        "personal": pase_lista
-    }
-
-
-@router_repliegue.get("/nomina")
-async def ver_nomina_completa(x_clave_creador: Optional[str] = Header(default=None)):
-    verificar_creador(x_clave_creador)
-    return cargar_nomina()
-
-
-@router_repliegue.post("/nomina/agregar")
-async def agregar_o_actualizar_personal(item: ItemPersonal, x_clave_creador: Optional[str] = Header(default=None)):
-    verificar_creador(x_clave_creador)
-    if item.numero < 1:
-        raise HTTPException(status_code=400, detail="La numeración debe iniciar desde 1.")
-    nomina = cargar_nomina()
-    existente = next((p for p in nomina["personal"] if int(p["numero"]) == item.numero), None)
-    if existente:
-        existente["nombre"] = item.nombre.strip()
-        existente["cedula"] = limpiar_cedula(item.cedula)
-        existente["cuadrilla"] = item.cuadrilla.strip()
-    else:
-        nomina["personal"].append({
-            "numero": item.numero,
-            "nombre": item.nombre.strip(),
-            "cedula": limpiar_cedula(item.cedula),
-            "cuadrilla": item.cuadrilla.strip(),
-            "chat_id": None
-        })
-    guardar_nomina(nomina)
-    return {"ok": True, "total": len(nomina["personal"])}
-
-
-@router_repliegue.post("/nomina/reset-vinculo/{numero}")
-async def reiniciar_vinculo_telegram(numero: int, x_clave_creador: Optional[str] = Header(default=None)):
-    verificar_creador(x_clave_creador)
-    nomina = cargar_nomina()
-    for p in nomina["personal"]:
-        if int(p["numero"]) == numero:
-            p["chat_id"] = None
-    guardar_nomina(nomina)
-    return {"ok": True}
-
-
-@router_repliegue.delete("/nomina/{numero}")
-async def eliminar_de_nomina(numero: int, x_clave_creador: Optional[str] = Header(default=None)):
-    verificar_creador(x_clave_creador)
-    nomina = cargar_nomina()
-    nomina["personal"] = [p for p in nomina["personal"] if int(p["numero"]) != numero]
-    guardar_nomina(nomina)
-    return {"ok": True}
-
-
-@router_repliegue.post("/nomina/vinculacion/{abrir}")
-async def cambiar_candado_vinculacion(abrir: int, x_clave_creador: Optional[str] = Header(default=None)):
-    verificar_creador(x_clave_creador)
-    nomina = cargar_nomina()
-    nomina["vinculacion_abierta"] = bool(abrir == 1)
-    guardar_nomina(nomina)
-    despertar_bot_si_requerido()
-    return {"ok": True, "vinculacion_abierta": nomina["vinculacion_abierta"]}
-
-
-import urllib.error
-
-REPLIEGUE_BOT_TOKEN = (REPLIEGUE_BOT_TOKEN or "").strip().strip('"').strip("'")
-
-
-def _tg_request_sync(metodo: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    if not _bot_configurado():
-        return {"ok": False, "error": "Token REPLIEGUE_BOT_TOKEN pendiente"}
-    url = f"https://api.telegram.org/bot{REPLIEGUE_BOT_TOKEN}/{metodo}"
-    body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        detalle = str(e)
-        try:
-            raw_err = e.read().decode("utf-8", errors="ignore")
-            data_err = json.loads(raw_err)
-            detalle = data_err.get("description") or raw_err or str(e)
-        except Exception:
-            pass
-        print(f"[REPLIEGUE TG ERROR {metodo}] HTTP {e.code}: {detalle}")
-        return {"ok": False, "error_code": e.code, "error": detalle}
-    except Exception as e:
-        print(f"[REPLIEGUE TG EXCEPCION {metodo}] {e}")
-        return {"ok": False, "error": str(e)}
-
-
-@router_repliegue.get("/diagnostico-bot")
-async def diagnostico_bot_repliegue():
-    info_me = await tg_api("getMe", {}) if _bot_configurado() else {"ok": False, "error": "Sin token"}
-    bot_data = info_me.get("result") or {}
-    nomina = cargar_nomina()
-    vinculados = [
-        {
-            "numero": p.get("numero"),
-            "nombre": p.get("nombre"),
-            "chat_id": p.get("chat_id"),
-            "tipo_chat": (
-                "GRUPO (no soporta botón GPS; re-vincular en chat privado)"
-                if str(p.get("chat_id", "")).startswith("-")
-                else "PRIVADO OK"
-            ),
-        }
-        for p in nomina.get("personal", [])
-        if p.get("chat_id")
-    ]
-    return {
-        "bot_conectado": bool(info_me.get("ok")),
-        "bot_username": f"@{bot_data.get('username')}" if bot_data.get("username") else None,
-        "bot_nombre": bot_data.get("first_name"),
-        "error_telegram": None if info_me.get("ok") else info_me.get("error"),
-        "vinculacion_abierta": bool(nomina.get("vinculacion_abierta")),
-        "total_vinculados": len(vinculados),
-        "efectivos_vinculados": vinculados,
-    }
-
-
-async def procesar_update_telegram(upd: Dict[str, Any]) -> None:
-    nomina = cargar_nomina()
-    estado = cargar_estado()
-
-    es_edicion = "edited_message" in upd
-    msg = upd.get("edited_message") or upd.get("message")
-    if not msg:
-        return
-
-    chat_id = msg.get("chat", {}).get("id")
-    if not chat_id:
-        return
-
-    texto = (msg.get("text") or "").strip()
-
-    if texto.startswith("/start") or texto.startswith("/vincular"):
-        if not nomina.get("vinculacion_abierta"):
-            await tg_api("sendMessage", {
-                "chat_id": chat_id,
-                "text": "🔒 Canal hermético UTEE. El registro de vinculación se encuentra cerrado."
-            })
-            return
-
-        partes = texto.split()
-        if len(partes) < 3:
-            await tg_api("sendMessage", {
-                "chat_id": chat_id,
-                "text": "📋 Para corroborar su registro oficial envíe:\n/vincular NUMERO_LISTA CEDULA\n\nEjemplo:\n/vincular 4 17754879"
-            })
-            return
-
-        try:
-            num_buscado = int(partes[1].lstrip("#"))
-        except ValueError:
-            await tg_api("sendMessage", {"chat_id": chat_id, "text": "⚠️ El número de lista debe ser numérico."})
-            return
-
-        ced_buscada = limpiar_cedula("".join(partes[2:]))
-        encontrado = next(
-            (p for p in nomina["personal"] if int(p["numero"]) == num_buscado and limpiar_cedula(p["cedula"]) == ced_buscada),
-            None
-        )
-
-        if not encontrado:
-            await tg_api("sendMessage", {
-                "chat_id": chat_id,
-                "text": "⛔ Datos no coinciden con la nómina oficial autorizada."
-            })
-            return
-
-        if encontrado.get("chat_id") and encontrado["chat_id"] != chat_id:
-            await tg_api("sendMessage", {
-                "chat_id": chat_id,
-                "text": "⚠️ Este número de lista ya fue vinculado. Solo la Creadora del sistema puede reiniciarlo."
-            })
-            return
-
-        encontrado["chat_id"] = chat_id
-        guardar_nomina(nomina)
-        await tg_api("sendMessage", {
-            "chat_id": chat_id,
-            "text": (
-                f"✅ VINCULACIÓN CONFIRMADA\n"
-                f"Unidad: #{encontrado['numero']} · {encontrado['nombre']}\n"
-                f"Grupo: {encontrado.get('cuadrilla', 'Operativo')}\n\n"
-                f"Este canal permanecerá en reposo hasta recibir una orden de repliegue."
-            )
-        })
-        return
-
-    if "location" in msg and estado.get("activo") and estado.get("punto_encuentro"):
-        rescatista = next((p for p in nomina["personal"] if p.get("chat_id") == chat_id), None)
-        if not rescatista:
-            return
-
-        loc = msg["location"]
-        lat, lng = float(loc["latitude"]), float(loc["longitude"])
-        pe = estado["punto_encuentro"]
-        dist = round(calcular_distancia_m(lat, lng, float(pe["lat"]), float(pe["lng"])), 1)
-
-        clave = str(rescatista["numero"])
-        actual = estado["posiciones"].get(clave, {"ruta": []})
-        ya_estaba_seguro = actual.get("estado") == "seguro"
-        ruta = actual.get("ruta", [])
-
-        if not ruta or calcular_distancia_m(ruta[-1][0], ruta[-1][1], lat, lng) >= 2.5:
-            ruta.append([lat, lng])
-
-        es_tiempo_real = es_edicion or ("live_period" in loc)
-        en_seguro = dist <= RADIO_PUNTO_SEGURO_M
-
-        estado["posiciones"][clave] = {
-            "numero": rescatista["numero"],
-            "nombre": rescatista["nombre"],
-            "cuadrilla": rescatista.get("cuadrilla", ""),
-            "lat": lat,
-            "lng": lng,
-            "distancia_m": dist,
-            "estado": "seguro" if en_seguro else "en_ruta",
-            "modo": "Tiempo real" if es_tiempo_real else "Confirmado GPS",
-            "ts": int(time.time()),
-            "ruta": ruta[-250:]
-        }
-        guardar_estado(estado)
-
-        if not es_edicion:
-            if "live_period" in loc:
-                texto_inicio_vivo = (
-                    "🟢 LLEGADA CONFIRMADA AL PUNTO DE ENCUENTRO."
-                    if en_seguro
-                    else (
-                        f"✅ RUTA CONTINUA CONFIRMADA EN SALA (Distancia al PE: {int(dist)} m).\n"
-                        f"🔒 Ya puede bloquear y guardar su teléfono; el mapa actualizará su movimiento automáticamente sin volver a entrar a Telegram."
-                    )
-                )
-                await tg_api("sendMessage", {"chat_id": chat_id, "text": texto_inicio_vivo})
-            else:
-                texto_pulso = (
-                    "🟢 LLEGADA CONFIRMADA AL PUNTO DE ENCUENTRO."
-                    if en_seguro
-                    else (
-                        f"✅ REPLIEGUE CONFIRMADO EN MAPA (Distancia al PE: {int(dist)} m).\n\n"
-                        f"🛰️ Para que el mapa actualice sus pasos solo con el teléfono bloqueado: toque el clip (📎) → Ubicación → Ubicación en tiempo real (1 hora)."
-                    )
-                )
-                await tg_api("sendMessage", {"chat_id": chat_id, "text": texto_pulso})
-        elif en_seguro and not ya_estaba_seguro:
-            await tg_api("sendMessage", {
-                "chat_id": chat_id,
-                "text": "🟢 LLEGADA CONFIRMADA AL PUNTO DE ENCUENTRO SEGURO."
-            })
-
-
-@router_repliegue.post("/activar")
-async def activar_orden_repliegue(
-    orden: OrdenRepliegue,
-    x_clave_comandante: Optional[str] = Header(default=None),
-):
-    verificar_comandante(x_clave_comandante)
-    estado = {
-        "activo": True,
-        "inicio_ts": int(time.time()),
-        "punto_encuentro": {
-            "lat": orden.lat,
-            "lng": orden.lng,
-            "precision_m": round(orden.precision_m, 1)
-        },
-        "posiciones": {}
-    }
-    guardar_estado(estado)
-    despertar_bot_si_requerido()
-
-    nomina = cargar_nomina()
-    con_cid = [p for p in nomina.get("personal", []) if p.get("chat_id")]
-    enviados = 0
-    errores = []
-
-    if _bot_configurado():
-        teclado_confirmar = {
-            "keyboard": [[{"text": "✅ CONFIRMAR REPLIEGUE (ENVIAR UBICACIÓN)", "request_location": True}]],
-            "resize_keyboard": True,
-            "is_persistent": True,
-            "one_time_keyboard": False
-        }
-
-        for p in con_cid:
-            cid = p.get("chat_id")
-            es_privado = str(cid).lstrip("-").isdigit() and not str(cid).startswith("-")
-            texto_alerta = (
-                f"🚨 ORDEN DE REPLIEGUE INMEDIATO — UTEE\n"
-                f"Unidad: #{p['numero']} · {p['nombre']}\n\n"
-                f"Diríjase de inmediato al Punto de Encuentro fijado por el Comandante.\n"
-                f"📍 Coordenadas PE: {orden.lat:.5f}, {orden.lng:.5f}\n\n"
-                f"1️⃣ Pulse abajo '✅ CONFIRMAR REPLIEGUE' para fijar su posición inmediata en el mapa.\n"
-                f"2️⃣ Si va en desplazamiento continuo: toque el clip (📎) → Ubicación → Ubicación en tiempo real (1 h) y guarde el teléfono."
-            )
-
-            payload_msg: Dict[str, Any] = {"chat_id": cid, "text": texto_alerta}
-            if es_privado:
-                payload_msg["reply_markup"] = teclado_confirmar
-
-            r_msg = await tg_api("sendMessage", payload_msg)
-            if not r_msg.get("ok") and "reply_markup" in payload_msg:
-                r_msg = await tg_api("sendMessage", {"chat_id": cid, "text": texto_alerta})
-
-            if r_msg.get("ok"):
-                await tg_api("sendLocation", {
-                    "chat_id": cid,
-                    "latitude": orden.lat,
-                    "longitude": orden.lng
-                })
-                enviados += 1
-            else:
-                errores.append(f"#{p['numero']}: {r_msg.get('error', 'Error desconocido')}")
-
-    if con_cid and enviados == 0 and errores:
-        estado["activo"] = False
-        guardar_estado(estado)
-        raise HTTPException(
-            status_code=502,
-            detail=f"Telegram rechazó la alerta ({'; '.join(errores[:2])}). Revise /api/repliegue/diagnostico-bot."
-        )
-
-    return {"ok": True, "alertados_telegram": enviados, "errores": errores}
+                    '<button type="button" id="btnUteePeCoords" data-utee-accion-panel="1" style="flex:1;min-width:130px;min-height:36px;border-radius:6px;border:1px solid #a78bfa;background:#4
 
 
 @router_repliegue.post("/finalizar")
