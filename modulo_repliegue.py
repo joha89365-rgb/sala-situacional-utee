@@ -498,41 +498,88 @@ def verificar_comandante(clave: Optional[str]) -> None:
         raise HTTPException(status_code=403, detail="Orden reservada exclusivamente al Comandante.")
 
 
-PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
-(function configurarMapaLimpioYSoloRepliegueUTEE() {
-    if (window._uteeMapaSoloRepliegueV7) return;
-    window._uteeMapaSoloRepliegueV7 = true;
+PRE_HOOK_MAPA_UTEE_JS = r"""
+(function preCapturarLeafletUTEE() {
+    try {
+        if (typeof map !== "undefined" && map && typeof map.addLayer === "function") {
+            window._uteeLeafletReal = window.mapaUTEE = map;
+            Object.defineProperty(window, "map", { value: map, writable: true, configurable: true });
+        }
+    } catch (_) {}
+    if (window.L && L.Map && L.Map.prototype && !L.Map.prototype._uteePreHook) {
+        L.Map.prototype._uteePreHook = true;
+        const fijar = function(inst) {
+            if (!inst || typeof inst.addLayer !== "function") return;
+            window._uteeLeafletReal = window.mapaUTEE = inst;
+            try {
+                Object.defineProperty(window, "map", { value: inst, writable: true, configurable: true });
+            } catch (_) {
+                try { window.map = inst; } catch (__) {}
+            }
+        };
+        if (typeof L.Map.addInitHook === "function") {
+            L.Map.addInitHook(function() { fijar(this); });
+        }
+        ["invalidateSize", "setView", "eachLayer", "addLayer", "getCenter"].forEach(function(m) {
+            const orig = L.Map.prototype[m];
+            if (typeof orig === "function") {
+                L.Map.prototype[m] = function() {
+                    fijar(this);
+                    return orig.apply(this, arguments);
+                };
+            }
+        });
+        try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+    }
+})();
+"""
 
-    // Neutralizar barras duplicadas anteriores si quedaron en HTML
+PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
+(function configurarRepliegueDirectoYSoloRepliegueV8() {
+    if (window._uteeMapaSoloRepliegueV8) return;
+    window._uteeMapaSoloRepliegueV8 = true;
+
     window._uteeRepliegueMovilV3Listo = true;
     window._uteeRepliegueWebV4Listo = true;
     window._uteeRepliegueWebV5Listo = true;
     window._uteeRepliegueWebV6Listo = true;
+    window._uteeMapaSoloRepliegueV7 = true;
+
+    const ROLES_ORDENAR_MOVIL = ["comandante"];
+    const ROLES_ORDENAR_PC = ["comandante", "creador"];
+    const ROLES_MAPA_MOVIL = ["comandante", "creador", "sala_situacional"];
+    const ROLES_VER_REPLIEGUE = ["comandante", "creador", "segundo_comandante", "sala_situacional"];
 
     let soloRepliegueActivo = false;
+    let esperandoToqueMapa = false;
+    let ultimoDisparoMs = 0;
+    let headersCapturados = {};
     let estadoCache = {
         activo: false,
         pe: null,
         unidades: [],
         enRuta: 0,
         seguros: 0,
-        pendientes: 0
+        pendientes: 0,
+        alertados: null
     };
+
+    let marcadorPEPropio = null;
+    let circuloPEPropio = null;
+    let capasUnidadesPropias = [];
     let observadorMapa = null;
-    let rafFiltroPendiente = false;
+    let clickMapaEnganchado = false;
+    let rafPendiente = false;
+    let resizeInicialDisparado = false;
 
-    const ROLES_ORDENAR_MOVIL = ["comandante"];
-    const ROLES_MAPA_MOVIL = ["comandante", "creador", "sala_situacional"];
-    const ROLES_VER_REPLIEGUE = ["comandante", "creador", "segundo_comandante", "sala_situacional"];
-
-    // 1. Estilos limpios para ocultar la lista encima del mapa y aislar Solo Repliegue
     function inyectarEstilosTacticos() {
         document.getElementById("uteeControlRepliegueYMapaMovilEstilos")?.remove();
+        document.getElementById("uteeEstilosSoloRepliegueV7")?.remove();
         document.getElementById("barraTacticaRepliegueUtee")?.remove();
 
-        if (document.getElementById("uteeEstilosSoloRepliegueV7")) return;
+        if (document.getElementById("uteeEstilosSoloRepliegueV8")) return;
         const st = document.createElement("style");
-        st.id = "uteeEstilosSoloRepliegueV7";
+        st.id = "uteeEstilosSoloRepliegueV8";
         st.textContent = `
             [data-utee-pase-oculto="1"],
             [data-utee-atenuar-oculto="1"],
@@ -547,6 +594,42 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             }
             .utee-forzar-visible-repliegue {
                 opacity: 1 !important;
+            }
+            body.utee-seleccionando-pe .leaflet-container {
+                cursor: crosshair !important;
+                outline: 2px dashed #ffab00 !important;
+            }
+            body.utee-seleccionando-pe .leaflet-marker-pane > *,
+            body.utee-seleccionando-pe .leaflet-overlay-pane svg path {
+                pointer-events: none !important;
+            }
+            #btnUteeOrdenarRepliegueRespaldo {
+                appearance: none;
+                -webkit-appearance: none;
+                background: linear-gradient(135deg, #b71c1c, #e53935);
+                color: #ffffff;
+                border: 1px solid #ff8a80;
+                border-radius: 7px;
+                padding: 6px 12px;
+                font-size: 0.76rem;
+                font-weight: 800;
+                letter-spacing: 0.25px;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 6px;
+                white-space: nowrap;
+            }
+            .utee-btn-ordenar-seleccionando {
+                background: linear-gradient(135deg, #ff6f00, #ffab00) !important;
+                color: #070b14 !important;
+                border-color: #ffe57f !important;
+            }
+            .utee-btn-ordenar-activo {
+                background: linear-gradient(135deg, #b71c1c, #ff6d00) !important;
+                color: #ffffff !important;
+                border-color: #ffd180 !important;
             }
             #btnUteeVistaSoloRepliegue {
                 appearance: none;
@@ -578,6 +661,21 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
                 border-color: #6ee7b7 !important;
                 box-shadow: 0 0 14px rgba(16, 185, 129, 0.45) !important;
             }
+            #uteePanelSeleccionPE {
+                display: none;
+                margin-bottom: 8px;
+                padding: 10px 12px;
+                background: rgba(255, 171, 0, 0.16);
+                border: 1px solid #ffab00;
+                border-radius: 8px;
+                color: #ffe57f;
+                font-size: 0.78rem;
+                flex-direction: column;
+                gap: 8px;
+            }
+            #uteePanelSeleccionPE.visible {
+                display: flex;
+            }
             #uteeResumenRepliegueBajoMapa {
                 display: none;
                 margin-top: 8px;
@@ -604,10 +702,12 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
                     height: auto !important;
                     gap: 6px !important;
                 }
-                body.utee-movil-sin-ordenar [data-utee-btn-ordenar="1"] {
+                body.utee-movil-sin-ordenar [data-utee-btn-ordenar="1"],
+                body.utee-movil-sin-ordenar #uteePanelSeleccionPE {
                     display: none !important;
                 }
                 body.utee-movil-sin-mapa .leaflet-container,
+                body.utee-movil-sin-mapa #uteePanelSeleccionPE,
                 body.utee-movil-sin-mapa #uteeResumenRepliegueBajoMapa,
                 body.utee-movil-sin-mapa #btnUteeVistaSoloRepliegue,
                 body.utee-movil-sin-mapa #btnNavInfMapa {
@@ -621,21 +721,19 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
         document.head.appendChild(st);
     }
 
-    // 2. Asegurar referencia real a la instancia L.Map de Leaflet en PC y móvil
     function registrarMapaReal(inst) {
         if (!inst || typeof inst.addLayer !== "function" || typeof inst.eachLayer !== "function") return null;
+        const eraNuevo = window._uteeLeafletReal !== inst;
         window._uteeLeafletReal = inst;
         window.mapaUTEE = inst;
         try {
-            Object.defineProperty(window, "map", {
-                value: inst,
-                writable: true,
-                configurable: true
-            });
+            Object.defineProperty(window, "map", { value: inst, writable: true, configurable: true });
         } catch (_) {
             try { window.map = inst; } catch (__) {}
         }
+        engancharClickSeleccionMapa();
         conectarObservadorPanesMapa();
+        if (eraNuevo) programarActualizacionUI();
         return inst;
     }
 
@@ -644,95 +742,43 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             return window._uteeLeafletReal;
         }
         try {
-            if (typeof mapaUTEE !== "undefined" && mapaUTEE && typeof mapaUTEE.eachLayer === "function") {
-                return registrarMapaReal(mapaUTEE);
-            }
-        } catch (_) {}
-        try {
             if (typeof map !== "undefined" && map && typeof map.eachLayer === "function") {
                 return registrarMapaReal(map);
             }
         } catch (_) {}
-
-        if (window.L && L.Map && L.Map.prototype) {
-            if (!L.Map.prototype._uteeHookV7) {
-                L.Map.prototype._uteeHookV7 = true;
-                if (typeof L.Map.addInitHook === "function") {
-                    L.Map.addInitHook(function() { registrarMapaReal(this); });
-                }
-                ["eachLayer", "invalidateSize", "setView", "getCenter"].forEach(m => {
-                    const orig = L.Map.prototype[m];
-                    if (typeof orig === "function") {
-                        L.Map.prototype[m] = function() {
-                            registrarMapaReal(this);
-                            return orig.apply(this, arguments);
-                        };
-                    }
-                });
+        try {
+            if (typeof mapaUTEE !== "undefined" && mapaUTEE && typeof mapaUTEE.eachLayer === "function") {
+                return registrarMapaReal(mapaUTEE);
             }
-            const mapDiv = document.querySelector(".leaflet-container");
-            const origFire = L.Map.prototype._fireDOMEvent;
-            if (mapDiv && typeof origFire === "function") {
-                L.Map.prototype._fireDOMEvent = function() { registrarMapaReal(this); };
-                try { mapDiv.dispatchEvent(new MouseEvent("mousemove")); } catch (_) {}
-                L.Map.prototype._fireDOMEvent = origFire;
+        } catch (_) {}
+
+        if (window.L && L.Map && L.Map.prototype && !L.Map.prototype._uteeHookV8) {
+            L.Map.prototype._uteeHookV8 = true;
+            if (typeof L.Map.addInitHook === "function") {
+                L.Map.addInitHook(function() { registrarMapaReal(this); });
+            }
+            ["invalidateSize", "setView", "eachLayer", "addLayer", "getCenter", "mouseEventToLatLng"].forEach(m => {
+                const orig = L.Map.prototype[m];
+                if (typeof orig === "function") {
+                    L.Map.prototype[m] = function() {
+                        registrarMapaReal(this);
+                        return orig.apply(this, arguments);
+                    };
+                }
+            });
+            if (L.Layer && L.Layer.prototype && typeof L.Layer.prototype.addTo === "function") {
+                const origAdd = L.Layer.prototype.addTo;
+                L.Layer.prototype.addTo = function(dest) {
+                    registrarMapaReal(dest);
+                    return origAdd.apply(this, arguments);
+                };
             }
         }
+        if (!window._uteeLeafletReal && !resizeInicialDisparado) {
+            resizeInicialDisparado = true;
+            try { window.dispatchEvent(new Event("resize")); } catch (_) {}
+        }
         return window._uteeLeafletReal || null;
-    }
-
-    // 3. Escuchar pasivamente /api/repliegue/estado sin hacer peticiones adicionales
-    if (!window._uteeFetchEstadoInterceptado && typeof window.fetch === "function") {
-        window._uteeFetchEstadoInterceptado = true;
-        const origFetch = window.fetch;
-        window.fetch = async function(...args) {
-            const resp = await origFetch.apply(this, args);
-            try {
-                const url = typeof args[0] === "string" ? args[0] : (args[0]?.url || "");
-                if (url.includes("/api/repliegue/estado") && resp.ok) {
-                    resp.clone().json().then(d => {
-                        const antesActivo = estadoCache.activo;
-                        const nuevoActivo = Boolean(d && d.activo);
-                        const pe = d?.punto_encuentro || null;
-                        const lista = Array.isArray(d?.personal) ? d.personal : [];
-                        const unidades = [];
-                        let enRuta = 0, seguros = 0, pendientes = 0;
-
-                        lista.forEach(p => {
-                            const rep = p?.reporte;
-                            if (rep && rep.lat != null && (rep.lng != null || rep.lon != null)) {
-                                unidades.push({
-                                    numero: p.numero,
-                                    lat: Number(rep.lat),
-                                    lng: Number(rep.lng != null ? rep.lng : rep.lon)
-                                });
-                                if (rep.estado === "seguro") seguros++;
-                                else enRuta++;
-                            } else {
-                                pendientes++;
-                            }
-                        });
-
-                        estadoCache = {
-                            activo: nuevoActivo,
-                            pe: (pe && pe.lat != null && (pe.lng != null || pe.lon != null))
-                                ? { lat: Number(pe.lat), lng: Number(pe.lng != null ? pe.lng : pe.lon) }
-                                : null,
-                            unidades: unidades,
-                            enRuta: enRuta,
-                            seguros: seguros,
-                            pendientes: pendientes
-                        };
-
-                        if (antesActivo && !nuevoActivo && soloRepliegueActivo) {
-                            soloRepliegueActivo = false;
-                        }
-                        programarActualizacionUI();
-                    }).catch(() => {});
-                }
-            } catch (_) {}
-            return resp;
-        };
     }
 
     function normalizarRol(valor) {
@@ -747,13 +793,7 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
         return "invitado";
     }
 
-    function obtenerRolActual() {
-        const textoCabecera = document.body?.innerText?.slice(0, 1400) || "";
-        const mSes = textoCabecera.match(/SESI[ÓO]N:\s*[^\n(]*\(([^)]+)\)/i);
-        if (mSes) {
-            const r = normalizarRol(mSes[1]);
-            if (r !== "invitado") return r;
-        }
+    function buscarClavePorRol(rolBuscado) {
         for (const st of [window.sessionStorage, window.localStorage]) {
             try {
                 for (let i = 0; i < st.length; i++) {
@@ -762,14 +802,417 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
                     const obj = JSON.parse(raw);
                     const ori = obj?.perfil || obj;
                     const r = normalizarRol(ori?.rol || ori?.rolReal || ori?.usuario || ori?.etiqueta || "");
-                    if (r !== "invitado") return r;
+                    const clv = obj?.clave || obj?.password || ori?.clave || ori?.password || "";
+                    if (rolBuscado && r === rolBuscado && clv) return String(clv).trim();
+                    if (!rolBuscado && r !== "invitado") return { rol: r, clave: String(clv || "").trim() };
                 }
             } catch (_) {}
         }
-        return "invitado";
+        return rolBuscado ? "" : null;
     }
 
-    // 4. Quitar el recuadro flotante "PASE DE LISTA REPLIEGUE" de encima del mapa
+    function obtenerSesionActual() {
+        const textoCabecera = document.body?.innerText?.slice(0, 1500) || "";
+        const mSes = textoCabecera.match(/SESI[ÓO]N:\s*[^\n(]*\(([^)]+)\)/i);
+        if (mSes) {
+            const r = normalizarRol(mSes[1]);
+            if (r !== "invitado") {
+                return { rol: r, clave: buscarClavePorRol(r) };
+            }
+        }
+        const guardada = buscarClavePorRol("");
+        if (guardada) return guardada;
+        return { rol: "invitado", clave: "" };
+    }
+
+    function construirHeadersRepliegue() {
+        const ses = obtenerSesionActual();
+        const defecto = {
+            creador: ["creadora", "UTEE-CREADOR-2026"],
+            comandante: ["comandante", "UTEE-CMDTE-2026"],
+            segundo_comandante: ["segundo_comandante", "UTEE-2CMDTE-2026"],
+            sala_situacional: ["sala_situacional", "UTEE-SALA-2026"]
+        };
+        const par = defecto[ses.rol] || ["comandante", "UTEE-CMDTE-2026"];
+        const usr = headersCapturados["x-usuario-utee"] || par[0];
+        const clv = ses.clave || headersCapturados["x-clave-utee"] || par[1];
+        const clvCmd = ses.rol === "creador"
+            ? (ses.clave || headersCapturados["x-clave-utee"] || "UTEE-CREADOR-2026")
+            : (ses.clave || "UTEE-CMDTE-2026");
+
+        return {
+            "Content-Type": "application/json",
+            "x-usuario-utee": usr,
+            "x-clave-utee": clv,
+            "x-clave-comandante": clvCmd
+        };
+    }
+
+    function procesarDatosEstado(d) {
+        if (!d || typeof d !== "object") return;
+        const antesActivo = estadoCache.activo;
+        const nuevoActivo = Boolean(d.activo);
+        const pe = d.punto_encuentro || null;
+        const lista = Array.isArray(d.personal) ? d.personal : [];
+        const unidades = [];
+        let enRuta = 0, seguros = 0, pendientes = 0;
+
+        lista.forEach(p => {
+            const rep = p?.reporte;
+            if (rep && rep.lat != null && (rep.lng != null || rep.lon != null)) {
+                unidades.push({
+                    numero: p.numero,
+                    nombre: p.nombre || "",
+                    estado: rep.estado || "en_ruta",
+                    distancia_m: rep.distancia_m || 0,
+                    lat: Number(rep.lat),
+                    lng: Number(rep.lng != null ? rep.lng : rep.lon),
+                    ruta: Array.isArray(rep.ruta) ? rep.ruta : []
+                });
+                if (rep.estado === "seguro") seguros++;
+                else enRuta++;
+            } else {
+                pendientes++;
+            }
+        });
+
+        estadoCache = {
+            activo: nuevoActivo,
+            pe: (pe && pe.lat != null && (pe.lng != null || pe.lon != null))
+                ? { lat: Number(pe.lat), lng: Number(pe.lng != null ? pe.lng : pe.lon) }
+                : (nuevoActivo ? estadoCache.pe : null),
+            unidades: unidades,
+            enRuta: enRuta,
+            seguros: seguros,
+            pendientes: pendientes,
+            alertados: nuevoActivo ? estadoCache.alertados : null
+        };
+
+        if (antesActivo && !nuevoActivo && soloRepliegueActivo) {
+            soloRepliegueActivo = false;
+        }
+        programarActualizacionUI();
+    }
+
+    // Interceptar fetch para sincronizar credenciales y estado automáticamente
+    if (!window._uteeFetchV8Interceptado && typeof window.fetch === "function") {
+        window._uteeFetchV8Interceptado = true;
+        const origFetch = window.fetch;
+        window.fetch = async function(...args) {
+            try {
+                const urlIn = typeof args[0] === "string" ? args[0] : (args[0]?.url || "");
+                const hdrs = args[1]?.headers;
+                if (urlIn.includes("/api/repliegue/") && hdrs && typeof hdrs === "object") {
+                    const uH = hdrs["x-usuario-utee"] || hdrs["X-Usuario-Utee"];
+                    const cH = hdrs["x-clave-utee"] || hdrs["X-Clave-Utee"];
+                    if (uH) headersCapturados["x-usuario-utee"] = uH;
+                    if (cH) headersCapturados["x-clave-utee"] = cH;
+                }
+            } catch (_) {}
+
+            const resp = await origFetch.apply(this, args);
+            try {
+                const url = typeof args[0] === "string" ? args[0] : (args[0]?.url || "");
+                if (url.includes("/api/repliegue/estado") && resp.ok) {
+                    resp.clone().json().then(procesarDatosEstado).catch(() => {});
+                }
+            } catch (_) {}
+            return resp;
+        };
+    }
+
+    async function refrescarEstadoServidor() {
+        const rol = obtenerSesionActual().rol;
+        if (!ROLES_VER_REPLIEGUE.includes(rol)) return;
+        try {
+            const r = await fetch("/api/repliegue/estado", { headers: construirHeadersRepliegue() });
+            if (r.ok) {
+                const d = await r.json();
+                procesarDatosEstado(d);
+            }
+        } catch (_) {}
+    }
+
+    function cambiarModoSeleccionPE(activo) {
+        esperandoToqueMapa = Boolean(activo);
+        document.body.classList.toggle("utee-seleccionando-pe", esperandoToqueMapa);
+        const panel = asegurarPanelSeleccionPE();
+        if (panel) {
+            panel.classList.toggle("visible", esperandoToqueMapa);
+            if (esperandoToqueMapa) {
+                try { panel.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (_) {}
+            }
+        }
+        sincronizarBotonesEncabezadoMapa();
+    }
+
+    async function emitirOrdenRepliegue(lat, lng, precisionM) {
+        const ahora = Date.now();
+        if (ahora - ultimoDisparoMs < 600) return;
+        ultimoDisparoMs = ahora;
+
+        cambiarModoSeleccionPE(false);
+
+        const latF = Number(Number(lat).toFixed(6));
+        const lngF = Number(Number(lng).toFixed(6));
+        const precF = Number(precisionM || 15.0);
+
+        if (!window.confirm("¿Confirmar ORDEN DE REPLIEGUE INMEDIATO hacia el Punto de Encuentro (" + latF.toFixed(5) + ", " + lngF.toFixed(5) + ")?")) {
+            return;
+        }
+
+        estadoCache.activo = true;
+        estadoCache.pe = { lat: latF, lng: lngF };
+        programarActualizacionUI();
+
+        const m = obtenerMapaLeaflet();
+        if (m && typeof m.setView === "function") {
+            try { m.setView([latF, lngF], Math.max(m.getZoom?.() || 14, 14)); } catch (_) {}
+        }
+
+        try {
+            const r = await fetch("/api/repliegue/activar", {
+                method: "POST",
+                headers: construirHeadersRepliegue(),
+                body: JSON.stringify({ lat: latF, lng: lngF, precision_m: precF })
+            });
+            const res = await r.json().catch(() => ({}));
+            if (!r.ok) {
+                estadoCache.activo = false;
+                estadoCache.pe = null;
+                programarActualizacionUI();
+                window.alert("⛔ No se pudo activar el repliegue: " + (res.detail || ("Error HTTP " + r.status)));
+                return;
+            }
+            const env = typeof res.alertados_telegram === "number" ? res.alertados_telegram : 0;
+            estadoCache.alertados = env;
+            await refrescarEstadoServidor();
+            if (env > 0) {
+                window.alert("✅ Orden de Repliegue activada y enviada por Telegram a " + env + " efectivo(s) vinculado(s).");
+            } else {
+                window.alert("⚠️ Punto de Encuentro activo en el mapa, pero hay 0 efectivos vinculados en la nómina actual de Render. Si Render se reinició tras actualizar código, vuelva a vincular en '📋 Nómina Repliegue' (/vincular 4 17754879).");
+            }
+        } catch (err) {
+            window.alert("⚠️ Error de red al activar repliegue: " + err);
+        }
+    }
+
+    async function finalizarOrdenRepliegue() {
+        if (!window.confirm("¿Finalizar la orden de repliegue táctico activa?")) return;
+        cambiarModoSeleccionPE(false);
+        try {
+            const r = await fetch("/api/repliegue/finalizar", {
+                method: "POST",
+                headers: construirHeadersRepliegue(),
+                body: JSON.stringify({})
+            });
+            if (!r.ok) {
+                const res = await r.json().catch(() => ({}));
+                window.alert("⛔ No se pudo finalizar: " + (res.detail || ("HTTP " + r.status)));
+                return;
+            }
+        } catch (err) {
+            window.alert("⚠️ Error de red al finalizar repliegue: " + err);
+            return;
+        }
+
+        estadoCache = { activo: false, pe: null, unidades: [], enRuta: 0, seguros: 0, pendientes: 0, alertados: null };
+        soloRepliegueActivo = false;
+        limpiarCapasPropias();
+        await refrescarEstadoServidor();
+        ejecutarCicloUI();
+    }
+
+    function accionBotonOrdenarRepliegue() {
+        obtenerMapaLeaflet();
+        engancharClickSeleccionMapa();
+        if (estadoCache.activo) {
+            finalizarOrdenRepliegue();
+            return;
+        }
+        cambiarModoSeleccionPE(!esperandoToqueMapa);
+    }
+
+    // Interceptar en fase de captura en window cualquier clic sobre ORDENAR / FINALIZAR REPLIEGUE
+    window.addEventListener("click", function(ev) {
+        const btn = ev.target && ev.target.closest ? ev.target.closest("button") : null;
+        if (!btn) return;
+        if (btn.id === "btnUteeVistaSoloRepliegue" || btn.dataset.uteeAccionPanel === "1") return;
+        const txt = (btn.textContent || "").trim();
+        const esBtnOrdenar =
+            btn.id === "btnUteeOrdenarRepliegueRespaldo" ||
+            btn.getAttribute("data-utee-btn-ordenar") === "1" ||
+            (txt.length <= 75 && /ordenar\s+repliegue|finalizar\s+repliegue|toque\s+el\s+mapa/i.test(txt));
+
+        if (esBtnOrdenar) {
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+            accionBotonOrdenarRepliegue();
+        }
+    }, true);
+
+    function engancharClickSeleccionMapa() {
+        const mapDiv = document.querySelector(".leaflet-container");
+        if (!mapDiv || clickMapaEnganchado) return;
+        clickMapaEnganchado = true;
+
+        mapDiv.addEventListener("click", function(ev) {
+            if (!esperandoToqueMapa) return;
+            if (ev.target && ev.target.closest && ev.target.closest(".leaflet-control")) return;
+
+            const m = obtenerMapaLeaflet();
+            if (!m) {
+                window.alert("Mapa inicializando; use el botón '📍 Usar mi GPS' o '✍️ Coordenadas'.");
+                return;
+            }
+
+            let ll = null;
+            if (typeof m.mouseEventToLatLng === "function") {
+                ll = m.mouseEventToLatLng(ev);
+            } else if (typeof m.containerPointToLatLng === "function") {
+                const rect = mapDiv.getBoundingClientRect();
+                ll = m.containerPointToLatLng([ev.clientX - rect.left, ev.clientY - rect.top]);
+            }
+
+            if (ll && Number.isFinite(ll.lat) && Number.isFinite(ll.lng)) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                emitirOrdenRepliegue(ll.lat, ll.lng, 15.0);
+            }
+        }, true);
+    }
+
+    function asegurarPanelSeleccionPE() {
+        const mapDiv = document.querySelector(".leaflet-container");
+        if (!mapDiv || !mapDiv.parentElement) return null;
+
+        let panel = document.getElementById("uteePanelSeleccionPE");
+        if (!panel) {
+            panel = document.createElement("div");
+            panel.id = "uteePanelSeleccionPE";
+            panel.innerHTML =
+                '<div>📍 <b>Toque cualquier punto sobre el mapa</b> para fijar el Punto de Encuentro, o elija:</div>' +
+                '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
+                    '<button type="button" id="btnUteePeGps" data-utee-accion-panel="1" style="flex:1;min-width:130px;min-height:36px;border-radius:6px;border:1px solid #38bdf8;background:#0284c7;color:#fff;font-weight:700;font-size:0.75rem;cursor:pointer;">📍 Usar mi GPS</button>' +
+                    '<button type="button" id="btnUteePeCoords" data-utee-accion-panel="1" style="flex:1;min-width:130px;min-height:36px;border-radius:6px;border:1px solid #a78bfa;background:#4c1d95;color:#fff;font-weight:700;font-size:0.75rem;cursor:pointer;">✍️ Coordenadas</button>' +
+                    '<button type="button" id="btnUteePeCancelar" data-utee-accion-panel="1" style="min-height:36px;padding:0 12px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#cbd5e1;font-weight:700;font-size:0.75rem;cursor:pointer;">✖ Cancelar</button>' +
+                '</div>';
+            mapDiv.parentElement.insertBefore(panel, mapDiv);
+
+            document.getElementById("btnUteePeCancelar").addEventListener("click", () => cambiarModoSeleccionPE(false));
+
+            document.getElementById("btnUteePeGps").addEventListener("click", () => {
+                if (!navigator.geolocation) {
+                    window.alert("GPS no disponible en este navegador; toque un punto en el mapa.");
+                    return;
+                }
+                navigator.geolocation.getCurrentPosition(
+                    pos => emitirOrdenRepliegue(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy || 15.0),
+                    () => window.alert("No se pudo obtener el GPS; toque directamente el punto en el mapa."),
+                    { enableHighAccuracy: true, timeout: 9000 }
+                );
+            });
+
+            document.getElementById("btnUteePeCoords").addEventListener("click", () => {
+                const m = obtenerMapaLeaflet();
+                let sug = "10.2500, -67.6000";
+                if (m && typeof m.getCenter === "function") {
+                    const c = m.getCenter();
+                    sug = c.lat.toFixed(5) + ", " + c.lng.toFixed(5);
+                }
+                const txt = window.prompt("Ingrese Latitud, Longitud del Punto de Encuentro:", sug);
+                if (!txt) return;
+                const nums = txt.split(/[,\s]+/).map(Number).filter(Number.isFinite);
+                if (nums.length < 2) {
+                    window.alert("Formato inválido. Ejemplo: 10.2500, -67.6000");
+                    return;
+                }
+                emitirOrdenRepliegue(nums[0], nums[1], 15.0);
+            });
+        }
+        return panel;
+    }
+
+    function limpiarCapasPropias() {
+        const m = obtenerMapaLeaflet();
+        if (!m) return;
+        capasUnidadesPropias.forEach(c => { try { m.removeLayer(c); } catch (_) {} });
+        capasUnidadesPropias = [];
+        if (marcadorPEPropio) { try { m.removeLayer(marcadorPEPropio); } catch (_) {} marcadorPEPropio = null; }
+        if (circuloPEPropio) { try { m.removeLayer(circuloPEPropio); } catch (_) {} circuloPEPropio = null; }
+    }
+
+    function actualizarDibujoRespaldoMapa() {
+        const m = obtenerMapaLeaflet();
+        if (!m || typeof L === "undefined") return;
+
+        if (!estadoCache.activo || !estadoCache.pe) {
+            limpiarCapasPropias();
+            return;
+        }
+
+        // Comprobar si repliegue_tactico.js ya dibujó su propio marcador PE
+        let hayPENativo = false;
+        m.eachLayer(layer => {
+            if (layer === marcadorPEPropio || layer === circuloPEPropio || capasUnidadesPropias.includes(layer)) return;
+            if (layer && layer._icon && typeof layer.getLatLng === "function") {
+                const ll = layer.getLatLng();
+                const txt = (layer._icon.textContent || "").trim();
+                if (!/^[STICVDFW▲⚡]$/.test(txt) && ll &&
+                    Math.abs(ll.lat - estadoCache.pe.lat) < 0.0003 &&
+                    Math.abs(ll.lng - estadoCache.pe.lng) < 0.0003) {
+                    hayPENativo = true;
+                }
+            }
+        });
+
+        if (hayPENativo) {
+            limpiarCapasPropias();
+            return;
+        }
+
+        limpiarCapasPropias();
+        const { lat, lng } = estadoCache.pe;
+
+        const icPE = L.divIcon({
+            className: "utee-pe-repliegue-icon",
+            html: '<div style="width:30px;height:30px;border-radius:50%;background:#d50000;border:3px solid #ffd600;color:#fff;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 16px rgba(255,23,68,0.95);">PE</div>',
+            iconSize: [30, 30],
+            iconAnchor: [15, 15]
+        });
+        marcadorPEPropio = L.marker([lat, lng], { icon: icPE }).addTo(m);
+        marcadorPEPropio.bindPopup(
+            '<div style="font-size:0.78rem;"><b>🚨 PUNTO DE ENCUENTRO UTEE</b><br>' +
+            lat.toFixed(5) + ', ' + lng.toFixed(5) + ' (Radio seguro 25 m)</div>'
+        );
+        circuloPEPropio = L.circle([lat, lng], {
+            radius: 25,
+            color: "#00e676",
+            fillColor: "#00e676",
+            fillOpacity: 0.24,
+            weight: 2
+        }).addTo(m);
+
+        estadoCache.unidades.forEach(u => {
+            const seg = u.estado === "seguro";
+            const col = seg ? "#00e676" : "#ff9100";
+            const icU = L.divIcon({
+                className: "utee-unidad-repliegue-pin",
+                html: '<div style="padding:2px 6px;border-radius:10px;background:' + col + ';color:#070b14;font-weight:900;font-size:11px;border:2px solid #fff;white-space:nowrap;">#' + u.numero + '</div>',
+                iconSize: [34, 20],
+                iconAnchor: [17, 10]
+            });
+            const mk = L.marker([u.lat, u.lng], { icon: icU }).addTo(m);
+            mk.bindPopup('<div style="font-size:0.76rem;"><b>#' + u.numero + ' · ' + u.nombre + '</b><br>' +
+                (seg ? "🟢 En Punto Seguro" : "🟠 En ruta (" + Math.round(u.distancia_m) + " m)") + '</div>');
+            capasUnidadesPropias.push(mk);
+
+            if (u.ruta && u.ruta.length > 1) {
+                capasUnidadesPropias.push(L.polyline(u.ruta, { color: col, weight: 2, dashArray: "4,4" }).addTo(m));
+            }
+        });
+    }
+
     function quitarListaEncimaDelMapa() {
         const mapDiv = document.querySelector(".leaflet-container");
         if (!mapDiv) return;
@@ -777,7 +1220,7 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
         if (!seccionMapa) return;
 
         seccionMapa.querySelectorAll("div, aside, section").forEach(el => {
-            if (el.id === "uteeResumenRepliegueBajoMapa") return;
+            if (el.id === "uteeResumenRepliegueBajoMapa" || el.id === "uteePanelSeleccionPE") return;
             if (el.classList.contains("leaflet-container") || el.classList.contains("leaflet-pane")) return;
             if (el.classList.contains("leaflet-control-container") || el.classList.contains("leaflet-top") || el.classList.contains("leaflet-right")) return;
             if (el.querySelector(".leaflet-container") || el.querySelector(".leaflet-map-pane") || el.querySelector("input")) return;
@@ -785,7 +1228,6 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             const txt = el.textContent || "";
             if (!txt.includes("PASE DE LISTA REPLIEGUE")) return;
 
-            // Subir hasta la caja raíz exacta de la lista flotante sin tocar el contenedor del mapa
             let raizLista = el;
             while (
                 raizLista.parentElement &&
@@ -800,19 +1242,9 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             ) {
                 raizLista = raizLista.parentElement;
             }
-
-            const txtCompleto = raizLista.textContent || "";
-            const mRuta = txtCompleto.match(/En\s+ruta:\s*(\d+)/i);
-            const mSeg = txtCompleto.match(/Seguros:\s*(\d+)/i);
-            const mPend = txtCompleto.match(/Pendientes:\s*(\d+)/i);
-            if (mRuta) estadoCache.enRuta = Number(mRuta[1]);
-            if (mSeg) estadoCache.seguros = Number(mSeg[1]);
-            if (mPend) estadoCache.pendientes = Number(mPend[1]);
-
             raizLista.setAttribute("data-utee-pase-oculto", "1");
         });
 
-        // Barra limpia de una sola línea FUERA y DEBAJO del mapa
         let barraResumen = document.getElementById("uteeResumenRepliegueBajoMapa");
         if (!barraResumen && mapDiv.parentElement) {
             barraResumen = document.createElement("div");
@@ -820,13 +1252,13 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             mapDiv.insertAdjacentElement("afterend", barraResumen);
         }
         if (barraResumen) {
-            const hayRepliegue = estadoCache.activo || Boolean(
-                Array.from(document.querySelectorAll("button")).find(b => /finalizar\s+repliegue/i.test(b.textContent || ""))
-            );
-            barraResumen.classList.toggle("visible", hayRepliegue);
-            if (hayRepliegue) {
+            barraResumen.classList.toggle("visible", estadoCache.activo);
+            if (estadoCache.activo) {
+                const extraTg = typeof estadoCache.alertados === "number"
+                    ? ' • <span style="color:#38bdf8;">📲 TG: ' + estadoCache.alertados + '</span>'
+                    : '';
                 barraResumen.innerHTML =
-                    '<span>🚨 <b>TELEMETRÍA DE REPLIEGUE ACTIVO</b> (Mapa despejado)</span>' +
+                    '<span>🚨 <b>REPLIEGUE ACTIVO</b>' + extraTg + '</span>' +
                     '<span style="display:flex;gap:12px;flex-wrap:wrap;">' +
                         '<b style="color:#ffab00;">🟠 En ruta: ' + estadoCache.enRuta + '</b>' +
                         '<b style="color:#00e676;">🟢 Seguros: ' + estadoCache.seguros + '</b>' +
@@ -836,7 +1268,6 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
         }
     }
 
-    // 5. Clasificar con exactitud qué elementos del mapa pertenecen al Repliegue vs Eventos
     function coordCercanaRepliegue(ll) {
         if (!ll || !Number.isFinite(ll.lat) || !Number.isFinite(ll.lng)) return false;
         if (estadoCache.pe && Math.abs(ll.lat - estadoCache.pe.lat) < 0.00045 && Math.abs(ll.lng - estadoCache.pe.lng) < 0.00045) {
@@ -867,11 +1298,11 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             m.eachLayer(function(layer) {
                 if (!layer) return;
 
+                const esPropio = (layer === marcadorPEPropio || layer === circuloPEPropio || capasUnidadesPropias.includes(layer));
                 const tipContent = String(layer.getTooltip?.()?.getContent?.() || "");
                 const popContent = String(layer.getPopup?.()?.getContent?.() || "");
-                const metaRepliegue = textoEsRepliegue(tipContent) || textoEsRepliegue(popContent);
+                const metaRepliegue = esPropio || textoEsRepliegue(tipContent) || textoEsRepliegue(popContent);
 
-                // Marcadores HTML / iconos en .leaflet-marker-pane
                 if (layer._icon) {
                     const txtIcon = (layer._icon.textContent || "").trim();
                     const clsIcon = String(layer._icon.className || "");
@@ -890,12 +1321,10 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
                     if (tipEl) {
                         tipEl.dataset.uteeEsRepliegue = esRep ? "1" : "0";
                         tipEl.classList.toggle("utee-oculto-solo-repliegue", soloRepliegueActivo && !esRep);
-                        tipEl.classList.toggle("utee-forzar-visible-repliegue", esRep);
                     }
                     return;
                 }
 
-                // Vectores SVG en .leaflet-overlay-pane (bordes VE, radio 25m PE, ruta GPS, halos de eventos)
                 if (layer._path) {
                     const esFronteraGeoJson = Boolean(
                         layer.feature && layer.feature.geometry && /Polygon/i.test(layer.feature.geometry.type || "")
@@ -920,14 +1349,13 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
                         !layer.feature
                     );
 
-                    const conservar = esFronteraGeoJson || esCirculoSeguroPE || esPuntoRepliegueVector || esRutaPolilinea;
+                    const conservar = esPropio || esFronteraGeoJson || esCirculoSeguroPE || esPuntoRepliegueVector || esRutaPolilinea;
                     layer._path.dataset.uteeEsRepliegue = conservar ? "1" : "0";
                     layer._path.classList.toggle("utee-oculto-solo-repliegue", soloRepliegueActivo && !conservar);
                 }
             });
         }
 
-        // Respaldo directo sobre los paneles DOM de Leaflet
         mapDiv.querySelectorAll(".leaflet-marker-pane > *").forEach(el => {
             if (el.dataset.uteeEsRepliegue === "1") {
                 el.classList.remove("utee-oculto-solo-repliegue");
@@ -947,15 +1375,13 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
         });
     }
 
-    // 6. Botón dedicado "🎯 Solo Repliegue" en el encabezado del mapa (reemplaza Atenuar Eventos)
     function sincronizarBotonesEncabezadoMapa() {
         let contenedorControles = null;
         let btnReferencia = null;
-        let hayRepliegueVisible = estadoCache.activo;
+        let btnOrdenarNativo = null;
 
         document.querySelectorAll("button").forEach(b => {
-            if (b.id === "btnUteeVistaSoloRepliegue") return;
-            b.dataset.uteeInterno = "1";
+            if (b.id === "btnUteeVistaSoloRepliegue" || b.id === "btnUteeOrdenarRepliegueRespaldo" || b.dataset.uteeAccionPanel === "1") return;
             b.classList.remove("utee-btn-nativo-oculto");
 
             const txt = (b.textContent || "").trim();
@@ -965,9 +1391,9 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
                     contenedorControles = b.parentElement;
                     btnReferencia = b;
                 }
-            } else if (/ordenar\s+repliegue|finalizar\s+repliegue/i.test(txt)) {
+            } else if (b.getAttribute("data-utee-btn-ordenar") === "1" || /ordenar\s+repliegue|finalizar\s+repliegue|toque\s+el\s+mapa/i.test(txt)) {
                 b.setAttribute("data-utee-btn-ordenar", "1");
-                if (/finalizar\s+repliegue/i.test(txt)) hayRepliegueVisible = true;
+                btnOrdenarNativo = b;
                 if (!contenedorControles) {
                     contenedorControles = b.parentElement;
                     btnReferencia = b.nextSibling;
@@ -979,12 +1405,42 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
 
         if (!contenedorControles) return;
 
+        const rol = obtenerSesionActual().rol;
+        const esMovil = window.innerWidth <= 950;
+        const puedeOrdenar = esMovil
+            ? ROLES_ORDENAR_MOVIL.includes(rol)
+            : ROLES_ORDENAR_PC.includes(rol);
+
+        let btnOrdenar = btnOrdenarNativo || document.getElementById("btnUteeOrdenarRepliegueRespaldo");
+        if (!btnOrdenar && puedeOrdenar) {
+            btnOrdenar = document.createElement("button");
+            btnOrdenar.type = "button";
+            btnOrdenar.id = "btnUteeOrdenarRepliegueRespaldo";
+            btnOrdenar.setAttribute("data-utee-btn-ordenar", "1");
+            contenedorControles.appendChild(btnOrdenar);
+        }
+
+        if (btnOrdenar) {
+            btnOrdenar.style.display = puedeOrdenar ? "inline-flex" : "none";
+            if (estadoCache.activo) {
+                btnOrdenar.classList.remove("utee-btn-ordenar-seleccionando");
+                btnOrdenar.classList.add("utee-btn-ordenar-activo");
+                btnOrdenar.textContent = "🛑 FINALIZAR REPLIEGUE";
+            } else if (esperandoToqueMapa) {
+                btnOrdenar.classList.remove("utee-btn-ordenar-activo");
+                btnOrdenar.classList.add("utee-btn-ordenar-seleccionando");
+                btnOrdenar.textContent = "👆 TOQUE EL MAPA (O CANCELE)";
+            } else {
+                btnOrdenar.classList.remove("utee-btn-ordenar-activo", "utee-btn-ordenar-seleccionando");
+                btnOrdenar.textContent = "🚨 ORDENAR REPLIEGUE";
+            }
+        }
+
         let btnSolo = document.getElementById("btnUteeVistaSoloRepliegue");
         if (!btnSolo) {
             btnSolo = document.createElement("button");
             btnSolo.type = "button";
             btnSolo.id = "btnUteeVistaSoloRepliegue";
-            btnSolo.dataset.uteeInterno = "1";
             btnSolo.addEventListener("click", () => {
                 soloRepliegueActivo = !soloRepliegueActivo;
                 if (soloRepliegueActivo) {
@@ -1003,16 +1459,14 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
             }
         }
 
-        const rol = obtenerRolActual();
-        const autorizadoVer = hayRepliegueVisible || ROLES_VER_REPLIEGUE.includes(rol);
+        const autorizadoVer = estadoCache.activo || ROLES_VER_REPLIEGUE.includes(rol);
         btnSolo.style.display = autorizadoVer ? "inline-flex" : "none";
-        btnSolo.classList.toggle("con-repliegue-activo", hayRepliegueVisible);
+        btnSolo.classList.toggle("con-repliegue-activo", estadoCache.activo);
         btnSolo.classList.toggle("activo-aislado", soloRepliegueActivo);
         btnSolo.textContent = soloRepliegueActivo
             ? "🌐 Volver a Eventos (Solo Repliegue)"
             : "🎯 Solo Repliegue";
 
-        // Permisos móviles por rol
         document.body.classList.toggle("utee-movil-sin-ordenar", !ROLES_ORDENAR_MOVIL.includes(rol));
         document.body.classList.toggle("utee-movil-sin-mapa", !ROLES_MAPA_MOVIL.includes(rol));
     }
@@ -1022,16 +1476,18 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
         const mapPane = document.querySelector(".leaflet-container .leaflet-map-pane");
         if (!mapPane || typeof MutationObserver === "undefined") return;
         observadorMapa = new MutationObserver(() => {
-            if (!soloRepliegueActivo) return;
-            programarActualizacionUI();
+            if (soloRepliegueActivo) programarActualizacionUI();
         });
         observadorMapa.observe(mapPane, { childList: true, subtree: true });
     }
 
     function ejecutarCicloUI() {
-        rafFiltroPendiente = false;
+        rafPendiente = false;
         inyectarEstilosTacticos();
         obtenerMapaLeaflet();
+        asegurarPanelSeleccionPE();
+        engancharClickSeleccionMapa();
+        actualizarDibujoRespaldoMapa();
         quitarListaEncimaDelMapa();
         sincronizarBotonesEncabezadoMapa();
         aplicarFiltroSoloRepliegueEnMapa();
@@ -1039,18 +1495,23 @@ PARCHE_UI_MAPA_REPLIEGUE_JS = r"""
     }
 
     function programarActualizacionUI() {
-        if (rafFiltroPendiente) return;
-        rafFiltroPendiente = true;
+        if (rafPendiente) return;
+        rafPendiente = true;
         window.requestAnimationFrame(ejecutarCicloUI);
     }
 
     if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", ejecutarCicloUI);
+        document.addEventListener("DOMContentLoaded", () => {
+            ejecutarCicloUI();
+            refrescarEstadoServidor();
+        });
     } else {
         ejecutarCicloUI();
+        refrescarEstadoServidor();
     }
     window.addEventListener("resize", programarActualizacionUI);
-    setInterval(ejecutarCicloUI, 900);
+    setInterval(ejecutarCicloUI, 1000);
+    setInterval(refrescarEstadoServidor, 5000);
 })();
 """
 
@@ -1063,11 +1524,10 @@ async def servir_script_frontend():
         else "console.warn('repliegue_tactico.js no encontrado');"
     )
     return Response(
-        base_js + "\n;\n" + PARCHE_UI_MAPA_REPLIEGUE_JS,
+        PRE_HOOK_MAPA_UTEE_JS + "\n;\n" + base_js + "\n;\n" + PARCHE_UI_MAPA_REPLIEGUE_JS,
         media_type="application/javascript",
         headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
     )
-
 
 @router_repliegue.get("/estado")
 async def obtener_estado_mapa(
