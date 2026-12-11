@@ -1953,3 +1953,525 @@ async def sincronizar_eventos_locales_a_compendio(lote: LoteEventosSincronizar):
     combinados = actual + (lote.eventos or [])
     guardados = await asyncio.to_thread(_guardar_compendio_disco, combinados, None)
     return {"ok": True, "total": len(guardados)}
+
+# === INICIO MOTOR PWA APP INSTALABLE UTEE ===
+import base64 as _b64_pwa
+import io as _io_pwa
+import json as _json_pwa
+import struct as _struct_pwa
+import zlib as _zlib_pwa
+from pathlib import Path as _PathPwa
+from fastapi import Response as _ResponsePwa
+from pydantic import BaseModel as _BaseModelPwa
+
+_RUTA_ESCUDO_UTEE = _PathPwa(__file__).resolve().parent / "escudo.jpg"
+_CACHE_ICONOS_PWA = {}
+
+
+def _generar_icono_escudo_pil(tam: int, maskable: bool = False):
+    try:
+        from PIL import Image
+        if not _RUTA_ESCUDO_UTEE.exists():
+            return None
+        with Image.open(_RUTA_ESCUDO_UTEE) as im:
+            im_rgba = im.convert("RGBA")
+            lienzo = Image.new("RGBA", (tam, tam), (7, 11, 20, 255))
+            escala = int(tam * (0.76 if maskable else 0.90))
+            resample = Image.Resampling.LANCZOS if hasattr(Image, "Resampling") else Image.LANCZOS
+            im_rgba.thumbnail((escala, escala), resample)
+            ox = (tam - im_rgba.width) // 2
+            oy = (tam - im_rgba.height) // 2
+            lienzo.paste(im_rgba, (ox, oy), im_rgba)
+            buf = _io_pwa.BytesIO()
+            lienzo.save(buf, format="PNG", optimize=True)
+            return buf.getvalue()
+    except Exception:
+        return None
+
+
+def _precargar_iconos_pil():
+    for clave, tam, msk in (("192.png", 192, False), ("512.png", 512, False), ("512-maskable.png", 512, True)):
+        if clave not in _CACHE_ICONOS_PWA:
+            datos = _generar_icono_escudo_pil(tam, msk)
+            if datos:
+                _CACHE_ICONOS_PWA[clave] = datos
+
+
+def _png_respaldo_utee(tam: int) -> bytes:
+    def _chunk(tipo: bytes, datos: bytes) -> bytes:
+        crc = _zlib_pwa.crc32(tipo + datos) & 0xFFFFFFFF
+        return _struct_pwa.pack(">I", len(datos)) + tipo + datos + _struct_pwa.pack(">I", crc)
+
+    ihdr = _struct_pwa.pack(">IIBBBBB", tam, tam, 8, 2, 0, 0, 0)
+    borde = max(4, tam // 32)
+    fila_borde = b"\x00" + (b"\xd4\xaf\x37" * tam)
+    fila_centro = (
+        b"\x00"
+        + (b"\xd4\xaf\x37" * borde)
+        + (b"\x07\x0b\x14" * (tam - 2 * borde))
+        + (b"\xd4\xaf\x37" * borde)
+    )
+    filas = [fila_borde if (y < borde or y >= tam - borde) else fila_centro for y in range(tam)]
+    idat = _zlib_pwa.compress(b"".join(filas), 6)
+    return b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
+
+
+_precargar_iconos_pil()
+
+
+class _IconosCanvasPwa(_BaseModelPwa):
+    png192: str
+    png512: str
+    png512m: str
+
+
+@router_repliegue.get("/pwa-escudo-base.jpg")
+async def servir_escudo_base_pwa():
+    if _RUTA_ESCUDO_UTEE.exists():
+        return _ResponsePwa(
+            _RUTA_ESCUDO_UTEE.read_bytes(),
+            media_type="image/jpeg",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    return _ResponsePwa(status_code=404)
+
+
+@router_repliegue.get("/pwa-estado-icono")
+async def estado_icono_pwa():
+    _precargar_iconos_pil()
+    listo = all(k in _CACHE_ICONOS_PWA for k in ("192.png", "512.png", "512-maskable.png"))
+    return {"escudo_listo": listo}
+
+
+@router_repliegue.post("/pwa-cache-icono")
+async def guardar_icono_canvas_pwa(datos: _IconosCanvasPwa):
+    pares = (
+        ("192.png", datos.png192),
+        ("512.png", datos.png512),
+        ("512-maskable.png", datos.png512m),
+    )
+    for clave, b64_str in pares:
+        limpio = (b64_str or "").split(",")[-1].strip()
+        if not limpio:
+            continue
+        raw = _b64_pwa.b64decode(limpio)
+        if raw.startswith(b"\x89PNG\r\n\x1a\n") and len(raw) < 2_500_000:
+            _CACHE_ICONOS_PWA[clave] = raw
+    return {"ok": True}
+
+
+@router_repliegue.get("/pwa-icon/{nombre_icono}")
+async def servir_icono_pwa_utee(nombre_icono: str):
+    _precargar_iconos_pil()
+    if nombre_icono in _CACHE_ICONOS_PWA:
+        return _ResponsePwa(
+            _CACHE_ICONOS_PWA[nombre_icono],
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    tam = 192 if "192" in nombre_icono else 512
+    return _ResponsePwa(
+        _png_respaldo_utee(tam),
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router_repliegue.get("/manifest.json")
+async def servir_manifest_pwa_utee():
+    manifest = {
+        "id": "/",
+        "name": "UTEE | Centro de Comando y Sala Situacional",
+        "short_name": "Sala UTEE",
+        "description": "Plataforma de Monitoreo Situacional, Alertas y Repliegue Táctico UTEE",
+        "lang": "es-VE",
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "display_override": ["standalone", "fullscreen"],
+        "orientation": "any",
+        "background_color": "#070b14",
+        "theme_color": "#070b14",
+        "icons": [
+            {
+                "src": "/api/repliegue/pwa-icon/192.png",
+                "sizes": "192x192",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": "/api/repliegue/pwa-icon/512.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "any",
+            },
+            {
+                "src": "/api/repliegue/pwa-icon/512-maskable.png",
+                "sizes": "512x512",
+                "type": "image/png",
+                "purpose": "maskable",
+            },
+        ],
+    }
+    return _ResponsePwa(
+        _json_pwa.dumps(manifest, ensure_ascii=False),
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+CODIGO_SW_UTEE_JS = r"""
+const CACHE_UTEE_PWA = "utee-sala-app-v1";
+const ICONOS_BASE = [
+  "/api/repliegue/pwa-icon/192.png",
+  "/api/repliegue/pwa-icon/512.png"
+];
+
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_UTEE_PWA).then((c) => c.addAll(ICONOS_BASE)).catch(() => {})
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_UTEE_PWA).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+
+  // Nunca almacenar en caché endpoints en tiempo real ni scripts tácticos
+  if (url.pathname.startsWith("/api/") && !url.pathname.includes("/pwa-icon/")) {
+    return;
+  }
+
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res && res.status === 200 && url.origin === self.location.origin) {
+          const copia = res.clone();
+          caches.open(CACHE_UTEE_PWA).then((c) => c.put(req, copia)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(req))
+  );
+});
+"""
+
+
+@router_repliegue.get("/sw.js")
+async def servir_service_worker_utee():
+    return _ResponsePwa(
+        CODIGO_SW_UTEE_JS,
+        media_type="application/javascript",
+        headers={
+            "Service-Worker-Allowed": "/",
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        },
+    )
+
+
+PARCHE_PWA_INSTALABLE_UTEE_JS = r"""
+(function activarAppInstalableUTEE() {
+    if (window._uteePwaInstalableActiva) return;
+    window._uteePwaInstalableActiva = true;
+
+    let eventoInstalacionDiferido = null;
+
+    function esAppYaInstalada() {
+        return Boolean(
+            window.matchMedia?.("(display-mode: standalone)").matches ||
+            window.matchMedia?.("(display-mode: fullscreen)").matches ||
+            window.navigator?.standalone === true
+        );
+    }
+
+    function esDispositivoIOS() {
+        const ua = window.navigator.userAgent || "";
+        return /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    }
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        eventoInstalacionDiferido = e;
+        actualizarVisibilidadBannerInstalacion();
+    });
+
+    window.addEventListener("appinstalled", () => {
+        eventoInstalacionDiferido = null;
+        document.getElementById("uteeBannerInstalarPwa")?.remove();
+        document.getElementById("btnUteeHeaderInstalarApp")?.remove();
+    });
+
+    function asegurarMetaTagsPantallaCompleta() {
+        const head = document.head || document.documentElement;
+        const metas = [
+            ["meta", "name", "theme-color", "#070b14"],
+            ["meta", "name", "mobile-web-app-capable", "yes"],
+            ["meta", "name", "apple-mobile-web-app-capable", "yes"],
+            ["meta", "name", "apple-mobile-web-app-status-bar-style", "black-translucent"],
+            ["meta", "name", "apple-mobile-web-app-title", "Sala UTEE"]
+        ];
+        metas.forEach(([tag, attr, nombre, contenido]) => {
+            let el = head.querySelector(`${tag}[${attr}="${nombre}"]`);
+            if (!el) {
+                el = document.createElement(tag);
+                el.setAttribute(attr, nombre);
+                head.appendChild(el);
+            }
+            el.setAttribute("content", contenido);
+        });
+
+        let touchIcon = head.querySelector('link[rel="apple-touch-icon"]');
+        if (!touchIcon) {
+            touchIcon = document.createElement("link");
+            touchIcon.rel = "apple-touch-icon";
+            touchIcon.sizes = "192x192";
+            head.appendChild(touchIcon);
+        }
+        touchIcon.href = "/api/repliegue/pwa-icon/192.png";
+    }
+
+    function dibujarEscudoEnCanvas(img, tam, maskable) {
+        const cv = document.createElement("canvas");
+        cv.width = tam;
+        cv.height = tam;
+        const ctx = cv.getContext("2d");
+        ctx.fillStyle = "#070b14";
+        ctx.fillRect(0, 0, tam, tam);
+
+        const maxLado = Math.round(tam * (maskable ? 0.76 : 0.90));
+        const ratio = Math.min(maxLado / img.naturalWidth, maxLado / img.naturalHeight);
+        const w = Math.round(img.naturalWidth * ratio);
+        const h = Math.round(img.naturalHeight * ratio);
+        const x = Math.round((tam - w) / 2);
+        const y = Math.round((tam - h) / 2);
+        ctx.drawImage(img, x, y, w, h);
+        return cv.toDataURL("image/png");
+    }
+
+    async function sincronizarIconosEscudoConServidor() {
+        try {
+            const r = await fetch("/api/repliegue/pwa-estado-icono");
+            if (r.ok) {
+                const d = await r.json();
+                if (d.escudo_listo) return;
+            }
+        } catch (_) {}
+
+        await new Promise((resolve) => {
+            const img = new Image();
+            img.crossOrigin = "anonymous";
+            img.onload = async () => {
+                try {
+                    const payload = {
+                        png192: dibujarEscudoEnCanvas(img, 192, false),
+                        png512: dibujarEscudoEnCanvas(img, 512, false),
+                        png512m: dibujarEscudoEnCanvas(img, 512, true)
+                    };
+                    await fetch("/api/repliegue/pwa-cache-icono", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                } catch (_) {}
+                resolve();
+            };
+            img.onerror = () => resolve();
+            img.src = "/api/repliegue/pwa-escudo-base.jpg";
+        });
+    }
+
+    function conectarManifestYServiceWorker() {
+        const head = document.head || document.documentElement;
+        let linkM = head.querySelector('link[rel="manifest"]');
+        if (!linkM) {
+            linkM = document.createElement("link");
+            linkM.rel = "manifest";
+            linkM.href = "/api/repliegue/manifest.json";
+            head.appendChild(linkM);
+        }
+        if ("serviceWorker" in navigator) {
+            navigator.serviceWorker.register("/api/repliegue/sw.js", { scope: "/" }).catch(() => {});
+        }
+    }
+
+    function inyectarEstilosPwa() {
+        if (document.getElementById("uteeEstilosPwaInstalable")) return;
+        const st = document.createElement("style");
+        st.id = "uteeEstilosPwaInstalable";
+        st.textContent = `
+            @media all and (display-mode: standalone), all and (display-mode: fullscreen) {
+                body {
+                    overscroll-behavior-y: contain;
+                    padding-bottom: env(safe-area-inset-bottom, 0px);
+                }
+                #uteeBannerInstalarPwa,
+                #btnUteeHeaderInstalarApp {
+                    display: none !important;
+                }
+            }
+            #uteeBannerInstalarPwa {
+                position: fixed;
+                top: 10px;
+                left: 10px;
+                right: 10px;
+                max-width: 460px;
+                margin: 0 auto;
+                z-index: 2147483640;
+                background: linear-gradient(135deg, #0b1324, #132342);
+                border: 1px solid #38bdf8;
+                border-radius: 12px;
+                padding: 10px 12px;
+                box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+                display: none;
+                align-items: center;
+                gap: 10px;
+                color: #f8fafc;
+                font-family: system-ui, -apple-system, sans-serif;
+            }
+            #uteeBannerInstalarPwa.visible {
+                display: flex;
+            }
+            #btnUteeHeaderInstalarApp {
+                background: linear-gradient(135deg, #0284c7, #0ea5e9);
+                color: #ffffff;
+                border: 1px solid #7dd3fc;
+                border-radius: 7px;
+                padding: 5px 10px;
+                font-size: 0.74rem;
+                font-weight: 800;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                white-space: nowrap;
+            }
+            #uteeModalGuiaPwa {
+                position: fixed;
+                inset: 0;
+                z-index: 2147483646;
+                background: rgba(4, 8, 16, 0.82);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                padding: 18px;
+            }
+        `;
+        (document.head || document.documentElement).appendChild(st);
+    }
+
+    function mostrarModalGuiaManual() {
+        document.getElementById("uteeModalGuiaPwa")?.remove();
+        const ios = esDispositivoIOS();
+        const pasosHtml = ios
+            ? '1. Toque el ícono <b>Compartir (⬆️)</b> en la barra de Safari.<br>2. Seleccione <b>"Agregar a pantalla de inicio"</b> y pulse <b>Agregar</b>.'
+            : '1. Toque el menú <b>⋮</b> (esquina superior derecha de Chrome).<br>2. Seleccione <b>"Instalar aplicación"</b> o <b>"Agregar a la pantalla principal"</b>.';
+
+        const modal = document.createElement("div");
+        modal.id = "uteeModalGuiaPwa";
+        modal.innerHTML =
+            '<div style="background:#0f172a;border:1px solid #38bdf8;border-radius:14px;padding:18px;max-width:340px;width:100%;color:#f1f5f9;font-family:system-ui,sans-serif;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,0.7);">' +
+                '<img src="/api/repliegue/pwa-escudo-base.jpg" alt="UTEE" style="width:58px;height:58px;object-fit:contain;border-radius:12px;border:1px solid #334155;background:#070b14;padding:4px;margin-bottom:8px;">' +
+                '<div style="font-size:0.92rem;font-weight:800;color:#7dd3fc;margin-bottom:8px;">INSTALAR APP OFICIAL UTEE</div>' +
+                '<div style="font-size:0.8rem;color:#cbd5e1;line-height:1.5;text-align:left;background:#070b14;padding:12px;border-radius:9px;border:1px solid #1e293b;margin-bottom:12px;">' +
+                    pasosHtml +
+                '</div>' +
+                '<button type="button" id="btnCerrarGuiaPwaUtee" style="width:100%;min-height:40px;border-radius:8px;border:1px solid #38bdf8;background:#0284c7;color:#fff;font-weight:800;cursor:pointer;">ENTENDIDO</button>' +
+            '</div>';
+        document.body.appendChild(modal);
+        document.getElementById("btnCerrarGuiaPwaUtee")?.addEventListener("click", () => modal.remove());
+        modal.addEventListener("click", (ev) => { if (ev.target === modal) modal.remove(); });
+    }
+
+    async function ejecutarInstalacionApp() {
+        if (!eventoInstalacionDiferido && !esDispositivoIOS()) {
+            for (let i = 0; i < 7; i++) {
+                await new Promise((r) => setTimeout(r, 200));
+                if (eventoInstalacionDiferido) break;
+            }
+        }
+        if (eventoInstalacionDiferido) {
+            try {
+                eventoInstalacionDiferido.prompt();
+                const res = await eventoInstalacionDiferido.userChoice;
+                if (res && res.outcome === "accepted") {
+                    eventoInstalacionDiferido = null;
+                    document.getElementById("uteeBannerInstalarPwa")?.remove();
+                }
+                return;
+            } catch (_) {}
+        }
+        mostrarModalGuiaManual();
+    }
+
+    function actualizarVisibilidadBannerInstalacion() {
+        if (esAppYaInstalada() || !document.body) return;
+        inyectarEstilosPwa();
+
+        // Botón discreto permanente en la barra superior de sesión
+        const barraAuth = document.querySelector(".auth-bar");
+        if (barraAuth && !document.getElementById("btnUteeHeaderInstalarApp")) {
+            const btnH = document.createElement("button");
+            btnH.type = "button";
+            btnH.id = "btnUteeHeaderInstalarApp";
+            btnH.textContent = "📲 Instalar App";
+            btnH.addEventListener("click", ejecutarInstalacionApp);
+            barraAuth.appendChild(btnH);
+        }
+
+        // Tarjeta flotante en móviles si no ha sido descartada en esta sesión
+        const esMovil = window.innerWidth <= 950;
+        if (!esMovil || window.sessionStorage?.getItem("utee_banner_pwa_cerrado") === "1") return;
+
+        let banner = document.getElementById("uteeBannerInstalarPwa");
+        if (!banner) {
+            banner = document.createElement("div");
+            banner.id = "uteeBannerInstalarPwa";
+            banner.innerHTML =
+                '<img src="/api/repliegue/pwa-escudo-base.jpg" alt="Escudo UTEE" style="width:42px;height:42px;border-radius:9px;object-fit:contain;background:#070b14;border:1px solid #334155;padding:2px;flex-shrink:0;">' +
+                '<div style="flex:1;min-width:0;line-height:1.25;">' +
+                    '<div style="font-size:0.8rem;font-weight:800;color:#f8fafc;">App Sala Situacional UTEE</div>' +
+                    '<div style="font-size:0.71rem;color:#94a3b8;">Instalar con escudo oficial a pantalla completa</div>' +
+                '</div>' +
+                '<button type="button" id="btnAccionInstalarBannerUtee" style="background:linear-gradient(135deg,#059669,#10b981);color:#fff;border:1px solid #6ee7b7;border-radius:8px;padding:8px 12px;font-size:0.76rem;font-weight:800;cursor:pointer;flex-shrink:0;">📲 INSTALAR</button>' +
+                '<button type="button" id="btnCerrarBannerPwaUtee" aria-label="Cerrar" style="background:transparent;border:none;color:#94a3b8;font-size:1rem;font-weight:800;padding:4px 6px;cursor:pointer;flex-shrink:0;">✕</button>';
+            document.body.appendChild(banner);
+
+            document.getElementById("btnAccionInstalarBannerUtee")?.addEventListener("click", ejecutarInstalacionApp);
+            document.getElementById("btnCerrarBannerPwaUtee")?.addEventListener("click", () => {
+                try { window.sessionStorage?.setItem("utee_banner_pwa_cerrado", "1"); } catch (_) {}
+                banner.classList.remove("visible");
+            });
+        }
+        banner.classList.add("visible");
+    }
+
+    async function iniciarMotorPwa() {
+        asegurarMetaTagsPantallaCompleta();
+        inyectarEstilosPwa();
+        await sincronizarIconosEscudoConServidor();
+        conectarManifestYServiceWorker();
+        actualizarVisibilidadBannerInstalacion();
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", iniciarMotorPwa);
+    } else {
+        iniciarMotorPwa();
+    }
+    window.addEventListener("resize", actualizarVisibilidadBannerInstalacion);
+})();
+"""
+
+if "PARCHE_UI_MAPA_REPLIEGUE_JS" in globals():
+    PARCHE_UI_MAPA_REPLIEGUE_JS = PARCHE_UI_MAPA_REPLIEGUE_JS + "\n;\n" + PARCHE_PWA_INSTALABLE_UTEE_JS
+# === FIN MOTOR PWA APP INSTALABLE UTEE ===
