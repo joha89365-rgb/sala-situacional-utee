@@ -376,6 +376,48 @@
             border: 2px solid #ffffff;
             box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
         }
+    </style> <style id="uteeEstilosMovilBase">
+        @media (max-width: 950px) {
+            body {
+                flex-direction: column;
+                overflow-x: hidden;
+            }
+            .sidebar {
+                width: 100% !important;
+                height: auto;
+                border-right: none;
+                border-bottom: 1px solid var(--border-color);
+            }
+            .main-content {
+                width: 100% !important;
+                padding: 12px;
+            }
+            .top-status-avatar-row,
+            .calendar-feed-row,
+            #viewInventario > div > div:last-child,
+            #viewSanitaria > div > div:last-child,
+            #viewSen > div > div:last-child,
+            #viewProgramados > div > div,
+            #viewFamilia > div > div,
+            #viewIa > div > div,
+            #viewReporte > div > div,
+            #viewSesiones > div > div {
+                grid-template-columns: 1fr !important;
+            }
+            #map {
+                min-height: 300px !important;
+                height: 300px !important;
+            }
+            #avatarBox,
+            #avatarCanvas {
+                display: none !important;
+            }
+            .auth-bar {
+                width: 100%;
+                justify-content: space-between;
+                flex-wrap: wrap;
+            }
+        }
     </style>
 </head>
 <body>
@@ -8475,6 +8517,117 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
 
     setTimeout(consultarRedesRapidasVenezuela, 2000);
     setInterval(consultarRedesRapidasVenezuela, 45000);
+})();
+</script> <meta name="theme-color" content="#070b14">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Sala UTEE">
+    <link rel="manifest" href="/api/repliegue/manifest-movil.json">
+    <link rel="apple-touch-icon" href="escudo.jpg">
+    <script id="uteeScriptMovilLigero">
+(function iniciarControlesMovilUTEE() {
+    if (window._uteeScriptMovilListo) return;
+    window._uteeScriptMovilListo = true;
+
+    function esPantallaMovil() {
+        return window.innerWidth <= 950;
+    }
+
+    function configurarMenuPlegableMovil() {
+        const main = document.querySelector("main.main-content");
+        const sidebar = document.querySelector("aside.sidebar");
+        if (!main || !sidebar) return;
+
+        let btn = document.getElementById("btnMenuMovilUtee");
+        if (!btn) {
+            btn = document.createElement("button");
+            btn.type = "button";
+            btn.id = "btnMenuMovilUtee";
+            btn.className = "btn-mini";
+            btn.style.cssText = "margin-bottom:10px;padding:8px 12px;font-size:0.75rem;display:none;";
+            btn.innerHTML = '<i class="fas fa-bars"></i> Menú de Módulos';
+            btn.onclick = () => {
+                const abierto = sidebar.dataset.movilAbierto === "1";
+                sidebar.dataset.movilAbierto = abierto ? "0" : "1";
+                sidebar.style.display = abierto ? "none" : "flex";
+            };
+            main.prepend(btn);
+        }
+
+        if (esPantallaMovil()) {
+            btn.style.display = "inline-flex";
+            if (sidebar.dataset.movilAbierto !== "1") {
+                sidebar.style.display = "none";
+            }
+            sidebar.querySelectorAll(".nav-item").forEach(item => {
+                if (!item.dataset.cierraMovil) {
+                    item.dataset.cierraMovil = "1";
+                    item.addEventListener("click", () => {
+                        if (esPantallaMovil()) {
+                            sidebar.dataset.movilAbierto = "0";
+                            sidebar.style.display = "none";
+                        }
+                    });
+                }
+            });
+        } else {
+            btn.style.display = "none";
+            sidebar.style.display = "flex";
+        }
+    }
+
+    function agregarBotonGpsReporte() {
+        const inpLat = document.getElementById("repLat");
+        const inpLon = document.getElementById("repLon");
+        if (!inpLat || !inpLon || document.getElementById("btnGpsMovilReporte")) return;
+
+        const btnGps = document.createElement("button");
+        btnGps.type = "button";
+        btnGps.id = "btnGpsMovilReporte";
+        btnGps.className = "btn-mini";
+        btnGps.style.cssText = "width:100%;margin-bottom:10px;padding:8px;font-size:0.74rem;";
+        btnGps.innerHTML = '<i class="fas fa-location-crosshairs"></i> Obtener Coordenadas GPS Actuales';
+        btnGps.onclick = () => {
+            if (!navigator.geolocation) {
+                return alert("Este navegador o dispositivo no soporta geolocalización GPS.");
+            }
+            btnGps.textContent = "Obteniendo coordenadas GPS...";
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    inpLat.value = pos.coords.latitude.toFixed(5);
+                    inpLon.value = pos.coords.longitude.toFixed(5);
+                    const inpAlt = document.getElementById("repAlt");
+                    if (inpAlt && pos.coords.altitude !== null && !isNaN(pos.coords.altitude)) {
+                        inpAlt.value = Math.round(pos.coords.altitude);
+                    }
+                    btnGps.innerHTML = '<i class="fas fa-check"></i> Coordenadas GPS Cargadas';
+                    setTimeout(() => {
+                        btnGps.innerHTML = '<i class="fas fa-location-crosshairs"></i> Obtener Coordenadas GPS Actuales';
+                    }, 2500);
+                },
+                () => {
+                    btnGps.innerHTML = '<i class="fas fa-location-crosshairs"></i> Obtener Coordenadas GPS Actuales';
+                    alert("No se pudo obtener la ubicación. Verifique los permisos de GPS del teléfono.");
+                },
+                { enableHighAccuracy: true, timeout: 10000 }
+            );
+        };
+        inpLat.parentElement?.parentElement?.insertBefore(btnGps, inpLat.parentElement);
+    }
+
+    function registrarServiceWorkerMovil() {
+        if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
+            navigator.serviceWorker.register("/api/repliegue/sw-movil.js", { scope: "/" }).catch(() => {});
+        }
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+        configurarMenuPlegableMovil();
+        agregarBotonGpsReporte();
+        registrarServiceWorkerMovil();
+    });
+    window.addEventListener("resize", configurarMenuPlegableMovil);
 })();
 </script>
 <script src="/api/repliegue/script.js"></script>
