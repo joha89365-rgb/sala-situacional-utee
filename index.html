@@ -11674,5 +11674,25 @@ body.utee-seleccionando-pe #map {
     setInterval(limpiarTrabasScroll, 1500);
 })();
 </script>
+<style id="uteeScrollMovilLimpio">
+  @media (max-width: 950px) {
+    html,
+    body,
+    .main-content {
+      height: auto !important;
+      min-height: 100dvh;
+      overflow-y: auto !important;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y pinch-zoom;
+    }
+    #pantalla-bloqueo-sesion-utee,
+    #modal-acceso-clave,
+    #modal-historial-evento,
+    #modal-borrados-utee {
+      overflow-y: auto !important;
+      -webkit-overflow-scrolling: touch;
+    }
+  }
+</style>
 </body>
 </html>
