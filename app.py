@@ -1101,9 +1101,84 @@ async def despachar_mensaje_telegram(texto: str) -> dict:
             return {"telegram_ok": False, "error": str(exc), "detail": str(exc)}
 
 
+from fastapi.responses import Response
+
+HEADERS_NO_CACHE = {
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+
+def _es_solicitud_movil(request: Request) -> bool:
+    ua = (request.headers.get("user-agent") or "").lower()
+    claves_movil = (
+        "android",
+        "iphone",
+        "ipad",
+        "ipod",
+        "mobile",
+        "iemobile",
+        "opera mini",
+        "blackberry",
+        "webos",
+    )
+    return any(c in ua for c in claves_movil)
+
+
 @app.get("/")
-async def servir_inicio():
-    return FileResponse(BASE_DIR / "index.html")
+async def servir_inicio(request: Request):
+    forzar = (request.query_params.get("vista") or "").strip().lower()
+    ruta_movil = BASE_DIR / "movil.html"
+    ruta_pc = BASE_DIR / "index.html"
+
+    if forzar == "movil" and ruta_movil.exists():
+        return FileResponse(ruta_movil, headers=HEADERS_NO_CACHE)
+    if forzar == "pc":
+        return FileResponse(ruta_pc, headers=HEADERS_NO_CACHE)
+
+    if _es_solicitud_movil(request) and ruta_movil.exists():
+        return FileResponse(ruta_movil, headers=HEADERS_NO_CACHE)
+
+    return FileResponse(ruta_pc, headers=HEADERS_NO_CACHE)
+
+
+@app.get("/movil")
+@app.get("/movil.html")
+async def servir_vista_movil():
+    ruta_movil = BASE_DIR / "movil.html"
+    if ruta_movil.exists():
+        return FileResponse(ruta_movil, headers=HEADERS_NO_CACHE)
+    return FileResponse(BASE_DIR / "index.html", headers=HEADERS_NO_CACHE)
+
+
+@app.get("/pc")
+@app.get("/index.html")
+async def servir_vista_pc():
+    return FileResponse(BASE_DIR / "index.html", headers=HEADERS_NO_CACHE)
+
+
+@app.get("/operador-utee.jpg")
+async def servir_operador_utee_jpg():
+    for archivo in ("operador-utee.jpg", "operador-utee.png", "avatar_operador.png"):
+        ruta = BASE_DIR / archivo
+        if ruta.exists():
+            return FileResponse(ruta)
+    return JSONResponse({"detail": "No encontrado"}, status_code=404)
+
+
+@app.get("/sw.js")
+async def servir_sw_limpio():
+    js_limpio = (
+        "self.addEventListener('install', () => self.skipWaiting());\n"
+        "self.addEventListener('activate', (e) => {\n"
+        "  e.waitUntil(\n"
+        "    caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k))))\n"
+        "      .then(() => self.clients.claim())\n"
+        "  );\n"
+        "});\n"
+    )
+    return Response(content=js_limpio, media_type="application/javascript", headers=HEADERS_NO_CACHE)
 
 
 @app.get("/favicon.ico")
