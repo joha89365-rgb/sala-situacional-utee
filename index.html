@@ -8731,23 +8731,173 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    function mostrarInternacionalAlEntrar() {
-        if (lanzadoInicial || finIntMs || window.innerWidth <= 950) return;
+    <script id="uteeEventoInternacionalActualUnico">
+(function iniciarEventoInternacionalActualUTEE() {
+    if (window._uteeEventoIntActualListo) return;
+    window._uteeEventoIntActualListo = true;
+
+    const DURACION_INT_MS = 2 * 60 * 1000;
+    const VENTANA_ACTUAL_MS = 30 * 60 * 1000;
+    const CENTRO_VE = [7.8, -66.5];
+    const ZOOM_VE = 6;
+    const CLAVE_MANDO_MEM = "utee_mando_recordado_v1";
+
+    let _pinBase = typeof window.ubicarAlertaEnMapa === "function" ? window.ubicarAlertaEnMapa : null;
+    let timerRetorno = null;
+    let timerCuenta = null;
+    let timerFicha = null;
+    let finIntMs = 0;
+    let pinIntActual = null;
+    let idUltimoEventoMostrado = "";
+
+    function obtenerMapa() {
+        if (window._uteeLeafletReal && typeof window._uteeLeafletReal.flyTo === "function") return window._uteeLeafletReal;
+        if (window.mapaUTEE && typeof window.mapaUTEE.flyTo === "function") return window.mapaUTEE;
+        try { if (typeof map !== "undefined" && map && typeof map.flyTo === "function") return map; } catch (_) {}
+        return null;
+    }
+
+    function setEstadoMapa(txt, color) {
+        const el = document.getElementById("mapStatus");
+        if (el) { el.textContent = txt; el.style.color = color; }
+    }
+
+    function esInt(ambito, subtitulo, titulo, lat, lon) {
+        const a = String(ambito || "").toLowerCase();
+        if (a.startsWith("int")) return true;
+        if (a.startsWith("nac")) return false;
+        const t = `${subtitulo || ""} ${titulo || ""}`;
+        if (/^internacional/i.test(t.trim())) return true;
+        if (/\bvenezuela\b/i.test(t)) return false;
+        return Number.isFinite(lat) && Number.isFinite(lon) && (lat < 0.6 || lat > 12.6 || lon < -73.6 || lon > -59.4);
+    }
+
+    function esEventoReciente(ev) {
+        if (!ev || typeof ev !== "object") return false;
+        const ts = Number(ev.timestampMs || 0);
+        return Number.isFinite(ts) && ts > 0 && (Date.now() - ts) <= VENTANA_ACTUAL_MS;
+    }
+
+    function limpiarTimersInt() {
+        if (timerRetorno) { clearTimeout(timerRetorno); timerRetorno = null; }
+        if (timerCuenta) { clearInterval(timerCuenta); timerCuenta = null; }
+        if (timerFicha) { clearTimeout(timerFicha); timerFicha = null; }
+        finIntMs = 0;
+    }
+
+    function volverVe(cerrarPopup = true) {
+        limpiarTimersInt();
+        const m = obtenerMapa();
+        if (m) {
+            window._uteeVueloOk = true;
+            try {
+                if (cerrarPopup) m.closePopup();
+                m.invalidateSize();
+                m.flyTo(CENTRO_VE, ZOOM_VE, { duration: 1.0 });
+            } catch (_) {}
+            setTimeout(() => { window._uteeVueloOk = false; }, 1250);
+        }
+        setEstadoMapa("● VENEZUELA EN VIVO", "var(--accent-green)");
+    }
+
+    function abrirInt2Min(lat, lon, datosEv) {
+        const m = obtenerMapa();
+        const el = document.getElementById("map");
+        if (!m || !el || el.offsetWidth === 0 || el.offsetHeight === 0) return;
+
+        limpiarTimersInt();
+        finIntMs = Date.now() + DURACION_INT_MS;
+
+        if (typeof L !== "undefined") {
+            if (pinIntActual) { try { m.removeLayer(pinIntActual); } catch (_) {} }
+            const cat = typeof window.canonizarCategoriaEvento === "function" ? window.canonizarCategoriaEvento(datosEv.categoria) : "SISMO";
+            const est = (typeof window.ESTILO_EVENTOS === "object" && window.ESTILO_EVENTOS[cat]) ? window.ESTILO_EVENTOS[cat] : { simbolo: "I", color: "#ffab00" };
+            const fichaHtml = typeof window.construirFichaCompletaEvento === "function"
+                ? window.construirFichaCompletaEvento({ ...datosEv, coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}` }, lat, lon, "")
+                : `<b>[INTERNACIONAL] ${datosEv.titulo || cat}</b><br><span>📍 ${datosEv.ubicacion || ""}</span>`;
+
+            const ic = L.divIcon({
+                className: "utee-pin-fijo",
+                html: `<div style="width:30px;height:30px;border-radius:50%;background:${est.color};border:2px solid #fde047;color:#fff;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 14px ${est.color};">${est.simbolo}</div>`,
+                iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -15]
+            });
+            pinIntActual = L.marker([lat, lon], { icon: ic }).addTo(m);
+            pinIntActual._uteeEvento = datosEv;
+            pinIntActual.bindPopup(fichaHtml, { autoPan: false, maxWidth: 340 });
+            timerFicha = setTimeout(() => {
+                if (finIntMs && pinIntActual) { try { pinIntActual.openPopup(); } catch (_) {} }
+            }, 1200);
+        }
+
+        window._uteeVueloOk = true;
+        try { m.closePopup(); m.invalidateSize(); m.flyTo([lat, lon], 5, { duration: 1.0 }); } catch (_) {}
+        setTimeout(() => { window._uteeVueloOk = false; }, 1250);
+
+        const pintarCuenta = () => {
+            const s = Math.max(0, Math.ceil((finIntMs - Date.now()) / 1000));
+            setEstadoMapa(`● INTERNACIONAL (${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}) → VENEZUELA`, "var(--accent-yellow)");
+        };
+        pintarCuenta();
+        timerCuenta = setInterval(pintarCuenta, 1000);
+        timerRetorno = setTimeout(() => volverVe(true), DURACION_INT_MS);
+    }
+
+    const ubicarPc = function(lat, lon, titulo, subtitulo, categoria = "SISMO", ambito = "Nacional") {
+        const latN = parseFloat(lat), lonN = parseFloat(lon);
+        if (!Number.isFinite(latN) || !Number.isFinite(lonN)) return;
+        if (typeof _pinBase === "function") {
+            try { _pinBase.call(this, latN, lonN, titulo, subtitulo, categoria, ambito); } catch (_) {}
+        }
+        if (esInt(ambito, subtitulo, titulo, latN, lonN)) {
+            const claveEv = `${titulo || categoria}|${latN.toFixed(3)},${lonN.toFixed(3)}`;
+            if (claveEv !== idUltimoEventoMostrado) {
+                idUltimoEventoMostrado = claveEv;
+                abrirInt2Min(latN, lonN, { titulo, ubicacion: subtitulo, categoria, ambito: "Internacional", timestampMs: Date.now() });
+            }
+        } else if (!finIntMs) {
+            setEstadoMapa("● VENEZUELA EN VIVO", "var(--accent-green)");
+        }
+    };
+    ubicarPc._esActualUnico = true;
+
+    try {
+        Object.defineProperty(window, "ubicarAlertaEnMapa", {
+            configurable: true,
+            get() { return ubicarPc; },
+            set(fn) {
+                if (typeof fn === "function" && !fn._esActualUnico) _pinBase = fn;
+            }
+        });
+    } catch (_) {
+        window.ubicarAlertaEnMapa = ubicarPc;
+    }
+
+    if (typeof window.volverMapaAVenezuela === "function") {
+        const _vv = window.volverMapaAVenezuela;
+        window.volverMapaAVenezuela = function() {
+            volverVe(false);
+            return _vv.apply(this, arguments);
+        };
+    }
+
+    function mostrarInternacionalActual() {
+        if (finIntMs || window.innerWidth <= 950) return;
         const m = obtenerMapa();
         const el = document.getElementById("map");
         if (!m || !el || el.offsetWidth === 0) return;
         try {
             const vig = JSON.parse(localStorage.getItem("utee_eventos_vigentes_v1") || "[]") || [];
-            const ev = vig.find(x => {
-                if (!x) return false;
+            const actual = vig.find(x => {
+                if (!x || !esEventoReciente(x)) return false;
                 const mc = String(x.coordenadas || "").match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
                 return mc && esInt(x.ambito, x.ubicacion, x.titulo, Number(mc[1]), Number(mc[2]));
             });
-            if (ev) {
-                const mc = String(ev.coordenadas).match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-                lanzadoInicial = true;
-                abrirInt2Min(Number(mc[1]), Number(mc[2]), { ...ev, ambito: "Internacional" });
-            }
+            if (!actual) return;
+            const mc = String(actual.coordenadas).match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+            const claveEv = String(actual.idUnico || actual.id || `${actual.titulo}|${Number(mc[1]).toFixed(3)},${Number(mc[2]).toFixed(3)}`);
+            if (claveEv === idUltimoEventoMostrado) return;
+            idUltimoEventoMostrado = claveEv;
+            abrirInt2Min(Number(mc[1]), Number(mc[2]), { ...actual, ambito: "Internacional" });
         } catch (_) {}
     }
 
@@ -8791,7 +8941,8 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     }
 
     document.getElementById("loginUteeUsuario")?.addEventListener("change", aplicarMemoriaLogin);
-    setTimeout(() => { aplicarMemoriaLogin(); mostrarInternacionalAlEntrar(); }, 2500);
+    setTimeout(() => { aplicarMemoriaLogin(); mostrarInternacionalActual(); }, 2500);
+    setInterval(mostrarInternacionalActual, 30000);
 })();
 </script>
 </body>
