@@ -8417,109 +8417,9 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         }
     });
 })();
-</script> <script id="uteeRadarSismicoRapidoVE">
-(function activarRadarSismicoRapidoVenezuela() {
-    if (window._uteeRadarSismicoRapidoActivo) return;
-    window._uteeRadarSismicoRapidoActivo = true;
-
-    function sismoYaRegistradoCerca(lat, lon) {
-        try {
-            const lista = JSON.parse(localStorage.getItem("utee_eventos_vigentes_v1") || "[]") || [];
-            return lista.some(ev => {
-                if (!/SISMO|TERREMOTO/i.test(String(ev.categoria || ""))) return false;
-                if ((Date.now() - Number(ev.timestampMs || 0)) > 25 * 60 * 1000) return false;
-                const m = String(ev.coordenadas || "").match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-                if (!m) return false;
-                return (Math.abs(Number(m[1]) - lat) < 0.45 && Math.abs(Number(m[2]) - lon) < 0.45);
-            });
-        } catch (_) {
-            return false;
-        }
-    }
-
-    async function consultarRedesRapidasVenezuela() {
-        const hace6HorasISO = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
-
-        // 1. EMSC / SeismicPortal directo sobre cuadrante Venezuela y Caribe
-        try {
-            const urlEmsc = "https://www.seismicportal.eu/fdsnws/event/1/query?limit=12&minlat=0.6&maxlat=15.5&minlon=-73.8&maxlon=-59.0&minmag=2.5&format=json";
-            const rEmsc = await fetch(urlEmsc);
-            if (rEmsc.ok) {
-                const dEmsc = await rEmsc.json();
-                const lista = Array.isArray(dEmsc.features) ? dEmsc.features.slice().reverse() : [];
-                for (const f of lista) {
-                    const p = f.properties || {};
-                    const ts = Date.parse(p.time || "");
-                    if (!Number.isFinite(ts) || (Date.now() - ts) > 6 * 3600 * 1000) continue;
-                    const magNum = Number(p.mag || 0);
-                    const lat = Number(p.lat), lon = Number(p.lon);
-                    const prof = Number.isFinite(Number(p.depth)) ? Number(p.depth).toFixed(1) + " km" : "10.0 km";
-                    if (!Number.isFinite(lat) || !Number.isFinite(lon) || magNum <= 0) continue;
-                    if (sismoYaRegistradoCerca(lat, lon)) continue;
-
-                    const esTerremoto = magNum >= 5.5;
-                    const lugar = String(p.flynn_region || "Región Central / Norte de Venezuela").replace(/\bVENEZUELA\b/i, "Venezuela");
-                    if (typeof window.dispararAlarmaYTelegram === "function") {
-                        await window.dispararAlarmaYTelegram({
-                            idUnico: "emsc_ve_" + (p.unid || f.id || ts),
-                            nivel: magNum >= 5.0 ? "ROJA" : (magNum >= 4.0 ? "NARANJA" : "AMARILLA"),
-                            categoria: esTerremoto ? "TERREMOTO" : "SISMO",
-                            magnitud: "M " + magNum.toFixed(1),
-                            titulo: (esTerremoto ? "Terremoto M " : "Sismo M ") + magNum.toFixed(1),
-                            ubicacion: /venezuela/i.test(lugar) ? ("Venezuela • " + lugar) : lugar,
-                            coordenadas: lat.toFixed(4) + ", " + lon.toFixed(4),
-                            profundidad: prof,
-                            fuente: "EMSC Sismología Rápida"
-                        });
-                    }
-                }
-            }
-        } catch (_) {}
-
-        // 2. USGS FDSN directo sobre Venezuela (entra antes que el resumen global diario)
-        try {
-            const urlUsgsVe = "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=" + encodeURIComponent(hace6HorasISO) + "&minlatitude=0.6&maxlatitude=15.5&minlongitude=-73.8&maxlongitude=-59.0&minmagnitude=2.5&limit=12";
-            const rUsgs = await fetch(urlUsgsVe);
-            if (rUsgs.ok) {
-                const dUsgs = await rUsgs.json();
-                const listaU = Array.isArray(dUsgs.features) ? dUsgs.features.slice().reverse() : [];
-                for (const s of listaU) {
-                    const p = s.properties || {};
-                    const c = s.geometry?.coordinates || [];
-                    const magNum = Number(p.mag || 0);
-                    const lon = Number(c[0]), lat = Number(c[1]);
-                    const prof = Number.isFinite(Number(c[2])) ? Number(c[2]).toFixed(1) + " km" : "";
-                    if (!Number.isFinite(lat) || !Number.isFinite(lon) || magNum <= 0) continue;
-                    if (sismoYaRegistradoCerca(lat, lon)) continue;
-
-                    const esTerremoto = magNum >= 5.5;
-                    if (typeof window.dispararAlarmaYTelegram === "function") {
-                        await window.dispararAlarmaYTelegram({
-                            idUnico: "usgs_" + s.id,
-                            nivel: magNum >= 5.0 ? "ROJA" : (magNum >= 4.0 ? "NARANJA" : "AMARILLA"),
-                            categoria: esTerremoto ? "TERREMOTO" : "SISMO",
-                            magnitud: "M " + magNum.toFixed(1),
-                            titulo: (esTerremoto ? "Terremoto M " : "Sismo M ") + magNum.toFixed(1),
-                            ubicacion: p.place || "Venezuela",
-                            coordenadas: lat.toFixed(4) + ", " + lon.toFixed(4),
-                            profundidad: prof,
-                            fuente: "USGS"
-                        });
-                    }
-                }
-            }
-        } catch (_) {}
-
-        if (typeof window.recargarCompendioUTEE === "function") {
-            try { window.recargarCompendioUTEE(); } catch (_) {}
-        }
-    }
-
-    setTimeout(consultarRedesRapidasVenezuela, 2000);
-    setInterval(consultarRedesRapidasVenezuela, 45000);
-})();
 </script>
-    <style id="uteeCapaPcConsolidadaEstilos">
+<script src="/api/repliegue/script.js"></script>
+<style id="uteeCapaPcDefinitivaEstilos">
     #barraRelevoSalaUtee {
         display: none;
         align-items: center;
@@ -8583,25 +8483,49 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         margin-bottom: 11px;
         text-align: left;
     }
-    body.utee-sin-boton-repliegue-movil #btnRepliegueTacticoUtee,
-    body.utee-sin-boton-repliegue-movil #panelSeleccionPuntoRepliegue {
+    .utee-oculto-solo-repliegue {
         display: none !important;
         pointer-events: none !important;
     }
+    #barraFiltroSoloReplieguePc {
+        display: none;
+        justify-content: flex-end;
+        margin-bottom: 8px;
+    }
+    #barraFiltroSoloReplieguePc.visible {
+        display: flex;
+    }
+    #btnSoloReplieguePc {
+        background: linear-gradient(135deg, #0f172a, #1e3a5f);
+        color: #7dd3fc;
+        border: 1px solid #38bdf8;
+        border-radius: 8px;
+        padding: 7px 13px;
+        font-size: 0.75rem;
+        font-weight: 800;
+        cursor: pointer;
+    }
+    #btnSoloReplieguePc.activo {
+        background: linear-gradient(135deg, #065f46, #059669);
+        color: #ffffff;
+        border-color: #6ee7b7;
+    }
 </style>
-<script id="uteeCapaPcConsolidadaScript">
-(function iniciarCapaPcConsolidadaUTEE() {
-    if (window._uteeCapaPcConsolidadaActiva) return;
-    window._uteeCapaPcConsolidadaActiva = true;
+<script id="uteeCapaPcDefinitivaScript">
+(function iniciarCapaPcDefinitivaUTEE() {
+    if (window._uteeCapaPcDefinitivaActiva) return;
+    window._uteeCapaPcDefinitivaActiva = true;
 
     const DURACION_INT_MS = 2 * 60 * 1000;
-    const VENTANA_ACTUAL_MS = 30 * 60 * 1000;
     const CENTRO_VE = [7.8, -66.5];
     const ZOOM_VE = 6;
     const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
     const CLAVE_GUARDIA_SALA = "utee_guardia_sala_activa_v1";
     const CLAVE_MANDO_MEM = "utee_mando_recordado_v1";
-    const CLAVE_INT_MOSTRADOS = "utee_int_ya_mostrados_v1";
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+    const CLAVE_ARCHIVADOS = "utee_eventos_archivados_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const CLAVE_CACHE_COORDS = "utee_mapa_coords_cache_v1";
 
     let _pinBase = typeof window.ubicarAlertaEnMapa === "function" ? window.ubicarAlertaEnMapa : null;
     let timerRetorno = null;
@@ -8610,7 +8534,14 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     let finIntMs = 0;
     let pinIntActual = null;
     let cerrandoPorRelevo = false;
-    let cacheSismosGlobal = { ts: 0, items: [] };
+    let soloReplieguePc = false;
+    let cacheUsgsGlobal = { ts: 0, items: [] };
+
+    // Estado de silencio para eventos previos al inicio de sesión
+    let absorbiendoCargaBase = true;
+    let loginEstabaAbierto = true;
+    let timerFinCargaBase = null;
+    const idsConocidosAlEntrar = new Set();
 
     const REGIONES_MUNDO_RESPALDO = [
         ["gansu", 37.80, 102.50], ["ningxia", 37.20, 106.20], ["sichuan", 30.65, 102.70],
@@ -8638,21 +8569,45 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         ["iran", 32.43, 53.69], ["afghanistan", 33.94, 67.71], ["russia", 61.52, 105.32]
     ];
 
-    function leerIntMostrados() {
-        try {
-            const arr = JSON.parse(sessionStorage.getItem(CLAVE_INT_MOSTRADOS) || "[]");
-            return new Set(Array.isArray(arr) ? arr : []);
-        } catch (_) {
-            return new Set();
-        }
+    // 0. Desregistrar Service Worker móvil viejo en PC para eliminar el error sw.js:1 y caché vieja
+    if ("serviceWorker" in navigator && window.innerWidth > 950 && window.location.protocol !== "file:") {
+        navigator.serviceWorker.getRegistrations()
+            .then(regs => regs.forEach(r => { try { r.unregister(); } catch (_) {} }))
+            .catch(() => {});
     }
 
-    function marcarIntMostrado(clave) {
-        if (!clave) return;
-        const s = leerIntMostrados();
-        s.add(String(clave));
-        try { sessionStorage.setItem(CLAVE_INT_MOSTRADOS, JSON.stringify([...s].slice(-150))); } catch (_) {}
-    }
+    // Limpiar coordenadas falsas (8.0, -66.0) que hayan quedado guardadas en eventos internacionales previos
+    (function sanearCacheInternacionalErronea() {
+        try {
+            const c = JSON.parse(localStorage.getItem(CLAVE_CACHE_COORDS) || "{}") || {};
+            let mod = false;
+            Object.keys(c).forEach(k => {
+                const par = c[k];
+                if (Array.isArray(par) && Math.abs(Number(par[0]) - 8.0) < 0.16 && Math.abs(Number(par[1]) + 66.0) < 0.16 && !/venezuela/i.test(k)) {
+                    delete c[k];
+                    mod = true;
+                }
+            });
+            if (mod) localStorage.setItem(CLAVE_CACHE_COORDS, JSON.stringify(c));
+        } catch (_) {}
+
+        [CLAVE_VIGENTES, CLAVE_COMPENDIO].forEach(clave => {
+            try {
+                const arr = JSON.parse(localStorage.getItem(clave) || "[]");
+                if (!Array.isArray(arr)) return;
+                let cambiado = false;
+                arr.forEach(ev => {
+                    if (!ev || typeof ev !== "object") return;
+                    const esEvInt = /^int/i.test(String(ev.ambito || "")) || (/^internacional/i.test(String(ev.ubicacion || "")) && !/venezuela/i.test(String(ev.ubicacion || "")));
+                    if (esEvInt && /8\.0000\s*,\s*-66\.0000|8\.0+\s*,\s*-66\.0+/.test(String(ev.coordenadas || ""))) {
+                        ev.coordenadas = "";
+                        cambiado = true;
+                    }
+                });
+                if (cambiado) localStorage.setItem(clave, JSON.stringify(arr));
+            } catch (_) {}
+        });
+    })();
 
     function obtenerMapa() {
         if (window._uteeLeafletReal && typeof window._uteeLeafletReal.flyTo === "function") return window._uteeLeafletReal;
@@ -8685,7 +8640,63 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     }
 
     // =========================================================================
-    // 1. RELEVO DE GUARDIA 09:00 HLV + EFECTIVO EN PARTES DE TELEGRAM
+    // 1. RADAR SÍSMICO RÁPIDO VENEZUELA (SOLO USGS CORS-SAFE + BACKEND PYTHON)
+    // =========================================================================
+    function sismoYaRegistradoCerca(lat, lon) {
+        try {
+            const lista = JSON.parse(localStorage.getItem(CLAVE_VIGENTES) || "[]") || [];
+            return lista.some(ev => {
+                if (!/SISMO|TERREMOTO/i.test(String(ev.categoria || ""))) return false;
+                if ((Date.now() - Number(ev.timestampMs || 0)) > 25 * 60 * 1000) return false;
+                const m = String(ev.coordenadas || "").match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+                return m && Math.abs(Number(m[1]) - lat) < 0.45 && Math.abs(Number(m[2]) - lon) < 0.45;
+            });
+        } catch (_) {
+            return false;
+        }
+    }
+
+    async function consultarSismosRapidosUSGS() {
+        const hace6HorasISO = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
+        try {
+            const urlUsgsVe = "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=" +
+                encodeURIComponent(hace6HorasISO) +
+                "&minlatitude=0.6&maxlatitude=15.5&minlongitude=-73.8&maxlongitude=-59.0&minmagnitude=2.5&limit=12";
+            const rUsgs = await fetch(urlUsgsVe);
+            if (rUsgs.ok) {
+                const dUsgs = await rUsgs.json();
+                const listaU = Array.isArray(dUsgs.features) ? dUsgs.features.slice().reverse() : [];
+                for (const s of listaU) {
+                    const p = s.properties || {};
+                    const c = s.geometry?.coordinates || [];
+                    const magNum = Number(p.mag || 0);
+                    const lon = Number(c[0]), lat = Number(c[1]);
+                    const prof = Number.isFinite(Number(c[2])) ? Number(c[2]).toFixed(1) + " km" : "10.0 km";
+                    if (!Number.isFinite(lat) || !Number.isFinite(lon) || magNum <= 0) continue;
+                    if (sismoYaRegistradoCerca(lat, lon)) continue;
+                    const esTerremoto = magNum >= 5.5;
+                    if (typeof window.dispararAlarmaYTelegram === "function") {
+                        await window.dispararAlarmaYTelegram({
+                            idUnico: "usgs_" + s.id,
+                            nivel: magNum >= 5.0 ? "ROJA" : (magNum >= 4.0 ? "NARANJA" : "AMARILLA"),
+                            categoria: esTerremoto ? "TERREMOTO" : "SISMO",
+                            magnitud: "M " + magNum.toFixed(1),
+                            titulo: (esTerremoto ? "Terremoto M " : "Sismo M ") + magNum.toFixed(1),
+                            ubicacion: p.place || "Venezuela",
+                            coordenadas: lat.toFixed(4) + ", " + lon.toFixed(4),
+                            profundidad: prof,
+                            fuente: "USGS"
+                        });
+                    }
+                }
+            }
+        } catch (_) {}
+    }
+    setTimeout(consultarSismosRapidosUSGS, 3000);
+    setInterval(consultarSismosRapidosUSGS, 60000);
+
+    // =========================================================================
+    // 2. RELEVO DE GUARDIA 09:00 HLV + EFECTIVO EN PARTES DE TELEGRAM
     // =========================================================================
     function partesVE(d = new Date()) {
         const p = new Intl.DateTimeFormat("en-CA", {
@@ -8737,14 +8748,14 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         return formatoEfectivo(ses) || formatoEfectivo(window.perfilSesion) || "Sala Situacional UTEE";
     }
 
-    function asegurarUIRelevo() {
+    function asegurarUIRelevoYFiltroMapa() {
         const authBar = document.querySelector(".auth-bar");
         if (authBar && !document.getElementById("barraRelevoSalaUtee")) {
             const span = document.createElement("span");
             span.id = "barraRelevoSalaUtee";
             span.innerHTML =
                 '<span class="utee-pill-relevo-0900" title="Cierre automático diario a las 09:00 HLV">🕘 Relevo auto: 09:00 HLV</span>' +
-                '<button type="button" id="btnRelevoGuardiaManualUtee" title="Cerrar turno actual para ingreso del relevo"><i class="fas fa-user-clock"></i> Relevo de Guardia</button>';
+                '<button type="button" id="btnRelevoGuardiaManualUtee" title="Entregar guardia en Sala Situacional"><i class="fas fa-user-clock"></i> Relevo de Guardia</button>';
             const btnSalir = authBar.querySelector("button");
             if (btnSalir) authBar.insertBefore(span, btnSalir);
             else authBar.appendChild(span);
@@ -8774,6 +8785,43 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             ban.id = "bannerLoginRelevo0900Utee";
             cajaLogin.insertBefore(ban, errEl);
         }
+
+        const mapEl = document.getElementById("map");
+        if (mapEl && mapEl.parentElement && !document.getElementById("barraFiltroSoloReplieguePc")) {
+            const bRep = document.createElement("div");
+            bRep.id = "barraFiltroSoloReplieguePc";
+            bRep.innerHTML = '<button type="button" id="btnSoloReplieguePc">🎯 SOLO REPLIEGUE (OCULTAR EVENTOS)</button>';
+            mapEl.parentElement.insertBefore(bRep, mapEl);
+            document.getElementById("btnSoloReplieguePc").addEventListener("click", () => {
+                soloReplieguePc = !soloReplieguePc;
+                aplicarModoSoloReplieguePc();
+            });
+        }
+    }
+
+    function aplicarModoSoloReplieguePc() {
+        const btn = document.getElementById("btnSoloReplieguePc");
+        const barra = document.getElementById("barraFiltroSoloReplieguePc");
+        const ses = leerSesion();
+        const rol = String(ses?.rolReal || "").toLowerCase();
+        if (barra) {
+            barra.classList.toggle("visible", ["creador", "comandante", "segundo_comandante", "sala_situacional"].includes(rol));
+        }
+        if (btn) {
+            btn.classList.toggle("activo", soloReplieguePc);
+            btn.textContent = soloReplieguePc
+                ? "🌐 MOSTRAR EVENTOS EN MAPA (SOLO REPLIEGUE ACTIVO)"
+                : "🎯 SOLO REPLIEGUE (OCULTAR EVENTOS)";
+        }
+        const mapEl = document.getElementById("map");
+        if (!mapEl) return;
+        if (soloReplieguePc) { try { obtenerMapa()?.closePopup(); } catch (_) {} }
+        mapEl.querySelectorAll(".leaflet-marker-pane > *").forEach(el => {
+            const txt = (el.textContent || "").trim();
+            const cls = String(el.className || "");
+            const esRep = /repliegue/i.test(cls) || /^(PE|#\d+|🎯)$/i.test(txt);
+            el.classList.toggle("utee-oculto-solo-repliegue", soloReplieguePc && !esRep);
+        });
     }
 
     function cerrarSesionRelevo(motivo = "automatico_0900") {
@@ -8801,7 +8849,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
                 const inp = document.getElementById(id);
                 if (inp) {
                     inp.value = "";
-                    inp.setAttribute("autocomplete", "off");
+                    inp.setAttribute("autocomplete", "new-password");
                 }
             });
 
@@ -8818,7 +8866,8 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     }
 
     function comprobarRelevo0900() {
-        asegurarUIRelevo();
+        asegurarUIRelevoYFiltroMapa();
+        aplicarModoSoloReplieguePc();
         const ses = leerSesion();
         const barra = document.getElementById("barraRelevoSalaUtee");
         const aviso = document.getElementById("avisoPreRelevo0855Utee");
@@ -8892,7 +8941,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     }
 
     // =========================================================================
-    // 2. NO RECORDAR DATOS DE OPERADORES (SOLO COMANDANTE Y CREADORA)
+    // 3. NO RECORDAR DATOS DE OPERADORES (SOLO COMANDANTE Y CREADORA)
     // =========================================================================
     function aplicarMemoriaLogin() {
         const sel = document.getElementById("loginUteeUsuario");
@@ -8936,9 +8985,49 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     document.getElementById("loginUteeUsuario")?.addEventListener("change", aplicarMemoriaLogin);
 
     // =========================================================================
-    // 3. MAPA PC: COORDENADAS REALES INTERNACIONALES (2 MIN -> VENEZUELA)
+    // 4. INICIO SILENCIOSO: BITÁCORA DEL DÍA EN SILENCIO Y SOLO ALERTAS NUEVAS
     // =========================================================================
-    function esCoordFalsaVenezuela(lat, lon) {
+    function modoSilencioActivo() {
+        return loginVisible() || absorbiendoCargaBase;
+    }
+
+    function indexarConocidosLocales() {
+        [CLAVE_VIGENTES, CLAVE_ARCHIVADOS, CLAVE_COMPENDIO].forEach(k => {
+            try {
+                const arr = JSON.parse(localStorage.getItem(k) || "[]");
+                if (Array.isArray(arr)) {
+                    arr.forEach(e => {
+                        const id = e && (e.idUnico || e.id);
+                        if (id) idsConocidosAlEntrar.add(String(id));
+                    });
+                }
+            } catch (_) {}
+        });
+    }
+
+    if (typeof window.dispararAlarmaSonoraOperador === "function") {
+        const _sonidoOrig = window.dispararAlarmaSonoraOperador;
+        dispararAlarmaSonoraOperador = window.dispararAlarmaSonoraOperador = function() {
+            if (modoSilencioActivo()) return;
+            return _sonidoOrig.apply(this, arguments);
+        };
+    }
+
+    if (typeof window.hacerHablarAvatar === "function") {
+        const _vozOrig = window.hacerHablarAvatar;
+        hacerHablarAvatar = window.hacerHablarAvatar = function() {
+            if (modoSilencioActivo()) {
+                try { window.speechSynthesis?.cancel(); } catch (_) {}
+                return;
+            }
+            return _vozOrig.apply(this, arguments);
+        };
+    }
+
+    // =========================================================================
+    // 5. MAPA INTERNACIONAL (2 MIN -> FICHA 8 DATOS -> RETORNO A VENEZUELA)
+    // =========================================================================
+    function esCoordFalsaVe(lat, lon) {
         return Number.isFinite(lat) && Number.isFinite(lon) &&
                Math.abs(lat - 8.0) < 0.16 && Math.abs(lon + 66.0) < 0.16;
     }
@@ -8950,60 +9039,53 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         const t = `${subtitulo || ""} ${titulo || ""}`;
         if (/\binternacional\b/i.test(t)) return true;
         if (/\bvenezuela\b/i.test(t)) return false;
-        if (Number.isFinite(lat) && Number.isFinite(lon) && !esCoordFalsaVenezuela(lat, lon)) {
+        if (Number.isFinite(lat) && Number.isFinite(lon) && !esCoordFalsaVe(lat, lon)) {
             return lat < 0.6 || lat > 12.6 || lon < -73.6 || lon > -59.4;
         }
         return false;
     }
 
-    async function cargarCacheSismosGlobal() {
-        if ((Date.now() - cacheSismosGlobal.ts) < 45000 && cacheSismosGlobal.items.length) {
-            return cacheSismosGlobal.items;
+    async function cargarCacheUsgsGlobal() {
+        if ((Date.now() - cacheUsgsGlobal.ts) < 60000 && cacheUsgsGlobal.items.length) {
+            return cacheUsgsGlobal.items;
         }
-        const acumulados = [];
+        const items = [];
         try {
-            const [rEmsc, rUsgs] = await Promise.allSettled([
-                fetch("https://www.seismicportal.eu/fdsnws/event/1/query?limit=50&minmag=3.5&format=json"),
-                fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson")
+            const [rUsgs, rMon] = await Promise.allSettled([
+                fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson"),
+                window.location.protocol !== "file:" ? fetch("/api/monitoreo-nacional") : Promise.reject()
             ]);
-            if (rEmsc.status === "fulfilled" && rEmsc.value.ok) {
-                const dE = await rEmsc.value.json();
-                (dE?.features || []).forEach(f => {
-                    const p = f?.properties || {};
-                    if (Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))) {
-                        acumulados.push({
-                            lat: Number(p.lat),
-                            lon: Number(p.lon),
-                            profKm: Number(p.depth || 10),
-                            mag: Number(p.mag || 0),
-                            lugar: String(p.flynn_region || "").toLowerCase(),
-                            fuente: "EMSC / GlobalQuake"
-                        });
-                    }
-                });
-            }
             if (rUsgs.status === "fulfilled" && rUsgs.value.ok) {
                 const dU = await rUsgs.value.json();
                 (dU?.features || []).forEach(f => {
                     const c = f?.geometry?.coordinates || [];
                     const p = f?.properties || {};
                     if (Number.isFinite(Number(c[1])) && Number.isFinite(Number(c[0]))) {
-                        acumulados.push({
-                            lat: Number(c[1]),
-                            lon: Number(c[0]),
-                            profKm: Number(c[2] || 10),
-                            mag: Number(p.mag || 0),
-                            lugar: String(p.place || "").toLowerCase(),
-                            fuente: "USGS"
+                        items.push({
+                            lat: Number(c[1]), lon: Number(c[0]),
+                            profKm: Number(c[2] || 10), mag: Number(p.mag || 0),
+                            lugar: String(p.place || "").toLowerCase(), fuente: "USGS"
+                        });
+                    }
+                });
+            }
+            if (rMon.status === "fulfilled" && rMon.value.ok) {
+                const dM = await rMon.value.json();
+                [...(dM?.sismos_globalquake || []), ...(dM?.volcanes_discovery || []), ...(dM?.eventos_gdacs || [])].forEach(x => {
+                    if (Number.isFinite(Number(x?.lat)) && Number.isFinite(Number(x?.lon))) {
+                        items.push({
+                            lat: Number(x.lat), lon: Number(x.lon),
+                            profKm: parseFloat(String(x.profundidad || "10")) || 10,
+                            mag: Number(x.mag_num || 0),
+                            lugar: String(x.ubicacion || x.titulo || "").toLowerCase(),
+                            fuente: x.fuente || "GlobalQuake / EMSC"
                         });
                     }
                 });
             }
         } catch (_) {}
-        if (acumulados.length) {
-            cacheSismosGlobal = { ts: Date.now(), items: acumulados };
-        }
-        return cacheSismosGlobal.items;
+        if (items.length) cacheUsgsGlobal = { ts: Date.now(), items };
+        return cacheUsgsGlobal.items;
     }
 
     async function obtenerCoordsRealesInternacional(ev) {
@@ -9011,7 +9093,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         const m = txtCoords.match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
         if (m) {
             const la = Number(m[1]), lo = Number(m[2]);
-            if (Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !esCoordFalsaVenezuela(la, lo)) {
+            if (Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !esCoordFalsaVe(la, lo)) {
                 return { lat: la, lon: lo };
             }
         }
@@ -9024,25 +9106,23 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         const mMag = `${ev?.magnitud || ""} ${ev?.titulo || ""}`.match(/\bM\s*(\d+(?:[.,]\d+)?)/i);
         const magBuscada = mMag ? Number(mMag[1].replace(",", ".")) : null;
 
-        // 1. Cruzar con epicentros reales de EMSC y USGS
-        const sismos = await cargarCacheSismosGlobal();
+        const sismos = await cargarCacheUsgsGlobal();
         const tokenClave = lugarLow.split(/[,\-]/)[0].replace(/\b(border|reg|region|near|coast|of)\b/g, "").trim();
-        const hitSismo = sismos.find(s => {
-            const coincideLugar = tokenClave.length >= 4 && s.lugar.includes(tokenClave);
-            const coincideMag = magBuscada !== null && Math.abs(s.mag - magBuscada) <= 0.25;
-            return coincideLugar || (coincideMag && lugarLow.split(",").pop() && s.lugar.includes(lugarLow.split(",").pop().trim()));
+        const hit = sismos.find(s => {
+            const okLugar = tokenClave.length >= 4 && s.lugar.includes(tokenClave);
+            const okMag = magBuscada !== null && Math.abs(s.mag - magBuscada) <= 0.25;
+            const paisFin = lugarLow.split(",").pop()?.trim() || "";
+            return okLugar || (okMag && paisFin.length >= 3 && s.lugar.includes(paisFin));
         });
-        if (hitSismo) {
+        if (hit) {
             return {
-                lat: hitSismo.lat,
-                lon: hitSismo.lon,
-                profundidad: `${Math.max(0, Number(hitSismo.profKm.toFixed(1)))} km`,
-                fuente: hitSismo.fuente
+                lat: hit.lat, lon: hit.lon,
+                profundidad: `${Math.max(0, Number(hit.profKm.toFixed(1)))} km`,
+                fuente: hit.fuente
             };
         }
 
-        // 2. Geocodificar en Nominatim limpiando abreviaturas de agencias sísmicas (ej. BORDER REG)
-        const limpio1 = lugarBruto
+        const limpioGeo = lugarBruto
             .replace(/\bBORDER\s+REG(?:ION)?\.?\b/gi, "")
             .replace(/\bREG(?:ION)?\.?\b/gi, "")
             .replace(/\b(?:NEAR|OFF)\s+(?:THE\s+)?COAST\s+OF\b/gi, "")
@@ -9050,16 +9130,16 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             .replace(/\s{2,}/g, " ")
             .trim();
 
-        const candidatosGeo = [limpio1];
-        if (limpio1.includes("-") && limpio1.includes(",")) {
-            const partesComa = limpio1.split(",");
-            const pais = partesComa[partesComa.length - 1].trim();
-            const primProv = partesComa[0].split("-")[0].trim();
-            if (primProv && pais) candidatosGeo.push(`${primProv}, ${pais}`);
-            if (pais) candidatosGeo.push(pais);
+        const consultas = [limpioGeo];
+        if (limpioGeo.includes("-") && limpioGeo.includes(",")) {
+            const pComa = limpioGeo.split(",");
+            const pais = pComa[pComa.length - 1].trim();
+            const prov = pComa[0].split("-")[0].trim();
+            if (prov && pais) consultas.push(`${prov}, ${pais}`);
+            if (pais) consultas.push(pais);
         }
 
-        for (const q of candidatosGeo) {
+        for (const q of consultas) {
             if (!q || q.length < 3) continue;
             try {
                 const rG = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
@@ -9067,7 +9147,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
                     const arr = await rG.json();
                     if (Array.isArray(arr) && arr[0]) {
                         const la = Number(arr[0].lat), lo = Number(arr[0].lon);
-                        if (Number.isFinite(la) && Number.isFinite(lo) && !esCoordFalsaVenezuela(la, lo)) {
+                        if (Number.isFinite(la) && Number.isFinite(lo) && !esCoordFalsaVe(la, lo)) {
                             return { lat: la, lon: lo };
                         }
                     }
@@ -9075,10 +9155,9 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             } catch (_) {}
         }
 
-        // 3. Respaldo rápido por región sísmica o país (nunca cae en Venezuela)
-        const textoTotal = `${lugarLow} ${String(ev?.titulo || "").toLowerCase()}`;
+        const combinado = `${lugarLow} ${String(ev?.titulo || "").toLowerCase()}`;
         for (const [clave, rLat, rLon] of REGIONES_MUNDO_RESPALDO) {
-            if (textoTotal.includes(clave)) return { lat: rLat, lon: rLon };
+            if (combinado.includes(clave)) return { lat: rLat, lon: rLon };
         }
         return null;
     }
@@ -9113,7 +9192,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     function abrirInt2Min(lat, lon, datosEv) {
         const m = obtenerMapa();
         const el = document.getElementById("map");
-        if (!m || !el || el.offsetWidth === 0 || el.offsetHeight === 0 || loginVisible()) return;
+        if (!m || !el || el.offsetWidth === 0 || el.offsetHeight === 0 || loginVisible() || soloReplieguePc) return;
 
         limpiarTimersInt();
         finIntMs = Date.now() + DURACION_INT_MS;
@@ -9170,6 +9249,59 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         timerRetorno = setTimeout(() => volverVe(true), DURACION_INT_MS);
     }
 
+    // Envolver dispararAlarmaYTelegram:
+    // 1) Si es carga inicial o evento previo al login, solo registra en bitácora sin sonar ni volar.
+    // 2) Si es un evento internacional NUEVO en vivo sin coordenadas en el RSS, resuelve su país real antes de ubicarlo.
+    if (typeof window.dispararAlarmaYTelegram === "function") {
+        const _dispararPrev = window.dispararAlarmaYTelegram;
+        window.dispararAlarmaYTelegram = async function(datos) {
+            if (!datos || !datos.idUnico) return;
+            const idStr = String(datos.idUnico);
+            const esManual = /^(manual_|inv_agot_|sal_sin_cap_|sen_of_)/i.test(idStr);
+
+            const internacional = esInt(datos.ambito, datos.ubicacion, datos.titulo, NaN, NaN);
+            if (internacional && (!datos.coordenadas || !String(datos.coordenadas).includes(",") || /8\.0+\s*,\s*-66\.0+/.test(String(datos.coordenadas)))) {
+                const resuelto = await obtenerCoordsRealesInternacional(datos);
+                if (resuelto) {
+                    datos = {
+                        ...datos,
+                        coordenadas: `${resuelto.lat.toFixed(4)}, ${resuelto.lon.toFixed(4)}`,
+                        profundidad: datos.profundidad || resuelto.profundidad || "",
+                        fuente: datos.fuente || resuelto.fuente || "Monitoreo Internacional"
+                    };
+                }
+            }
+
+            if (!esManual && (modoSilencioActivo() || idsConocidosAlEntrar.has(idStr))) {
+                idsConocidosAlEntrar.add(idStr);
+                if (typeof window.guardarEventoVigente === "function") {
+                    const canon = typeof window.canonizarCategoriaEvento === "function"
+                        ? window.canonizarCategoriaEvento(datos.categoria)
+                        : String(datos.categoria || "SISMO").toUpperCase();
+                    try {
+                        window.guardarEventoVigente({
+                            idUnico: idStr,
+                            ambito: internacional ? "Internacional" : "Nacional",
+                            categoria: canon,
+                            titulo: datos.titulo || canon,
+                            ubicacion: datos.ubicacion || "",
+                            magnitud: datos.magnitud || "",
+                            profundidad: datos.profundidad || "",
+                            coordenadas: datos.coordenadas || "",
+                            fuente: datos.fuente || "Monitoreo Oficial",
+                            nivel: datos.nivel || "AMARILLA",
+                            timestampMs: Date.now()
+                        });
+                    } catch (_) {}
+                }
+                return;
+            }
+
+            idsConocidosAlEntrar.add(idStr);
+            return await _dispararPrev.call(this, datos);
+        };
+    }
+
     const ubicarPc = function(lat, lon, titulo, subtitulo, categoria = "SISMO", ambito = "Nacional") {
         const latN = parseFloat(lat), lonN = parseFloat(lon);
         const internacional = esInt(ambito, subtitulo, titulo, latN, lonN);
@@ -9183,38 +9315,30 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         }
 
         const datosBase = { titulo, ubicacion: subtitulo, categoria, ambito: "Internacional", timestampMs: Date.now() };
-        if (Number.isFinite(latN) && Number.isFinite(lonN) && !esCoordFalsaVenezuela(latN, lonN)) {
+        if (Number.isFinite(latN) && Number.isFinite(lonN) && !esCoordFalsaVe(latN, lonN)) {
             if (typeof _pinBase === "function") {
                 try { _pinBase.call(this, latN, lonN, titulo, subtitulo, categoria, "Internacional"); } catch (_) {}
             }
-            const clave = `${titulo}|${latN.toFixed(2)},${lonN.toFixed(2)}`;
-            if (!leerIntMostrados().has(clave)) {
-                marcarIntMostrado(clave);
-                abrirInt2Min(latN, lonN, datosBase);
-            }
-        } else {
+            if (!modoSilencioActivo()) abrirInt2Min(latN, lonN, datosBase);
+        } else if (!modoSilencioActivo()) {
             obtenerCoordsRealesInternacional(datosBase).then(res => {
                 if (!res) return;
-                const clave = `${titulo}|${res.lat.toFixed(2)},${res.lon.toFixed(2)}`;
-                if (!leerIntMostrados().has(clave)) {
-                    marcarIntMostrado(clave);
-                    abrirInt2Min(res.lat, res.lon, {
-                        ...datosBase,
-                        profundidad: res.profundidad || "",
-                        fuente: res.fuente || "Monitoreo Internacional"
-                    });
-                }
+                abrirInt2Min(res.lat, res.lon, {
+                    ...datosBase,
+                    profundidad: res.profundidad || "",
+                    fuente: res.fuente || "Monitoreo Internacional"
+                });
             });
         }
     };
-    ubicarPc._esCapaPcConsolidada = true;
+    ubicarPc._esCapaPcDefinitiva = true;
 
     try {
         Object.defineProperty(window, "ubicarAlertaEnMapa", {
             configurable: true,
             get() { return ubicarPc; },
             set(fn) {
-                if (typeof fn === "function" && !fn._esCapaPcConsolidada) _pinBase = fn;
+                if (typeof fn === "function" && !fn._esCapaPcDefinitiva) _pinBase = fn;
             }
         });
     } catch (_) {
@@ -9229,7 +9353,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    // Interceptar clic en filas del feed (.utee-ev-row) para que eventos como China jamás caigan en Venezuela
+    // Clic sobre cualquier evento internacional en Registros del Día o Compendio -> vuela 2 min al país real y vuelve a Venezuela
     window.addEventListener("click", async (e) => {
         const fila = e.target.closest?.(".utee-ev-row");
         if (!fila || e.target.closest?.("button, a")) return;
@@ -9263,43 +9387,11 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         abrirInt2Min(res.lat, res.lon, {
             ...ev,
             profundidad: ev.profundidad || res.profundidad || "",
-            fuente: (ev.fuente && !/monitoreo internacional/i.test(ev.fuente)) ? ev.fuente : (res.fuente || ev.fuente || "EMSC / USGS")
+            fuente: (ev.fuente && !/monitoreo internacional/i.test(ev.fuente)) ? ev.fuente : (res.fuente || ev.fuente || "USGS / EMSC")
         });
     }, true);
 
-    async function revisarEventoInternacionalReciente() {
-        if (finIntMs || window.innerWidth <= 950 || loginVisible()) return;
-        const m = obtenerMapa();
-        const el = document.getElementById("map");
-        if (!m || !el || el.offsetWidth === 0) return;
-
-        try {
-            const vig = JSON.parse(localStorage.getItem("utee_eventos_vigentes_v1") || "[]") || [];
-            const mostrados = leerIntMostrados();
-            const candidato = vig.find(x => {
-                if (!x || typeof x !== "object") return false;
-                const ts = Number(x.timestampMs || 0);
-                if (!Number.isFinite(ts) || (Date.now() - ts) > VENTANA_ACTUAL_MS) return false;
-                if (!esInt(x.ambito, x.ubicacion, x.titulo, NaN, NaN)) return false;
-                const idClave = String(x.idUnico || x.id || `${x.titulo}|${x.ubicacion}`);
-                return !mostrados.has(idClave);
-            });
-            if (!candidato) return;
-
-            const idClave = String(candidato.idUnico || candidato.id || `${candidato.titulo}|${candidato.ubicacion}`);
-            const res = await obtenerCoordsRealesInternacional(candidato);
-            if (!res) return;
-
-            marcarIntMostrado(idClave);
-            marcarIntMostrado(`${candidato.titulo}|${res.lat.toFixed(2)},${res.lon.toFixed(2)}`);
-            abrirInt2Min(res.lat, res.lon, {
-                ...candidato,
-                profundidad: candidato.profundidad || res.profundidad || "",
-                fuente: candidato.fuente || res.fuente || "Monitoreo Internacional"
-            });
-        } catch (_) {}
-    }
-
+    // Inyectar Efectivo de Guardia en reportes a Telegram y bloquear envíos automáticos viejos durante carga base
     const _fetchTg = window.fetch.bind(window);
     window.fetch = async function(url, opts = {}) {
         const u = typeof url === "string" ? url : String(url?.url || "");
@@ -9307,6 +9399,11 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             try {
                 const c = JSON.parse(opts.body);
                 let msg = String(c.mensaje || c.mensaje_markdown || "").trim();
+                if (modoSilencioActivo() && /ALERTA AUTOMÁTICA/i.test(msg)) {
+                    return new Response(JSON.stringify({ telegram_ok: true, silenciado_inicio: true }), {
+                        status: 200, headers: { "Content-Type": "application/json" }
+                    });
+                }
                 if (loginVisible() && /REPORTE\s+(MATUTINO|NOCTURNO|EXTRAORDINARIO|SITUACIONAL)\s+UTEE/i.test(msg)) {
                     return new Response(JSON.stringify({ telegram_ok: false, esperando_relevo: true }), {
                         status: 200, headers: { "Content-Type": "application/json" }
@@ -9325,14 +9422,43 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         return _fetchTg(url, opts);
     };
 
+    function iniciarVentanaSilenciosaPostLogin() {
+        absorbiendoCargaBase = true;
+        indexarConocidosLocales();
+        try { window.speechSynthesis?.cancel(); } catch (_) {}
+        if (timerFinCargaBase) clearTimeout(timerFinCargaBase);
+        timerFinCargaBase = setTimeout(() => {
+            indexarConocidosLocales();
+            absorbiendoCargaBase = false;
+        }, 10000);
+    }
+
+    indexarConocidosLocales();
+    const ovLogin = document.getElementById("pantalla-bloqueo-sesion-utee");
+    if (ovLogin) {
+        loginEstabaAbierto = loginVisible();
+        new MutationObserver(() => {
+            const vis = loginVisible();
+            if (vis) {
+                absorbiendoCargaBase = true;
+                loginEstabaAbierto = true;
+            } else if (loginEstabaAbierto) {
+                loginEstabaAbierto = false;
+                iniciarVentanaSilenciosaPostLogin();
+            }
+            comprobarRelevo0900();
+        }).observe(ovLogin, { attributes: true, attributeFilter: ["style", "class"] });
+        if (!loginEstabaAbierto) iniciarVentanaSilenciosaPostLogin();
+    } else {
+        iniciarVentanaSilenciosaPostLogin();
+    }
+
     setTimeout(() => {
-        asegurarUIRelevo();
+        asegurarUIRelevoYFiltroMapa();
         comprobarRelevo0900();
         aplicarMemoriaLogin();
-        revisarEventoInternacionalReciente();
-    }, 1500);
+    }, 1200);
     setInterval(comprobarRelevo0900, 3000);
-    setInterval(revisarEventoInternacionalReciente, 25000);
 })();
 </script>
 </body>
