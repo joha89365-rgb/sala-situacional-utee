@@ -8880,7 +8880,54 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    function mostrarInternacionalActual() {
+    async function obtenerCoordsRealesInternacional(ev) {
+        const txt = `${ev.coordenadas || ""} ${ev.ubicacion || ""} ${ev.titulo || ""}`;
+        const m = txt.match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+        if (m) {
+            const la = Number(m[1]), lo = Number(m[2]);
+            if (Math.abs(la) <= 90 && Math.abs(lo) <= 180 && !(Math.abs(la - 8.0) < 0.15 && Math.abs(lo + 66.0) < 0.15)) {
+                return [la, lo];
+            }
+        }
+
+        const lugarLimpio = String(ev.ubicacion || ev.titulo || "")
+            .replace(/^(Internacional|Nacional)\s*•\s*/gi, "")
+            .trim();
+
+        try {
+            const rUsgs = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson");
+            if (rUsgs.ok) {
+                const dUsgs = await rUsgs.json();
+                const clave = lugarLimpio.split(",")[0].trim().toLowerCase();
+                const hit = (dUsgs?.features || []).find(f => {
+                    const pLugar = String(f?.properties?.place || "").toLowerCase();
+                    return clave && pLugar.includes(clave);
+                });
+                if (hit?.geometry?.coordinates?.length >= 2) {
+                    const lo = Number(hit.geometry.coordinates[0]);
+                    const la = Number(hit.geometry.coordinates[1]);
+                    if (Number.isFinite(la) && Number.isFinite(lo)) return [la, lo];
+                }
+            }
+        } catch (_) {}
+
+        if (lugarLimpio.length >= 3) {
+            try {
+                const rGeo = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(lugarLimpio)}`);
+                if (rGeo.ok) {
+                    const arr = await rGeo.json();
+                    if (Array.isArray(arr) && arr[0]) {
+                        const la = Number(arr[0].lat), lo = Number(arr[0].lon);
+                        if (Number.isFinite(la) && Number.isFinite(lo)) return [la, lo];
+                    }
+                }
+            } catch (_) {}
+        }
+
+        return null;
+    }
+
+    async function mostrarInternacionalActual() {
         if (finIntMs || window.innerWidth <= 950) return;
         const m = obtenerMapa();
         const el = document.getElementById("map");
@@ -8889,15 +8936,23 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             const vig = JSON.parse(localStorage.getItem("utee_eventos_vigentes_v1") || "[]") || [];
             const actual = vig.find(x => {
                 if (!x || !esEventoReciente(x)) return false;
-                const mc = String(x.coordenadas || "").match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-                return mc && esInt(x.ambito, x.ubicacion, x.titulo, Number(mc[1]), Number(mc[2]));
+                return esInt(x.ambito, x.ubicacion, x.titulo, NaN, NaN);
             });
             if (!actual) return;
-            const mc = String(actual.coordenadas).match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-            const claveEv = String(actual.idUnico || actual.id || `${actual.titulo}|${Number(mc[1]).toFixed(3)},${Number(mc[2]).toFixed(3)}`);
+
+            const coords = await obtenerCoordsRealesInternacional(actual);
+            if (!coords) return;
+
+            const [latReal, lonReal] = coords;
+            const claveEv = `${actual.idUnico || actual.id || actual.titulo}|${latReal.toFixed(2)},${lonReal.toFixed(2)}`;
             if (claveEv === idUltimoEventoMostrado) return;
+
             idUltimoEventoMostrado = claveEv;
-            abrirInt2Min(Number(mc[1]), Number(mc[2]), { ...actual, ambito: "Internacional" });
+            abrirInt2Min(latReal, lonReal, {
+                ...actual,
+                ambito: "Internacional",
+                coordenadas: `${latReal.toFixed(4)}, ${lonReal.toFixed(4)}`
+            });
         } catch (_) {}
     }
 
