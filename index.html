@@ -8420,6 +8420,10 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
 </script>
 <script src="/api/repliegue/script.js"></script>
 <style id="uteeCapaPcDefinitivaEstilos">
+    .utee-btn-oculto-forzado {
+        display: none !important;
+        pointer-events: none !important;
+    }
     #barraRelevoSalaUtee {
         display: none;
         align-items: center;
@@ -8483,33 +8487,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         margin-bottom: 11px;
         text-align: left;
     }
-    .utee-oculto-solo-repliegue {
-        display: none !important;
-        pointer-events: none !important;
-    }
-    #barraFiltroSoloReplieguePc {
-        display: none;
-        justify-content: flex-end;
-        margin-bottom: 8px;
-    }
-    #barraFiltroSoloReplieguePc.visible {
-        display: flex;
-    }
-    #btnSoloReplieguePc {
-        background: linear-gradient(135deg, #0f172a, #1e3a5f);
-        color: #7dd3fc;
-        border: 1px solid #38bdf8;
-        border-radius: 8px;
-        padding: 7px 13px;
-        font-size: 0.75rem;
-        font-weight: 800;
-        cursor: pointer;
-    }
-    #btnSoloReplieguePc.activo {
-        background: linear-gradient(135deg, #065f46, #059669);
-        color: #ffffff;
-        border-color: #6ee7b7;
-    }
 </style>
 <script id="uteeCapaPcDefinitivaScript">
 (function iniciarCapaPcDefinitivaUTEE() {
@@ -8534,10 +8511,8 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     let finIntMs = 0;
     let pinIntActual = null;
     let cerrandoPorRelevo = false;
-    let soloReplieguePc = false;
     let cacheUsgsGlobal = { ts: 0, items: [] };
 
-    // Estado de silencio para eventos previos al inicio de sesión
     let absorbiendoCargaBase = true;
     let loginEstabaAbierto = true;
     let timerFinCargaBase = null;
@@ -8569,14 +8544,12 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         ["iran", 32.43, 53.69], ["afghanistan", 33.94, 67.71], ["russia", 61.52, 105.32]
     ];
 
-    // 0. Desregistrar Service Worker móvil viejo en PC para eliminar el error sw.js:1 y caché vieja
     if ("serviceWorker" in navigator && window.innerWidth > 950 && window.location.protocol !== "file:") {
         navigator.serviceWorker.getRegistrations()
             .then(regs => regs.forEach(r => { try { r.unregister(); } catch (_) {} }))
             .catch(() => {});
     }
 
-    // Limpiar coordenadas falsas (8.0, -66.0) que hayan quedado guardadas en eventos internacionales previos
     (function sanearCacheInternacionalErronea() {
         try {
             const c = JSON.parse(localStorage.getItem(CLAVE_CACHE_COORDS) || "{}") || {};
@@ -8630,6 +8603,17 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         }
     }
 
+    function obtenerRolActual() {
+        const ses = leerSesion();
+        const r = String(ses?.rolReal || ses?.rol || ses?.usuario || "").toLowerCase();
+        if (r.includes("creador")) return "creador";
+        if (r.includes("segundo")) return "segundo_comandante";
+        if (r.includes("comandante")) return "comandante";
+        if (r.includes("sala")) return "sala_situacional";
+        if (r.includes("redi")) return "redi";
+        return "invitado";
+    }
+
     function esSala(ses) {
         const txtHeader = document.getElementById("sesionActivaTxt")?.textContent || "";
         if (/\(\s*SALA_SITUACIONAL\s*\)/i.test(txtHeader)) return true;
@@ -8639,9 +8623,28 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         return u === "sala_situacional" || r === "sala_situacional";
     }
 
-    // =========================================================================
-    // 1. RADAR SÍSMICO RÁPIDO VENEZUELA (SOLO USGS CORS-SAFE + BACKEND PYTHON)
-    // =========================================================================
+    // Ocultar botones "Mapa Repliegue" y "SOLO REPLIEGUE" en el mapa
+    function depurarBotonesMapaPc() {
+        document.getElementById("barraFiltroSoloReplieguePc")?.remove();
+        const rol = obtenerRolActual();
+        document.querySelectorAll("button").forEach(b => {
+            if (b.id === "btnRelevoGuardiaManualUtee") return;
+            const t = (b.textContent || "").trim();
+            if (t.length > 75) return;
+            if (/mapa\s+repliegue|solo\s+repliegue|ocultar\s+eventos/i.test(t)) {
+                b.classList.add("utee-btn-oculto-forzado");
+                return;
+            }
+            if (/n[oó]mina\s+repliegue/i.test(t)) {
+                b.classList.toggle("utee-btn-oculto-forzado", rol !== "creador");
+                return;
+            }
+            if (/ordenar\s+repliegue|finalizar\s+repliegue|cancelar\s+repliegue/i.test(t)) {
+                b.classList.toggle("utee-btn-oculto-forzado", !(rol === "comandante" || rol === "creador"));
+            }
+        });
+    }
+
     function sismoYaRegistradoCerca(lat, lon) {
         try {
             const lista = JSON.parse(localStorage.getItem(CLAVE_VIGENTES) || "[]") || [];
@@ -8695,9 +8698,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     setTimeout(consultarSismosRapidosUSGS, 3000);
     setInterval(consultarSismosRapidosUSGS, 60000);
 
-    // =========================================================================
-    // 2. RELEVO DE GUARDIA 09:00 HLV + EFECTIVO EN PARTES DE TELEGRAM
-    // =========================================================================
     function partesVE(d = new Date()) {
         const p = new Intl.DateTimeFormat("en-CA", {
             timeZone: "America/Caracas",
@@ -8748,7 +8748,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         return formatoEfectivo(ses) || formatoEfectivo(window.perfilSesion) || "Sala Situacional UTEE";
     }
 
-    function asegurarUIRelevoYFiltroMapa() {
+    function asegurarUIRelevo() {
         const authBar = document.querySelector(".auth-bar");
         if (authBar && !document.getElementById("barraRelevoSalaUtee")) {
             const span = document.createElement("span");
@@ -8785,43 +8785,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             ban.id = "bannerLoginRelevo0900Utee";
             cajaLogin.insertBefore(ban, errEl);
         }
-
-        const mapEl = document.getElementById("map");
-        if (mapEl && mapEl.parentElement && !document.getElementById("barraFiltroSoloReplieguePc")) {
-            const bRep = document.createElement("div");
-            bRep.id = "barraFiltroSoloReplieguePc";
-            bRep.innerHTML = '<button type="button" id="btnSoloReplieguePc">🎯 SOLO REPLIEGUE (OCULTAR EVENTOS)</button>';
-            mapEl.parentElement.insertBefore(bRep, mapEl);
-            document.getElementById("btnSoloReplieguePc").addEventListener("click", () => {
-                soloReplieguePc = !soloReplieguePc;
-                aplicarModoSoloReplieguePc();
-            });
-        }
-    }
-
-    function aplicarModoSoloReplieguePc() {
-        const btn = document.getElementById("btnSoloReplieguePc");
-        const barra = document.getElementById("barraFiltroSoloReplieguePc");
-        const ses = leerSesion();
-        const rol = String(ses?.rolReal || "").toLowerCase();
-        if (barra) {
-            barra.classList.toggle("visible", ["creador", "comandante", "segundo_comandante", "sala_situacional"].includes(rol));
-        }
-        if (btn) {
-            btn.classList.toggle("activo", soloReplieguePc);
-            btn.textContent = soloReplieguePc
-                ? "🌐 MOSTRAR EVENTOS EN MAPA (SOLO REPLIEGUE ACTIVO)"
-                : "🎯 SOLO REPLIEGUE (OCULTAR EVENTOS)";
-        }
-        const mapEl = document.getElementById("map");
-        if (!mapEl) return;
-        if (soloReplieguePc) { try { obtenerMapa()?.closePopup(); } catch (_) {} }
-        mapEl.querySelectorAll(".leaflet-marker-pane > *").forEach(el => {
-            const txt = (el.textContent || "").trim();
-            const cls = String(el.className || "");
-            const esRep = /repliegue/i.test(cls) || /^(PE|#\d+|🎯)$/i.test(txt);
-            el.classList.toggle("utee-oculto-solo-repliegue", soloReplieguePc && !esRep);
-        });
     }
 
     function cerrarSesionRelevo(motivo = "automatico_0900") {
@@ -8866,8 +8829,8 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     }
 
     function comprobarRelevo0900() {
-        asegurarUIRelevoYFiltroMapa();
-        aplicarModoSoloReplieguePc();
+        asegurarUIRelevo();
+        depurarBotonesMapaPc();
         const ses = leerSesion();
         const barra = document.getElementById("barraRelevoSalaUtee");
         const aviso = document.getElementById("avisoPreRelevo0855Utee");
@@ -8940,9 +8903,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    // =========================================================================
-    // 3. NO RECORDAR DATOS DE OPERADORES (SOLO COMANDANTE Y CREADORA)
-    // =========================================================================
     function aplicarMemoriaLogin() {
         const sel = document.getElementById("loginUteeUsuario");
         if (!sel) return;
@@ -8984,9 +8944,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
 
     document.getElementById("loginUteeUsuario")?.addEventListener("change", aplicarMemoriaLogin);
 
-    // =========================================================================
-    // 4. INICIO SILENCIOSO: BITÁCORA DEL DÍA EN SILENCIO Y SOLO ALERTAS NUEVAS
-    // =========================================================================
     function modoSilencioActivo() {
         return loginVisible() || absorbiendoCargaBase;
     }
@@ -9024,9 +8981,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    // =========================================================================
-    // 5. MAPA INTERNACIONAL (2 MIN -> FICHA 8 DATOS -> RETORNO A VENEZUELA)
-    // =========================================================================
     function esCoordFalsaVe(lat, lon) {
         return Number.isFinite(lat) && Number.isFinite(lon) &&
                Math.abs(lat - 8.0) < 0.16 && Math.abs(lon + 66.0) < 0.16;
@@ -9192,7 +9146,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     function abrirInt2Min(lat, lon, datosEv) {
         const m = obtenerMapa();
         const el = document.getElementById("map");
-        if (!m || !el || el.offsetWidth === 0 || el.offsetHeight === 0 || loginVisible() || soloReplieguePc) return;
+        if (!m || !el || el.offsetWidth === 0 || el.offsetHeight === 0 || loginVisible()) return;
 
         limpiarTimersInt();
         finIntMs = Date.now() + DURACION_INT_MS;
@@ -9249,9 +9203,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         timerRetorno = setTimeout(() => volverVe(true), DURACION_INT_MS);
     }
 
-    // Envolver dispararAlarmaYTelegram:
-    // 1) Si es carga inicial o evento previo al login, solo registra en bitácora sin sonar ni volar.
-    // 2) Si es un evento internacional NUEVO en vivo sin coordenadas en el RSS, resuelve su país real antes de ubicarlo.
     if (typeof window.dispararAlarmaYTelegram === "function") {
         const _dispararPrev = window.dispararAlarmaYTelegram;
         window.dispararAlarmaYTelegram = async function(datos) {
@@ -9353,7 +9304,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    // Clic sobre cualquier evento internacional en Registros del Día o Compendio -> vuela 2 min al país real y vuelve a Venezuela
     window.addEventListener("click", async (e) => {
         const fila = e.target.closest?.(".utee-ev-row");
         if (!fila || e.target.closest?.("button, a")) return;
@@ -9391,7 +9341,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         });
     }, true);
 
-    // Inyectar Efectivo de Guardia en reportes a Telegram y bloquear envíos automáticos viejos durante carga base
     const _fetchTg = window.fetch.bind(window);
     window.fetch = async function(url, opts = {}) {
         const u = typeof url === "string" ? url : String(url?.url || "");
@@ -9454,11 +9403,11 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     }
 
     setTimeout(() => {
-        asegurarUIRelevoYFiltroMapa();
+        asegurarUIRelevo();
         comprobarRelevo0900();
         aplicarMemoriaLogin();
-    }, 1200);
-    setInterval(comprobarRelevo0900, 3000);
+    }, 800);
+    setInterval(comprobarRelevo0900, 2000);
 })();
 </script>
 </body>
