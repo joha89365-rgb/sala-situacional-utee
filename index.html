@@ -11563,5 +11563,53 @@ body.utee-seleccionando-pe #map {
     setInterval(instalarFiltroSuperiorDisparo, 2500);
 })();
 </script>
+<style id="uteeDesbloqueoScrollMovil">
+    @media (max-width: 950px) {
+        html, body {
+            height: auto !important;
+            min-height: 100% !important;
+            max-width: 100vw !important;
+            overflow-x: clip !important;
+            overflow-y: auto !important;
+            -webkit-overflow-scrolling: touch !important;
+            touch-action: pan-y pinch-zoom !important;
+        }
+        .main-content {
+            height: auto !important;
+            min-height: auto !important;
+            overflow-x: clip !important;
+            overflow-y: visible !important;
+            touch-action: pan-y pinch-zoom !important;
+        }
+        #map {
+            touch-action: pan-x pan-y pinch-zoom !important;
+        }
+        #pantalla-bloqueo-sesion-utee,
+        #modal-acceso-clave,
+        #modal-historial-evento,
+        #modal-borrados-utee {
+            overflow-y: auto !important;
+            -webkit-overflow-scrolling: touch !important;
+            touch-action: pan-y !important;
+        }
+    }
+</style>
+<script id="uteeDesbloqueoScrollMovilScript">
+(function liberarScrollTactilMovil() {
+    if (window._uteeScrollMovilListo) return;
+    window._uteeScrollMovilListo = true;
+
+    function asegurarScrollActivo() {
+        if (window.innerWidth > 950) return;
+        document.documentElement.style.overflowY = "auto";
+        document.body.style.overflowY = "auto";
+        document.body.style.height = "auto";
+    }
+
+    document.addEventListener("touchstart", asegurarScrollActivo, { passive: true });
+    window.addEventListener("resize", asegurarScrollActivo);
+    setTimeout(asegurarScrollActivo, 300);
+})();
+</script>
 </body>
 </html>
