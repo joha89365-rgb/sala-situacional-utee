@@ -11077,6 +11077,491 @@ body.utee-seleccionando-pe #map {
     setInterval(sincronizarGuardiaDesdeBitacoraServidor, 60000);
     setTimeout(inicializarObservadores, 350);
 })();
+</script> <script id="uteeInicioSesionSoloAlertasNuevasV2">
+(function blindarInicioSesionSoloEventosNuevosUTEE() {
+    if (window._uteeSoloAlertasNuevasV2Activo) return;
+    window._uteeSoloAlertasNuevasV2Activo = true;
+
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+    const CLAVE_ARCHIVADOS = "utee_eventos_archivados_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const CLAVE_VISTOS = "utee_eventos_vistos_v8";
+
+    let momentoInicioSesionMs = Date.now();
+    let absorbiendoCargaInicial = true;
+    let loginEstabaVisible = true;
+    let timerCierreCargaInicial = null;
+
+    const idsPreviosSesion = new Set();
+    const firmasPreviasSesion = new Set();
+    const canalesSellados = new Set();
+    const timersSelladoCanal = new Map();
+    const tiemposRealesPorId = new Map();
+
+    function estaPantallaLoginAbierta() {
+        const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+        if (!ov) return false;
+        return window.getComputedStyle(ov).display !== "none";
+    }
+
+    function obtenerFechaHoyVE() {
+        const p = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit"
+        }).formatToParts(new Date());
+        return `${p.find(x => x.type === "year").value}-${p.find(x => x.type === "month").value}-${p.find(x => x.type === "day").value}`;
+    }
+
+    function formatearFechaHoraVE(tsMs) {
+        const dt = new Date(Number.isFinite(tsMs) ? tsMs : Date.now());
+        const p = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit"
+        }).formatToParts(dt);
+        const fechaISO = `${p.find(x => x.type === "year").value}-${p.find(x => x.type === "month").value}-${p.find(x => x.type === "day").value}`;
+        const hora = dt.toLocaleTimeString("es-VE", {
+            timeZone: "America/Caracas", hour: "2-digit", minute: "2-digit", hour12: false
+        });
+        return { fechaISO, hora };
+    }
+
+    function normalizarClaveTexto(txt) {
+        return String(txt || "")
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/^(internacional|nacional|venezuela)\s*[•|:-]\s*/g, "")
+            .replace(/[^a-z0-9]/g, "")
+            .slice(0, 48);
+    }
+
+    function construirFirmaSemantica(ev) {
+        if (!ev || typeof ev !== "object") return "";
+        const cat = typeof window.canonizarCategoriaEvento === "function"
+            ? window.canonizarCategoriaEvento(ev.categoria || ev.tipo || ev.titulo)
+            : String(ev.categoria || "EVENTO").toUpperCase();
+
+        const mCoord = String(ev.coordenadas || "").match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+        const mMag = String(ev.magnitud || ev.titulo || "").match(/\bM\s*(\d+(?:[.,]\d+)?)/i);
+        const magClave = mMag ? Number(mMag[1].replace(",", ".")).toFixed(1) : "";
+
+        if (mCoord) {
+            const latR = Math.round(Number(mCoord[1]) * 5) / 5;
+            const lonR = Math.round(Number(mCoord[2]) * 5) / 5;
+            return `${cat}|${latR}|${lonR}|${magClave}`;
+        }
+        return `${cat}|${normalizarClaveTexto(ev.titulo)}|${normalizarClaveTexto(ev.ubicacion)}`;
+    }
+
+    function identificarCanalFuente(datos) {
+        const id = String(datos?.idUnico || datos?.id || "").toLowerCase();
+        const fnt = String(datos?.fuente || "").toLowerCase();
+        if (id.startsWith("emsc_ve_")) return "emsc_ve";
+        if (id.startsWith("usgs_")) return "usgs";
+        if (id.startsWith("tsunami_")) return "tsunami";
+        if (id.startsWith("eonet_") || fnt.includes("eonet")) return "eonet";
+        if (id.startsWith("clima_reg_")) return "clima_reg";
+        if (id.startsWith("glofas_ve_") || id.startsWith("flood_rich_")) return "hidrologia_ext";
+        if (id.startsWith("funvisis_") || fnt.includes("funvisis")) return "funvisis";
+        if (fnt.includes("globalquake") || fnt.includes("emsc")) return "globalquake";
+        if (fnt.includes("volcano")) return "volcano";
+        if (fnt.includes("gdacs")) return "gdacs";
+        if (fnt.includes("inameh") || fnt.includes("open-meteo")) return "clima_ve";
+        return "general_ext";
+    }
+
+    function programarSelladoDeCanal(canal) {
+        if (canalesSellados.has(canal) || timersSelladoCanal.has(canal)) return;
+        const t = setTimeout(() => {
+            canalesSellados.add(canal);
+            timersSelladoCanal.delete(canal);
+        }, 2500);
+        timersSelladoCanal.set(canal, t);
+    }
+
+    function registrarEventoComoConocidoPrevio(ev) {
+        if (!ev || typeof ev !== "object") return;
+        const id = ev.idUnico || ev.id;
+        if (id) idsPreviosSesion.add(String(id));
+        const firma = construirFirmaSemantica(ev);
+        if (firma) firmasPreviasSesion.add(firma);
+    }
+
+    function indexarTodoElHistorialLocalComoPrevio() {
+        [CLAVE_VIGENTES, CLAVE_ARCHIVADOS, CLAVE_COMPENDIO].forEach(clave => {
+            try {
+                const lista = JSON.parse(localStorage.getItem(clave) || "[]");
+                if (Array.isArray(lista)) lista.forEach(registrarEventoComoConocidoPrevio);
+            } catch (_) {}
+        });
+        try {
+            const vistosArr = JSON.parse(localStorage.getItem(CLAVE_VISTOS) || "[]");
+            if (Array.isArray(vistosArr)) vistosArr.forEach(id => { if (id) idsPreviosSesion.add(String(id)); });
+        } catch (_) {}
+    }
+
+    function marcarIdEnVistosStorage(idUnico) {
+        if (!idUnico) return;
+        try {
+            const actual = JSON.parse(localStorage.getItem(CLAVE_VISTOS) || "[]");
+            const set = new Set(Array.isArray(actual) ? actual : []);
+            set.add(String(idUnico));
+            localStorage.setItem(CLAVE_VISTOS, JSON.stringify([...set].slice(-500)));
+        } catch (_) {}
+    }
+
+    function extraerTimestampReal(datos) {
+        const id = String(datos?.idUnico || datos?.id || "");
+        if (id && tiemposRealesPorId.has(id)) {
+            return tiemposRealesPorId.get(id);
+        }
+        const mFun = id.match(/^funvisis_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/i);
+        if (mFun) {
+            const ts = Date.parse(`${mFun[1]}-${mFun[2]}-${mFun[3]}T${mFun[4]}:${mFun[5]}:00-04:00`);
+            if (Number.isFinite(ts)) return ts;
+        }
+        const mUtc = String(datos?.titulo || "").match(/as\s+of\s+([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{2}:\d{2})\s*UTC/i);
+        if (mUtc) {
+            const anio = new Date().getUTCFullYear();
+            const tsUtc = Date.parse(`${mUtc[1]} ${mUtc[2]}, ${anio} ${mUtc[3]}:00 GMT`);
+            if (Number.isFinite(tsUtc)) return tsUtc;
+        }
+        if (Number.isFinite(Number(datos?.timestampMs)) && Number(datos.timestampMs) > 946684800000) {
+            return Number(datos.timestampMs);
+        }
+        return null;
+    }
+
+    function guardarSilenciosoEnBitacoraDelDia(datos) {
+        if (!datos || typeof datos !== "object") return;
+        const id = String(datos.idUnico || datos.id || ("ev_base_" + Date.now()));
+        registrarEventoComoConocidoPrevio(datos);
+        marcarIdEnVistosStorage(id);
+
+        const canon = typeof window.canonizarCategoriaEvento === "function"
+            ? window.canonizarCategoriaEvento(datos.categoria)
+            : String(datos.categoria || "ONDAS / VAGUADAS").toUpperCase();
+        const titLimpio = typeof window.deducirPalabrasConsecutivas === "function"
+            ? window.deducirPalabrasConsecutivas(datos.titulo || canon)
+            : String(datos.titulo || canon);
+        const geo = typeof window.evaluarTerritorio === "function"
+            ? window.evaluarTerritorio(datos.ubicacion || "", titLimpio)
+            : { ambito: /venezuela/i.test(String(datos.ubicacion || "")) ? "Nacional" : "Internacional", ubicacionFormateada: datos.ubicacion || "" };
+        const ubiFinal = typeof window.sanearUbicacionEvento === "function"
+            ? window.sanearUbicacionEvento(geo.ubicacionFormateada, titLimpio, canon)
+            : (geo.ubicacionFormateada || datos.ubicacion || "Monitoreo");
+
+        const tsReal = extraerTimestampReal(datos);
+        const tsGuardar = (tsReal && Number.isFinite(tsReal)) ? tsReal : Math.max(946684800001, momentoInicioSesionMs - 60000);
+        const { fechaISO, hora } = formatearFechaHoraVE(tsGuardar);
+
+        const nuevoRegistro = {
+            idUnico: id,
+            id: id,
+            ambito: geo.ambito,
+            categoria: canon,
+            categoriaCanon: canon,
+            titulo: titLimpio,
+            ubicacion: ubiFinal,
+            magnitud: datos.magnitud || "",
+            profundidad: datos.profundidad || "",
+            coordenadas: datos.coordenadas || "",
+            fuente: datos.fuente || "Monitoreo Oficial",
+            nivel: datos.nivel || "AMARILLA",
+            timestampMs: tsGuardar,
+            fechaISO: fechaISO,
+            hora: hora
+        };
+
+        // Evitar duplicar si ya existe en la bitácora vigente del día
+        try {
+            const vigentes = JSON.parse(localStorage.getItem(CLAVE_VIGENTES) || "[]") || [];
+            const firmaNueva = construirFirmaSemantica(nuevoRegistro);
+            const yaExiste = vigentes.some(ev => {
+                if (!ev) return false;
+                if ((ev.idUnico && ev.idUnico === id) || (ev.id && ev.id === id)) return true;
+                return (ev.fechaISO === fechaISO) && (construirFirmaSemantica(ev) === firmaNueva);
+            });
+            if (yaExiste) return;
+        } catch (_) {}
+
+        if (typeof window.guardarEventoVigente === "function") {
+            try { window.guardarEventoVigente(nuevoRegistro); } catch (_) {}
+        }
+    }
+
+    function esAlertaManualOInternaSala(datos) {
+        const id = String(datos?.idUnico || datos?.id || "");
+        return /^(manual_|inv_agot_|sal_sin_cap_|sen_of_)/i.test(id);
+    }
+
+    function esEventoPrevioAlInicioSesion(datos) {
+        if (esAlertaManualOInternaSala(datos)) return false;
+        if (estaPantallaLoginAbierta() || absorbiendoCargaInicial) return true;
+
+        const id = String(datos?.idUnico || datos?.id || "");
+        if (id && idsPreviosSesion.has(id)) return true;
+
+        const firma = construirFirmaSemantica(datos);
+        if (firma && firmasPreviasSesion.has(firma)) return true;
+
+        // Si un canal externo responde por primera vez tras el inicio de sesión (con retraso de red), sellar su lote inicial en silencio
+        const canal = identificarCanalFuente(datos);
+        if (!canalesSellados.has(canal) && (Date.now() - momentoInicioSesionMs) < 180000) {
+            programarSelladoDeCanal(canal);
+            return true;
+        }
+
+        // Si el evento trae hora real de ocurrencia anterior por más de 20 min al inicio de sesión, es histórico
+        const tsReal = extraerTimestampReal(datos);
+        if (tsReal && tsReal < (momentoInicioSesionMs - 20 * 60 * 1000)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    // =========================================================================
+    // 1. BLOQUEO DE AUDIO, VOZ, VIBRACIÓN Y NOTIFICACIONES EN CARGA BASE
+    // =========================================================================
+    function modoSilencioBaseActivo() {
+        return estaPantallaLoginAbierta() || absorbiendoCargaInicial;
+    }
+
+    if ("speechSynthesis" in window && typeof window.speechSynthesis.speak === "function") {
+        const _speakOrig = window.speechSynthesis.speak.bind(window.speechSynthesis);
+        window.speechSynthesis.speak = function(utterance) {
+            if (modoSilencioBaseActivo()) {
+                try { window.speechSynthesis.cancel(); } catch (_) {}
+                return;
+            }
+            return _speakOrig(utterance);
+        };
+    }
+
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        const _vibOrig = navigator.vibrate.bind(navigator);
+        navigator.vibrate = function(patron) {
+            if (modoSilencioBaseActivo()) return false;
+            return _vibOrig(patron);
+        };
+    }
+
+    if ("ServiceWorkerRegistration" in window && typeof ServiceWorkerRegistration.prototype.showNotification === "function") {
+        const _swNotifOrig = ServiceWorkerRegistration.prototype.showNotification;
+        ServiceWorkerRegistration.prototype.showNotification = function(titulo, opciones) {
+            const esRepliegue = /repliegue|punto\s+de\s+encuentro/i.test(`${titulo || ""} ${opciones?.body || ""}`);
+            if (modoSilencioBaseActivo() && !esRepliegue) return Promise.resolve();
+            return _swNotifOrig.apply(this, arguments);
+        };
+    }
+
+    // =========================================================================
+    // 2. INTERCEPTOR DE FETCH PARA CAPTURAR HORAS REALES Y SELLAR CLIMA INICIAL
+    // =========================================================================
+    const _fetchBase = window.fetch.bind(window);
+    window.fetch = async function(url, opts = {}) {
+        const urlStr = typeof url === "string" ? url : String(url?.url || "");
+
+        if (urlStr.includes("/api/alerta-telegram") && opts?.body && modoSilencioBaseActivo()) {
+            try {
+                const bodyObj = JSON.parse(opts.body);
+                const txt = String(bodyObj.mensaje || bodyObj.mensaje_markdown || "");
+                if (/ALERTA AUTOMÁTICA/i.test(txt)) {
+                    return new Response(JSON.stringify({ telegram_ok: true, omitido_previo_login: true }), {
+                        status: 200, headers: { "Content-Type": "application/json" }
+                    });
+                }
+            } catch (_) {}
+        }
+
+        const resp = await _fetchBase(url, opts);
+
+        if (urlStr.includes("earthquake.usgs.gov") || urlStr.includes("seismicportal.eu")) {
+            resp.clone().json().then(d => {
+                (d?.features || []).forEach(f => {
+                    const p = f?.properties || {};
+                    const ts = typeof p.time === "number" ? p.time : Date.parse(p.time || "");
+                    if (Number.isFinite(ts)) {
+                        if (f.id) tiemposRealesPorId.set("usgs_" + f.id, ts);
+                        if (p.unid || f.id) tiemposRealesPorId.set("emsc_ve_" + (p.unid || f.id), ts);
+                        tiemposRealesPorId.set("emsc_ve_" + ts, ts);
+                    }
+                });
+            }).catch(() => {});
+        } else if (urlStr.includes("api.weather.gov/alerts")) {
+            resp.clone().json().then(d => {
+                (d?.features || []).forEach(f => {
+                    const p = f?.properties || {};
+                    const ts = Date.parse(p.sent || p.effective || p.onset || "");
+                    if (Number.isFinite(ts) && f.id) {
+                        tiemposRealesPorId.set("tsunami_" + f.id, ts);
+                        tiemposRealesPorId.set("flood_rich_" + f.id, ts);
+                    }
+                });
+            }).catch(() => {});
+        } else if (urlStr.includes("eonet.gsfc.nasa.gov")) {
+            resp.clone().json().then(d => {
+                (d?.events || []).forEach(ev => {
+                    const geoms = Array.isArray(ev?.geometry) ? ev.geometry : [];
+                    const fechaG = geoms.length ? (geoms[geoms.length - 1]?.date || geoms[0]?.date) : "";
+                    const ts = Date.parse(fechaG || "");
+                    if (Number.isFinite(ts) && ev.id) tiemposRealesPorId.set("eonet_" + ev.id, ts);
+                });
+            }).catch(() => {});
+        } else if (urlStr.includes("/api/monitoreo-nacional")) {
+            resp.clone().json().then(d => {
+                [
+                    ...(d?.sismos || []),
+                    ...(d?.sismos_globalquake || []),
+                    ...(d?.volcanes_discovery || []),
+                    ...(d?.eventos_gdacs || []),
+                    ...(d?.eventos_eonet || []),
+                    ...(d?.alertas_hidro_ve || [])
+                ].forEach(item => {
+                    const ts = Number(item?.timestampMs) || Date.parse(item?.fecha_hora || item?.time || item?.date || item?.pubDate || "");
+                    if (Number.isFinite(ts) && ts > 946684800000 && item?.id) {
+                        tiemposRealesPorId.set(String(item.id), ts);
+                    }
+                });
+            }).catch(() => {});
+        } else if (urlStr.includes("/api/repliegue/compendio-eventos") && !urlStr.includes("/sincronizar")) {
+            resp.clone().json().then(d => {
+                if (modoSilencioBaseActivo() && Array.isArray(d?.eventos)) {
+                    d.eventos.forEach(registrarEventoComoConocidoPrevio);
+                }
+            }).catch(() => {});
+        }
+
+        return resp;
+    };
+
+    // =========================================================================
+    // 3. ENVOLTURA SUPERIOR DE dispararAlarmaYTelegram (CORTA ALERTAS VIEJAS)
+    // =========================================================================
+    function instalarFiltroSuperiorDisparo() {
+        if (typeof window.dispararAlarmaYTelegram !== "function" || window.dispararAlarmaYTelegram._uteeSoloNuevosV2) return;
+        const _dispararReal = window.dispararAlarmaYTelegram;
+
+        const filtroSuperior = async function(datos) {
+            if (!datos || !datos.idUnico) return;
+
+            if (esEventoPrevioAlInicioSesion(datos)) {
+                // Guardar solo en el Feed / Bitácora del Día en total silencio, sin llamar a los disparadores de alerta
+                guardarSilenciosoEnBitacoraDelDia(datos);
+                return;
+            }
+
+            // Evento genuinamente nuevo ocurrido DESPUÉS de iniciar sesión -> disparar alerta completa
+            registrarEventoComoConocidoPrevio(datos);
+            return await _dispararReal.apply(this, arguments);
+        };
+
+        Object.assign(filtroSuperior, _dispararReal);
+        filtroSuperior._uteeSoloNuevos = true;
+        filtroSuperior._uteeSoloNuevosV2 = true;
+        window.dispararAlarmaYTelegram = filtroSuperior;
+    }
+
+    // =========================================================================
+    // 4. ARRANQUE LIMPIO AL INICIAR SESIÓN Y CARGA COMPLETA DEL FEED DEL DÍA
+    // =========================================================================
+    function limpiarEstadoVisualAlertasAlEntrar() {
+        try { window.speechSynthesis?.cancel(); } catch (_) {}
+        const horaActualVE = new Date().toLocaleTimeString("es-VE", {
+            timeZone: "America/Caracas", hour: "2-digit", minute: "2-digit", hour12: false
+        });
+        const feedAlertas = document.getElementById("feedAlertas");
+        if (feedAlertas) {
+            feedAlertas.innerHTML = `<strong class="text-green">[VIGILANCIA ACTIVA DESDE ${horaActualVE} HLV]</strong> Bitácora del día actualizada • Alertas activas solo para eventos nuevos.`;
+        }
+        const motto = document.getElementById("avatarMotto");
+        if (motto) {
+            motto.innerText = '"Segundos para actuar... Vidas para salvar."';
+        }
+    }
+
+    async function iniciarVigilanciaDesdeInicioSesion() {
+        instalarFiltroSuperiorDisparo();
+        momentoInicioSesionMs = Date.now();
+        absorbiendoCargaInicial = true;
+        canalesSellados.clear();
+        timersSelladoCanal.forEach(t => clearTimeout(t));
+        timersSelladoCanal.clear();
+
+        if (timerCierreCargaInicial) clearTimeout(timerCierreCargaInicial);
+
+        limpiarEstadoVisualAlertasAlEntrar();
+        indexarTodoElHistorialLocalComoPrevio();
+
+        // Fijar el calendario en el día actual de Venezuela para ver toda la bitácora de hoy
+        const hoyISO = obtenerFechaHoyVE();
+        try { if (typeof diaSeleccionadoISO !== "undefined") diaSeleccionadoISO = hoyISO; } catch (_) {}
+
+        const promesasBase = [];
+        if (typeof window.recargarCompendioUTEE === "function") {
+            promesasBase.push(Promise.resolve(window.recargarCompendioUTEE()).catch(() => {}));
+        }
+        if (typeof window.cicloCompletoVigilancia === "function") {
+            promesasBase.push(Promise.resolve(window.cicloCompletoVigilancia()).catch(() => {}));
+        }
+        if (typeof window.vigilarHidrologiaCompleta === "function") {
+            promesasBase.push(Promise.resolve(window.vigilarHidrologiaCompleta()).catch(() => {}));
+        }
+
+        await Promise.allSettled(promesasBase);
+        indexarTodoElHistorialLocalComoPrevio();
+
+        if (typeof window.renderizarCalendarioEventos === "function") {
+            try { window.renderizarCalendarioEventos(); } catch (_) {}
+        }
+
+        // Dar 8 s adicionales tras finalizar las consultas base y activar vigilancia en vivo
+        timerCierreCargaInicial = setTimeout(() => {
+            indexarTodoElHistorialLocalComoPrevio();
+            absorbiendoCargaInicial = false;
+            limpiarEstadoVisualAlertasAlEntrar();
+            if (typeof window.renderizarCalendarioEventos === "function") {
+                try { window.renderizarCalendarioEventos(); } catch (_) {}
+            }
+        }, 8000);
+    }
+
+    function observarPantallaLogin() {
+        instalarFiltroSuperiorDisparo();
+        const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+        if (!ov) return;
+
+        loginEstabaVisible = estaPantallaLoginAbierta();
+        new MutationObserver(() => {
+            instalarFiltroSuperiorDisparo();
+            const visibleAhora = estaPantallaLoginAbierta();
+            if (visibleAhora) {
+                absorbiendoCargaInicial = true;
+                loginEstabaVisible = true;
+                try { window.speechSynthesis?.cancel(); } catch (_) {}
+            } else if (loginEstabaVisible) {
+                loginEstabaVisible = false;
+                iniciarVigilanciaDesdeInicioSesion();
+            }
+        }).observe(ov, { attributes: true, attributeFilter: ["style", "class"] });
+
+        if (!loginEstabaVisible) {
+            iniciarVigilanciaDesdeInicioSesion();
+        }
+    }
+
+    // Forzar actualización suave del Service Worker en el teléfono para no retener versiones viejas
+    if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
+        navigator.serviceWorker.getRegistrations()
+            .then(regs => regs.forEach(r => { try { r.update(); } catch (_) {} }))
+            .catch(() => {});
+    }
+
+    indexarTodoElHistorialLocalComoPrevio();
+    instalarFiltroSuperiorDisparo();
+    window.addEventListener("DOMContentLoaded", observarPantallaLogin);
+    setTimeout(observarPantallaLogin, 200);
+    setInterval(instalarFiltroSuperiorDisparo, 2500);
+})();
 </script>
 </body>
 </html>
