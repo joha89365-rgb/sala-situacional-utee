@@ -8623,15 +8623,35 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         return u === "sala_situacional" || r === "sala_situacional";
     }
 
-    // Ocultar botones "Mapa Repliegue" y "SOLO REPLIEGUE" en el mapa
+    // Mantener únicamente el botón "Mapa Repliegue" en Sala Situacional y Nivel Comando
     function depurarBotonesMapaPc() {
         document.getElementById("barraFiltroSoloReplieguePc")?.remove();
-        const rol = obtenerRolActual();
+        let rol = obtenerRolActual();
+        if (rol === "invitado") {
+            const txt = ((document.getElementById("sesionActivaTxt")?.textContent || "") + " " + (document.getElementById("badgeRolUI")?.textContent || "")).toLowerCase();
+            if (txt.includes("creador")) rol = "creador";
+            else if (txt.includes("segundo")) rol = "segundo_comandante";
+            else if (txt.includes("sala_situacional") || txt.includes("sala situacional")) rol = "sala_situacional";
+            else if (txt.includes("comandante")) rol = "comandante";
+            else if (txt.includes("redi")) rol = "redi";
+        }
+
+        const puedeVerMapaRep = ["creador", "comandante", "segundo_comandante", "sala_situacional"].includes(rol);
+
         document.querySelectorAll("button").forEach(b => {
             if (b.id === "btnRelevoGuardiaManualUtee") return;
             const t = (b.textContent || "").trim();
             if (t.length > 75) return;
-            if (/mapa\s+repliegue|solo\s+repliegue|ocultar\s+eventos/i.test(t)) {
+
+            if (/mapa\s+repliegue/i.test(t)) {
+                b.dataset.uteeBtnMapaRep = "1";
+            }
+            if (b.dataset.uteeBtnMapaRep === "1") {
+                b.classList.toggle("utee-btn-oculto-forzado", !puedeVerMapaRep);
+                if (puedeVerMapaRep) b.style.display = "";
+                return;
+            }
+            if (/ocultar\s+eventos/i.test(t)) {
                 b.classList.add("utee-btn-oculto-forzado");
                 return;
             }
