@@ -8828,20 +8828,43 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         }
     }
 
-    // 3. Limpieza estricta de botones de Repliegue en el mapa móvil
+// 3. Dejar un solo botón "Mapa Repliegue" visible en Sala Situacional, Comandante y Creadora
     function sincronizarPermisosMapaMovil() {
         asegurarScrollYMapaLibres();
         const abierto = loginVisible();
         document.body.classList.toggle("utee-login-abierto", abierto);
 
-        const rol = obtenerRolActual();
+        let rol = obtenerRolActual();
+        if (rol === "invitado") {
+            const txt = ((document.getElementById("sesionActivaTxt")?.textContent || "") + " " + (document.getElementById("badgeRolUI")?.textContent || "")).toLowerCase();
+            if (txt.includes("creador")) rol = "creador";
+            else if (txt.includes("segundo")) rol = "segundo_comandante";
+            else if (txt.includes("sala_situacional") || txt.includes("sala situacional")) rol = "sala_situacional";
+            else if (txt.includes("comandante")) rol = "comandante";
+            else if (txt.includes("redi")) rol = "redi";
+        }
+
         const veMapa = ROLES_MAPA_MOVIL.includes(rol);
         document.body.classList.toggle("utee-sin-mapa-movil", !abierto && !veMapa);
+
+        const hdrDiv = document.querySelector(".map-centered-section .panel-header > div");
+        if (hdrDiv) {
+            hdrDiv.style.flexWrap = "wrap";
+        }
 
         document.querySelectorAll("button").forEach(b => {
             const t = (b.textContent || "").trim();
             if (t.length > 75) return;
-            if (/mapa\s+repliegue|solo\s+repliegue|ocultar\s+eventos|n[oó]mina\s+repliegue/i.test(t)) {
+
+            if (/mapa\s+repliegue/i.test(t)) {
+                b.dataset.uteeBtnMapaRep = "1";
+            }
+            if (b.dataset.uteeBtnMapaRep === "1") {
+                b.classList.toggle("utee-btn-oculto-forzado", !veMapa);
+                if (veMapa) b.style.display = "";
+                return;
+            }
+            if (/ocultar\s+eventos|n[oó]mina\s+repliegue/i.test(t)) {
                 b.classList.add("utee-btn-oculto-forzado");
                 return;
             }
