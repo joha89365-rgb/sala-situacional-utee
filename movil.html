@@ -8417,219 +8417,760 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         }
     });
 })();
-</script> <script id="uteeRadarSismicoRapidoVE">
-(function activarRadarSismicoRapidoVenezuela() {
-    if (window._uteeRadarSismicoRapidoActivo) return;
-    window._uteeRadarSismicoRapidoActivo = true;
+</script>
+<meta name="theme-color" content="#070b14">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sala UTEE">
+<link rel="manifest" href="/api/repliegue/manifest-movil.json">
+<link rel="apple-touch-icon" href="escudo.jpg">
+<script src="/api/repliegue/script.js"></script>
 
-    function sismoYaRegistradoCerca(lat, lon) {
-        try {
-            const lista = JSON.parse(localStorage.getItem("utee_eventos_vigentes_v1") || "[]") || [];
-            return lista.some(ev => {
-                if (!/SISMO|TERREMOTO/i.test(String(ev.categoria || ""))) return false;
-                if ((Date.now() - Number(ev.timestampMs || 0)) > 25 * 60 * 1000) return false;
-                const m = String(ev.coordenadas || "").match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
-                if (!m) return false;
-                return (Math.abs(Number(m[1]) - lat) < 0.45 && Math.abs(Number(m[2]) - lon) < 0.45);
-            });
-        } catch (_) {
-            return false;
+<style id="uteeCapaMovilExclusivaEstilos">
+    /* 1. UN SOLO SCROLL NATIVO EN TODA LA PÁGINA (CERO BLOQUEOS) */
+    html {
+        height: auto !important;
+        min-height: 100% !important;
+        overflow-x: clip !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+    body {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        min-height: 100dvh !important;
+        overflow-x: clip !important;
+        overflow-y: visible !important;
+    }
+    main.main-content {
+        display: block !important;
+        position: static !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        height: auto !important;
+        max-height: none !important;
+        overflow: visible !important;
+        padding: 10px 10px calc(86px + env(safe-area-inset-bottom, 0px)) 10px !important;
+    }
+    .panel-box,
+    .kpi-card,
+    .event-tag-card,
+    .caja-registros-dia,
+    .utee-dia-bloque {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        overflow: visible !important;
+    }
+    /* Lista de registros integrada al scroll continuo del teléfono */
+    .lista-registros-dia {
+        max-height: none !important;
+        overflow: visible !important;
+    }
+    #avatarBox,
+    #avatarCanvas {
+        display: none !important;
+    }
+
+    /* 2. PANTALLA DE LOGIN DESLIZABLE CON TECLADO ABIERTO */
+    #pantalla-bloqueo-sesion-utee {
+        position: fixed !important;
+        inset: 0 !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+        align-items: flex-start !important;
+        padding: 14px 12px 60px 12px !important;
+    }
+    #pantalla-bloqueo-sesion-utee > div {
+        margin: 8px auto 40px auto !important;
+        padding: 16px 14px !important;
+        max-width: 100% !important;
+    }
+    #pantalla-bloqueo-sesion-utee div[style*="grid-template-columns"] {
+        grid-template-columns: 1fr !important;
+        gap: 8px !important;
+    }
+    #pantalla-bloqueo-sesion-utee input,
+    #pantalla-bloqueo-sesion-utee select,
+    .form-control,
+    .view-section input[type="text"],
+    .view-section input[type="number"],
+    .view-section input[type="password"],
+    .view-section input[type="date"],
+    .view-section select,
+    .view-section textarea {
+        font-size: 16px !important;
+        min-height: 42px !important;
+    }
+
+    /* 3. ENCABEZADO, MENÚ PLEGABLE Y TARJETAS EN 2 COLUMNAS */
+    #btnMenuMovilUtee {
+        width: 100% !important;
+        display: inline-flex !important;
+        justify-content: center !important;
+        align-items: center !important;
+        gap: 8px !important;
+        min-height: 42px !important;
+        font-size: 0.82rem !important;
+        font-weight: 800 !important;
+        margin-bottom: 10px !important;
+        background: rgba(0, 168, 255, 0.16) !important;
+        border: 1px solid rgba(0, 168, 255, 0.48) !important;
+        border-radius: 8px !important;
+        color: #ffffff !important;
+    }
+    aside.sidebar {
+        width: 100% !important;
+        height: auto !important;
+        padding: 12px 10px !important;
+        border-right: none !important;
+        border-bottom: 1px solid var(--border-color) !important;
+    }
+    .top-header {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 10px !important;
+    }
+    .header-titles h1 {
+        font-size: 0.84rem !important;
+        line-height: 1.32 !important;
+    }
+    .auth-bar {
+        width: 100% !important;
+        justify-content: space-between !important;
+        flex-wrap: wrap !important;
+        padding: 8px 10px !important;
+    }
+    .kpi-grid,
+    .status-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 8px !important;
+    }
+    .api-monitor-grid {
+        grid-template-columns: 1fr !important;
+        gap: 6px !important;
+    }
+    .api-monitor-grid .api-badge {
+        grid-column: 1 / -1 !important;
+    }
+
+    /* 4. MAPA CON MODO DESLIZAR PÁGINA PARA NO ATRAPAR EL DEDO */
+    #map {
+        height: 300px !important;
+        min-height: 300px !important;
+        width: 100% !important;
+    }
+    #map.utee-mapa-scroll-libre {
+        touch-action: pan-y pinch-zoom !important;
+    }
+    #btnModoArrastreMapaMovil {
+        width: 100%;
+        min-height: 38px;
+        margin-bottom: 8px;
+        border-radius: 8px;
+        border: 1px solid #38bdf8;
+        background: rgba(2, 132, 199, 0.18);
+        color: #e0f2fe;
+        font-size: 0.75rem;
+        font-weight: 800;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+    }
+    #btnModoArrastreMapaMovil.arrastre-activo {
+        background: rgba(245, 158, 11, 0.24);
+        border-color: #fbbf24;
+        color: #fef08a;
+    }
+
+    /* 5. CONTROLES DE REPLIEGUE Y RESERVA DE MAPA EN MÓVIL */
+    .utee-btn-nativo-oculto,
+    .utee-oculto-solo-repliegue {
+        display: none !important;
+        pointer-events: none !important;
+    }
+    #barraTacticaRepliegueMovil {
+        display: none;
+        flex-direction: column;
+        gap: 8px;
+        margin-bottom: 8px;
+    }
+    #barraTacticaRepliegueMovil.visible {
+        display: flex;
+    }
+    #btnOrdenarRepliegueMovil {
+        width: 100%;
+        min-height: 44px;
+        border-radius: 9px;
+        border: 1px solid #ff8a80;
+        background: linear-gradient(135deg, #d50000, #ff1744);
+        color: #fff;
+        font-size: 0.82rem;
+        font-weight: 800;
+        cursor: pointer;
+    }
+    #btnSoloRepliegueMovil {
+        width: 100%;
+        min-height: 42px;
+        border-radius: 9px;
+        border: 1px solid #38bdf8;
+        background: linear-gradient(135deg, #0f172a, #1e3a5f);
+        color: #7dd3fc;
+        font-size: 0.78rem;
+        font-weight: 800;
+        cursor: pointer;
+    }
+    #btnSoloRepliegueMovil.activo {
+        background: linear-gradient(135deg, #065f46, #059669);
+        color: #fff;
+        border-color: #6ee7b7;
+    }
+    #avisoMapaRestringidoMovil {
+        display: none;
+        background: #08101e;
+        border: 1px dashed #233b60;
+        border-radius: 8px;
+        padding: 18px 14px;
+        text-align: center;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+    }
+    body.utee-sin-mapa-movil #map,
+    body.utee-sin-mapa-movil #btnModoArrastreMapaMovil,
+    body.utee-sin-mapa-movil #barraTacticaRepliegueMovil {
+        display: none !important;
+    }
+    body.utee-sin-mapa-movil #avisoMapaRestringidoMovil {
+        display: flex !important;
+    }
+    body.utee-sin-mapa-movil #btnNavInfMapa {
+        display: none !important;
+    }
+
+    /* 6. MODALES INTERNOS Y BARRA INFERIOR DE ACCESO RÁPIDO */
+    #contenido-historial-evento,
+    #contenido-borrados-utee {
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+        touch-action: pan-y !important;
+    }
+    #uteeBarraInferiorMovil {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 9990;
+        background: rgba(9, 14, 26, 0.96);
+        border-top: 1px solid #1e3a5f;
+        box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.68);
+        padding: 5px 6px calc(6px + env(safe-area-inset-bottom, 0px));
+        gap: 4px;
+    }
+    body.utee-login-abierto #uteeBarraInferiorMovil {
+        display: none !important;
+    }
+    body.utee-sin-mapa-movil #uteeBarraInferiorMovil {
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    }
+    .utee-nav-inf-btn {
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 9px;
+        color: #8492a6;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        min-height: 48px;
+        font-size: 0.68rem;
+        font-weight: 700;
+        cursor: pointer;
+    }
+    .utee-nav-inf-btn.activo {
+        color: #ffffff;
+        background: rgba(0, 168, 255, 0.18);
+        border-color: rgba(56, 189, 248, 0.48);
+    }
+    .utee-nav-inf-btn.activo i {
+        color: #38bdf8;
+    }
+</style>
+
+<script id="uteeCapaMovilExclusivaScript">
+(function iniciarCapaMovilExclusivaUTEE() {
+    if (window._uteeCapaMovilExclusivaActiva) return;
+    window._uteeCapaMovilExclusivaActiva = true;
+
+    const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
+    const CLAVE_MANDO_MEM = "utee_mando_recordado_v1";
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+    const CLAVE_ARCHIVADOS = "utee_eventos_archivados_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const ROLES_MAPA_MOVIL = ["comandante", "creador", "sala_situacional"];
+
+    let mapaArrastre1Dedo = false;
+    let soloRepliegueMovil = false;
+    let esperandoPuntoRepliegue = false;
+    let repliegueActivoSrv = false;
+    let absorbiendoCargaBase = true;
+    let loginEstabaAbierto = true;
+    let timerFinSilencio = null;
+    const idsPreviosSesion = new Set();
+
+    // =========================================================================
+    // 1. FRENAR BUCLES DE CPU QUE CONGELABAN EL TELÉFONO Y LIMPIAR SW VIEJOS
+    // =========================================================================
+    window.animarAvatarCanvas = function() {};
+    try { animarAvatarCanvas = window.animarAvatarCanvas; } catch (_) {}
+
+    // Evitar que el MutationObserver de documento entero recalcule innerText cada segundo con el reloj
+    const _observeOrig = MutationObserver.prototype.observe;
+    MutationObserver.prototype.observe = function(target, options) {
+        if (target === document.body && options && options.subtree) {
+            return; // Anula el observador pesado de cuerpo completo en móvil
+        }
+        return _observeOrig.call(this, target, options);
+    };
+
+    // Eliminar Service Workers y cachés antiguas que dejaban congelada la PWA
+    if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
+        navigator.serviceWorker.getRegistrations()
+            .then(regs => regs.forEach(r => { try { r.unregister(); } catch (_) {} }))
+            .catch(() => {});
+    }
+    if ("caches" in window) {
+        caches.keys().then(ks => ks.forEach(k => { try { caches.delete(k); } catch (_) {} })).catch(() => {});
+    }
+
+    function asegurarScrollLibre() {
+        document.documentElement.style.removeProperty("overflow");
+        document.body.style.removeProperty("overflow");
+        const main = document.querySelector("main.main-content");
+        if (main) {
+            main.style.removeProperty("overflow");
+            main.style.removeProperty("max-height");
+            main.style.removeProperty("height");
         }
     }
 
-    async function consultarRedesRapidasVenezuela() {
-        const hace6HorasISO = new Date(Date.now() - 6 * 3600 * 1000).toISOString();
+    function obtenerMapa() {
+        if (window._uteeLeafletReal && typeof window._uteeLeafletReal.invalidateSize === "function") return window._uteeLeafletReal;
+        if (window.mapaUTEE && typeof window.mapaUTEE.invalidateSize === "function") return window.mapaUTEE;
+        try { if (typeof map !== "undefined" && map) return map; } catch (_) {}
+        return null;
+    }
 
-        // 1. EMSC / SeismicPortal directo sobre cuadrante Venezuela y Caribe
+    function loginVisible() {
+        const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+        return Boolean(ov && window.getComputedStyle(ov).display !== "none");
+    }
+
+    function obtenerSesionActual() {
         try {
-            const urlEmsc = "https://www.seismicportal.eu/fdsnws/event/1/query?limit=12&minlat=0.6&maxlat=15.5&minlon=-73.8&maxlon=-59.0&minmag=2.5&format=json";
-            const rEmsc = await fetch(urlEmsc);
-            if (rEmsc.ok) {
-                const dEmsc = await rEmsc.json();
-                const lista = Array.isArray(dEmsc.features) ? dEmsc.features.slice().reverse() : [];
-                for (const f of lista) {
-                    const p = f.properties || {};
-                    const ts = Date.parse(p.time || "");
-                    if (!Number.isFinite(ts) || (Date.now() - ts) > 6 * 3600 * 1000) continue;
-                    const magNum = Number(p.mag || 0);
-                    const lat = Number(p.lat), lon = Number(p.lon);
-                    const prof = Number.isFinite(Number(p.depth)) ? Number(p.depth).toFixed(1) + " km" : "10.0 km";
-                    if (!Number.isFinite(lat) || !Number.isFinite(lon) || magNum <= 0) continue;
-                    if (sismoYaRegistradoCerca(lat, lon)) continue;
-
-                    const esTerremoto = magNum >= 5.5;
-                    const lugar = String(p.flynn_region || "Región Central / Norte de Venezuela").replace(/\bVENEZUELA\b/i, "Venezuela");
-                    if (typeof window.dispararAlarmaYTelegram === "function") {
-                        await window.dispararAlarmaYTelegram({
-                            idUnico: "emsc_ve_" + (p.unid || f.id || ts),
-                            nivel: magNum >= 5.0 ? "ROJA" : (magNum >= 4.0 ? "NARANJA" : "AMARILLA"),
-                            categoria: esTerremoto ? "TERREMOTO" : "SISMO",
-                            magnitud: "M " + magNum.toFixed(1),
-                            titulo: (esTerremoto ? "Terremoto M " : "Sismo M ") + magNum.toFixed(1),
-                            ubicacion: /venezuela/i.test(lugar) ? ("Venezuela • " + lugar) : lugar,
-                            coordenadas: lat.toFixed(4) + ", " + lon.toFixed(4),
-                            profundidad: prof,
-                            fuente: "EMSC Sismología Rápida"
-                        });
-                    }
-                }
-            }
+            const raw = sessionStorage.getItem(CLAVE_SESION_TAB);
+            if (raw) return JSON.parse(raw);
         } catch (_) {}
+        return null;
+    }
 
-        // 2. USGS FDSN directo sobre Venezuela (entra antes que el resumen global diario)
-        try {
-            const urlUsgsVe = "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=" + encodeURIComponent(hace6HorasISO) + "&minlatitude=0.6&maxlatitude=15.5&minlongitude=-73.8&maxlongitude=-59.0&minmagnitude=2.5&limit=12";
-            const rUsgs = await fetch(urlUsgsVe);
-            if (rUsgs.ok) {
-                const dUsgs = await rUsgs.json();
-                const listaU = Array.isArray(dUsgs.features) ? dUsgs.features.slice().reverse() : [];
-                for (const s of listaU) {
-                    const p = s.properties || {};
-                    const c = s.geometry?.coordinates || [];
-                    const magNum = Number(p.mag || 0);
-                    const lon = Number(c[0]), lat = Number(c[1]);
-                    const prof = Number.isFinite(Number(c[2])) ? Number(c[2]).toFixed(1) + " km" : "";
-                    if (!Number.isFinite(lat) || !Number.isFinite(lon) || magNum <= 0) continue;
-                    if (sismoYaRegistradoCerca(lat, lon)) continue;
+    function obtenerRolActual() {
+        const ses = obtenerSesionActual();
+        const r = String(ses?.rolReal || ses?.rol || ses?.usuario || "").toLowerCase();
+        if (r.includes("creador")) return "creador";
+        if (r.includes("segundo")) return "segundo_comandante";
+        if (r.includes("comandante")) return "comandante";
+        if (r.includes("sala")) return "sala_situacional";
+        if (r.includes("redi")) return "redi";
+        return "invitado";
+    }
 
-                    const esTerremoto = magNum >= 5.5;
-                    if (typeof window.dispararAlarmaYTelegram === "function") {
-                        await window.dispararAlarmaYTelegram({
-                            idUnico: "usgs_" + s.id,
-                            nivel: magNum >= 5.0 ? "ROJA" : (magNum >= 4.0 ? "NARANJA" : "AMARILLA"),
-                            categoria: esTerremoto ? "TERREMOTO" : "SISMO",
-                            magnitud: "M " + magNum.toFixed(1),
-                            titulo: (esTerremoto ? "Terremoto M " : "Sismo M ") + magNum.toFixed(1),
-                            ubicacion: p.place || "Venezuela",
-                            coordenadas: lat.toFixed(4) + ", " + lon.toFixed(4),
-                            profundidad: prof,
-                            fuente: "USGS"
-                        });
-                    }
-                }
-            }
-        } catch (_) {}
+    // =========================================================================
+    // 2. MODO MAPA SIN TRAMPA TÁCTIL (PERMITE SUBIR Y BAJAR LA PÁGINA CON 1 DEDO)
+    // =========================================================================
+    function aplicarModoTactilMapa(activarArrastre) {
+        mapaArrastre1Dedo = Boolean(activarArrastre);
+        const mapEl = document.getElementById("map");
+        const btn = document.getElementById("btnModoArrastreMapaMovil");
+        const m = obtenerMapa();
 
-        if (typeof window.recargarCompendioUTEE === "function") {
-            try { window.recargarCompendioUTEE(); } catch (_) {}
+        if (mapEl) {
+            mapEl.classList.toggle("utee-mapa-scroll-libre", !mapaArrastre1Dedo);
+        }
+        if (m && m.dragging) {
+            try {
+                if (mapaArrastre1Dedo) m.dragging.enable();
+                else m.dragging.disable();
+            } catch (_) {}
+        }
+        if (btn) {
+            btn.classList.toggle("arrastre-activo", mapaArrastre1Dedo);
+            btn.innerHTML = mapaArrastre1Dedo
+                ? '<i class="fas fa-arrows-alt-v"></i> Bloquear Mapa para Subir / Bajar Página'
+                : '<i class="fas fa-hand-paper"></i> Tocar Aquí para Mover el Mapa con 1 Dedo';
         }
     }
 
-    setTimeout(consultarRedesRapidasVenezuela, 2000);
-    setInterval(consultarRedesRapidasVenezuela, 45000);
-})();
-</script> <meta name="theme-color" content="#070b14">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="Sala UTEE">
-    <link rel="manifest" href="/api/repliegue/manifest-movil.json">
-    <link rel="apple-touch-icon" href="escudo.jpg">
-    <script id="uteeScriptMovilLigero">
-(function iniciarControlesMovilUTEE() {
-    if (window._uteeScriptMovilListo) return;
-    window._uteeScriptMovilListo = true;
-
-    function esPantallaMovil() {
-        return window.innerWidth <= 950;
-    }
-
-    function configurarMenuPlegableMovil() {
+    // =========================================================================
+    // 3. MENÚ PLEGABLE, BOTÓN GPS, BARRA INFERIOR Y REPLIEGUE MÓVIL
+    // =========================================================================
+    function montarControlesMoviles() {
         const main = document.querySelector("main.main-content");
         const sidebar = document.querySelector("aside.sidebar");
-        if (!main || !sidebar) return;
-
-        let btn = document.getElementById("btnMenuMovilUtee");
-        if (!btn) {
-            btn = document.createElement("button");
+        if (main && sidebar && !document.getElementById("btnMenuMovilUtee")) {
+            const btn = document.createElement("button");
             btn.type = "button";
             btn.id = "btnMenuMovilUtee";
-            btn.className = "btn-mini";
-            btn.style.cssText = "margin-bottom:10px;padding:8px 12px;font-size:0.75rem;display:none;";
             btn.innerHTML = '<i class="fas fa-bars"></i> Menú de Módulos';
+            sidebar.style.display = "none";
+            sidebar.dataset.movilAbierto = "0";
+
             btn.onclick = () => {
-                const abierto = sidebar.dataset.movilAbierto === "1";
-                sidebar.dataset.movilAbierto = abierto ? "0" : "1";
-                sidebar.style.display = abierto ? "none" : "flex";
+                const ab = sidebar.dataset.movilAbierto === "1";
+                sidebar.dataset.movilAbierto = ab ? "0" : "1";
+                sidebar.style.display = ab ? "none" : "flex";
+                btn.innerHTML = ab
+                    ? '<i class="fas fa-bars"></i> Menú de Módulos'
+                    : '<i class="fas fa-times"></i> Cerrar Menú de Módulos';
             };
             main.prepend(btn);
-        }
 
-        if (esPantallaMovil()) {
-            btn.style.display = "inline-flex";
-            if (sidebar.dataset.movilAbierto !== "1") {
-                sidebar.style.display = "none";
-            }
             sidebar.querySelectorAll(".nav-item").forEach(item => {
-                if (!item.dataset.cierraMovil) {
-                    item.dataset.cierraMovil = "1";
-                    item.addEventListener("click", () => {
-                        if (esPantallaMovil()) {
-                            sidebar.dataset.movilAbierto = "0";
-                            sidebar.style.display = "none";
-                        }
-                    });
-                }
+                item.addEventListener("click", () => {
+                    sidebar.dataset.movilAbierto = "0";
+                    sidebar.style.display = "none";
+                    btn.innerHTML = '<i class="fas fa-bars"></i> Menú de Módulos';
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                });
             });
-        } else {
-            btn.style.display = "none";
-            sidebar.style.display = "flex";
         }
-    }
 
-    function agregarBotonGpsReporte() {
+        // Botón GPS en formulario de Reportes
         const inpLat = document.getElementById("repLat");
         const inpLon = document.getElementById("repLon");
-        if (!inpLat || !inpLon || document.getElementById("btnGpsMovilReporte")) return;
-
-        const btnGps = document.createElement("button");
-        btnGps.type = "button";
-        btnGps.id = "btnGpsMovilReporte";
-        btnGps.className = "btn-mini";
-        btnGps.style.cssText = "width:100%;margin-bottom:10px;padding:8px;font-size:0.74rem;";
-        btnGps.innerHTML = '<i class="fas fa-location-crosshairs"></i> Obtener Coordenadas GPS Actuales';
-        btnGps.onclick = () => {
-            if (!navigator.geolocation) {
-                return alert("Este navegador o dispositivo no soporta geolocalización GPS.");
-            }
-            btnGps.textContent = "Obteniendo coordenadas GPS...";
-            navigator.geolocation.getCurrentPosition(
-                (pos) => {
-                    inpLat.value = pos.coords.latitude.toFixed(5);
-                    inpLon.value = pos.coords.longitude.toFixed(5);
-                    const inpAlt = document.getElementById("repAlt");
-                    if (inpAlt && pos.coords.altitude !== null && !isNaN(pos.coords.altitude)) {
-                        inpAlt.value = Math.round(pos.coords.altitude);
-                    }
-                    btnGps.innerHTML = '<i class="fas fa-check"></i> Coordenadas GPS Cargadas';
-                    setTimeout(() => {
+        if (inpLat && inpLon && !document.getElementById("btnGpsMovilReporte")) {
+            const btnGps = document.createElement("button");
+            btnGps.type = "button";
+            btnGps.id = "btnGpsMovilReporte";
+            btnGps.className = "btn-mini";
+            btnGps.style.cssText = "width:100%;margin-bottom:10px;padding:10px;font-size:0.78rem;";
+            btnGps.innerHTML = '<i class="fas fa-location-crosshairs"></i> Obtener Coordenadas GPS Actuales';
+            btnGps.onclick = () => {
+                if (!navigator.geolocation) return alert("Su navegador no soporta GPS.");
+                btnGps.textContent = "Obteniendo coordenadas GPS...";
+                navigator.geolocation.getCurrentPosition(
+                    pos => {
+                        inpLat.value = pos.coords.latitude.toFixed(5);
+                        inpLon.value = pos.coords.longitude.toFixed(5);
+                        const inpAlt = document.getElementById("repAlt");
+                        if (inpAlt && pos.coords.altitude != null && !isNaN(pos.coords.altitude)) {
+                            inpAlt.value = Math.round(pos.coords.altitude);
+                        }
+                        btnGps.innerHTML = '<i class="fas fa-check"></i> Coordenadas GPS Cargadas';
+                    },
+                    () => {
                         btnGps.innerHTML = '<i class="fas fa-location-crosshairs"></i> Obtener Coordenadas GPS Actuales';
-                    }, 2500);
-                },
-                () => {
-                    btnGps.innerHTML = '<i class="fas fa-location-crosshairs"></i> Obtener Coordenadas GPS Actuales';
-                    alert("No se pudo obtener la ubicación. Verifique los permisos de GPS del teléfono.");
-                },
-                { enableHighAccuracy: true, timeout: 10000 }
-            );
-        };
-        inpLat.parentElement?.parentElement?.insertBefore(btnGps, inpLat.parentElement);
-    }
+                        alert("Verifique el permiso de Ubicación GPS en su teléfono.");
+                    },
+                    { enableHighAccuracy: true, timeout: 10000 }
+                );
+            };
+            inpLat.parentElement?.parentElement?.insertBefore(btnGps, inpLat.parentElement);
+        }
 
-    function registrarServiceWorkerMovil() {
-        if ("serviceWorker" in navigator && window.location.protocol !== "file:") {
-            navigator.serviceWorker.register("/api/repliegue/sw-movil.js", { scope: "/" }).catch(() => {});
+        // Botón deslizar página vs mover mapa + controles de Repliegue
+        const mapEl = document.getElementById("map");
+        if (mapEl && mapEl.parentElement && !document.getElementById("btnModoArrastreMapaMovil")) {
+            const barraRep = document.createElement("div");
+            barraRep.id = "barraTacticaRepliegueMovil";
+            barraRep.innerHTML =
+                '<button type="button" id="btnOrdenarRepliegueMovil">🚨 ORDENAR REPLIEGUE</button>' +
+                '<button type="button" id="btnSoloRepliegueMovil">🎯 SOLO REPLIEGUE (OCULTAR EVENTOS)</button>';
+            mapEl.parentElement.insertBefore(barraRep, mapEl);
+
+            const btnDrag = document.createElement("button");
+            btnDrag.type = "button";
+            btnDrag.id = "btnModoArrastreMapaMovil";
+            btnDrag.onclick = () => aplicarModoTactilMapa(!mapaArrastre1Dedo);
+            mapEl.parentElement.insertBefore(btnDrag, mapEl);
+
+            const avisoRes = document.createElement("div");
+            avisoRes.id = "avisoMapaRestringidoMovil";
+            avisoRes.innerHTML =
+                '<div style="font-size:1.4rem;">🔒</div>' +
+                '<div style="font-size:0.82rem;font-weight:800;color:#ffab00;">VISUALIZACIÓN DE MAPA RESERVADA</div>' +
+                '<div style="font-size:0.73rem;color:#94a3b8;">En dispositivos móviles, el Mapa Táctico está habilitado únicamente para Comandante, Creadora y Sala Situacional.</div>';
+            mapEl.parentElement.appendChild(avisoRes);
+
+            document.getElementById("btnSoloRepliegueMovil").onclick = () => {
+                soloRepliegueMovil = !soloRepliegueMovil;
+                aplicarFiltroSoloRepliegueMovil();
+            };
+
+            document.getElementById("btnOrdenarRepliegueMovil").onclick = async () => {
+                const ses = obtenerSesionActual();
+                const headers = {
+                    "Content-Type": "application/json",
+                    "x-usuario-utee": ses?.usuario || "comandante",
+                    "x-clave-utee": ses?.clave || "UTEE-CMDTE-2026",
+                    "x-clave-comandante": ses?.clave || "UTEE-CMDTE-2026"
+                };
+                if (repliegueActivoSrv) {
+                    if (!confirm("¿Finalizar orden de repliegue activa?")) return;
+                    await fetch("/api/repliegue/finalizar", { method: "POST", headers, body: "{}" }).catch(() => {});
+                    repliegueActivoSrv = false;
+                    sincronizarPermisosMapaMovil();
+                    return;
+                }
+                esperandoPuntoRepliegue = !esperandoPuntoRepliegue;
+                if (esperandoPuntoRepliegue) {
+                    aplicarModoTactilMapa(true);
+                    alert("Toque sobre el mapa el Punto de Encuentro para emitir la orden de repliegue.");
+                }
+                sincronizarPermisosMapaMovil();
+            };
+
+            aplicarModoTactilMapa(false);
+        }
+
+        // Barra inferior fija
+        if (!document.getElementById("uteeBarraInferiorMovil")) {
+            const nav = document.createElement("nav");
+            nav.id = "uteeBarraInferiorMovil";
+            nav.innerHTML =
+                '<button type="button" class="utee-nav-inf-btn activo" data-dest="dashboard"><i class="fas fa-chart-pie"></i><span>Dashboard</span></button>' +
+                '<button type="button" class="utee-nav-inf-btn" id="btnNavInfMapa" data-dest="mapa"><i class="fas fa-globe-americas"></i><span>Mapa</span></button>' +
+                '<button type="button" class="utee-nav-inf-btn" data-dest="reporte"><i class="fas fa-file-medical"></i><span>Reporte</span></button>' +
+                '<button type="button" class="utee-nav-inf-btn" data-dest="compendio"><i class="fas fa-book"></i><span>Compendio</span></button>';
+            document.body.appendChild(nav);
+
+            nav.addEventListener("click", (e) => {
+                const b = e.target.closest(".utee-nav-inf-btn");
+                if (!b) return;
+                const dest = b.dataset.dest;
+                nav.querySelectorAll(".utee-nav-inf-btn").forEach(x => x.classList.toggle("activo", x === b));
+                if (dest === "mapa") {
+                    if (typeof window.cambiarVista === "function") window.cambiarVista("dashboard");
+                    setTimeout(() => {
+                        try { obtenerMapa()?.invalidateSize(); } catch (_) {}
+                        const sec = document.querySelector(".map-centered-section") || document.getElementById("map");
+                        if (sec) window.scrollTo({ top: Math.max(0, sec.getBoundingClientRect().top + window.scrollY - 12), behavior: "smooth" });
+                    }, 80);
+                } else {
+                    if (typeof window.cambiarVista === "function") window.cambiarVista(dest);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                }
+            });
         }
     }
 
+    function aplicarFiltroSoloRepliegueMovil() {
+        const btn = document.getElementById("btnSoloRepliegueMovil");
+        if (btn) {
+            btn.classList.toggle("activo", soloRepliegueMovil);
+            btn.textContent = soloRepliegueMovil
+                ? "🌐 MOSTRAR EVENTOS EN MAPA"
+                : "🎯 SOLO REPLIEGUE (OCULTAR EVENTOS)";
+        }
+        const mapEl = document.getElementById("map");
+        if (!mapEl) return;
+        mapEl.querySelectorAll(".leaflet-marker-pane > *").forEach(el => {
+            const txt = (el.textContent || "").trim();
+            const esRep = /repliegue/i.test(el.className || "") || /^(PE|#\d+|🎯)$/i.test(txt);
+            el.classList.toggle("utee-oculto-solo-repliegue", soloRepliegueMovil && !esRep);
+        });
+    }
+
+    function sincronizarPermisosMapaMovil() {
+        asegurarScrollLibre();
+        const abierto = loginVisible();
+        document.body.classList.toggle("utee-login-abierto", abierto);
+
+        // Ocultar botones duplicados de script.js
+        document.querySelectorAll("button").forEach(b => {
+            if (b.id === "btnOrdenarRepliegueMovil" || b.id === "btnSoloRepliegueMovil") return;
+            const t = (b.textContent || "").trim();
+            if (t.length <= 65 && /ordenar\s+repliegue|finalizar\s+repliegue/i.test(t)) {
+                b.classList.add("utee-btn-nativo-oculto");
+            }
+        });
+
+        const rol = obtenerRolActual();
+        const veMapa = ROLES_MAPA_MOVIL.includes(rol);
+        document.body.classList.toggle("utee-sin-mapa-movil", !abierto && !veMapa);
+
+        const barraRep = document.getElementById("barraTacticaRepliegueMovil");
+        const btnOrd = document.getElementById("btnOrdenarRepliegueMovil");
+        const btnSolo = document.getElementById("btnSoloRepliegueMovil");
+        if (barraRep && btnOrd && btnSolo) {
+            const esCmdte = (rol === "comandante");
+            btnOrd.style.display = esCmdte ? "block" : "none";
+            btnOrd.textContent = repliegueActivoSrv
+                ? "🛑 FINALIZAR REPLIEGUE"
+                : (esperandoPuntoRepliegue ? "👆 TOQUE EL MAPA PARA FIJAR PUNTO" : "🚨 ORDENAR REPLIEGUE");
+            barraRep.classList.toggle("visible", veMapa);
+        }
+
+        const m = obtenerMapa();
+        if (m && !m._uteeClickRepliegueMovil) {
+            m._uteeClickRepliegueMovil = true;
+            aplicarModoTactilMapa(mapaArrastre1Dedo);
+            m.on("click", async (ev) => {
+                if (!esperandoPuntoRepliegue || !ev?.latlng) return;
+                esperandoPuntoRepliegue = false;
+                const latF = Number(ev.latlng.lat.toFixed(6));
+                const lonF = Number(ev.latlng.lng.toFixed(6));
+                if (!confirm(`¿Confirmar ORDEN DE REPLIEGUE hacia (${latF.toFixed(5)}, ${lonF.toFixed(5)})?`)) {
+                    sincronizarPermisosMapaMovil();
+                    return;
+                }
+                const ses = obtenerSesionActual();
+                const r = await fetch("/api/repliegue/activar", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "x-usuario-utee": ses?.usuario || "comandante",
+                        "x-clave-utee": ses?.clave || "UTEE-CMDTE-2026",
+                        "x-clave-comandante": ses?.clave || "UTEE-CMDTE-2026"
+                    },
+                    body: JSON.stringify({ lat: latF, lng: lonF, precision_m: 15.0 })
+                }).catch(() => null);
+                if (r && r.ok) {
+                    repliegueActivoSrv = true;
+                    aplicarModoTactilMapa(false);
+                    alert("✅ Orden de Repliegue activada y enviada por Telegram.");
+                }
+                sincronizarPermisosMapaMovil();
+            });
+        }
+    }
+
+    // =========================================================================
+    // 4. LOGIN SIN RECORDAR OPERADORES E INICIO SILENCIOSO SOLO EVENTOS NUEVOS
+    // =========================================================================
+    function aplicarMemoriaLoginMovil() {
+        const sel = document.getElementById("loginUteeUsuario");
+        if (!sel) return;
+        const u = String(sel.value || "").toLowerCase();
+        const esMando = u.includes("creador") || u === "comandante";
+        const ids = ["loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"];
+        let mem = {};
+        try { mem = JSON.parse(localStorage.getItem(CLAVE_MANDO_MEM) || "{}") || {}; } catch (_) {}
+        ids.forEach(id => {
+            const inp = document.getElementById(id);
+            if (!inp) return;
+            if (esMando) {
+                inp.setAttribute("autocomplete", "on");
+                if (!inp.value && mem[u]?.[id]) inp.value = mem[u][id];
+            } else {
+                inp.setAttribute("autocomplete", "new-password");
+                inp.value = "";
+            }
+        });
+    }
+
+    document.getElementById("btnIngresarSalaUTEE")?.addEventListener("click", () => {
+        const u = String(document.getElementById("loginUteeUsuario")?.value || "").toLowerCase();
+        if (u.includes("creador") || u === "comandante") {
+            let mem = {};
+            try { mem = JSON.parse(localStorage.getItem(CLAVE_MANDO_MEM) || "{}") || {}; } catch (_) {}
+            mem[u] = {
+                loginUteeJerarquia: document.getElementById("loginUteeJerarquia")?.value.trim() || "",
+                loginUteeCedula: document.getElementById("loginUteeCedula")?.value.trim() || "",
+                loginUteeNombres: document.getElementById("loginUteeNombres")?.value.trim() || "",
+                loginUteeApellidos: document.getElementById("loginUteeApellidos")?.value.trim() || ""
+            };
+            try { localStorage.setItem(CLAVE_MANDO_MEM, JSON.stringify(mem)); } catch (_) {}
+        }
+    }, true);
+    document.getElementById("loginUteeUsuario")?.addEventListener("change", aplicarMemoriaLoginMovil);
+
+    function indexarPrevios() {
+        [CLAVE_VIGENTES, CLAVE_ARCHIVADOS, CLAVE_COMPENDIO].forEach(k => {
+            try {
+                const arr = JSON.parse(localStorage.getItem(k) || "[]");
+                if (Array.isArray(arr)) arr.forEach(e => { const id = e && (e.idUnico || e.id); if (id) idsPreviosSesion.add(String(id)); });
+            } catch (_) {}
+        });
+    }
+
+    function silencioActivo() {
+        return loginVisible() || absorbiendoCargaBase;
+    }
+
+    if (typeof window.dispararAlarmaSonoraOperador === "function") {
+        const _s = window.dispararAlarmaSonoraOperador;
+        dispararAlarmaSonoraOperador = window.dispararAlarmaSonoraOperador = function() {
+            if (silencioActivo()) return;
+            return _s.apply(this, arguments);
+        };
+    }
+    if (typeof window.hacerHablarAvatar === "function") {
+        const _v = window.hacerHablarAvatar;
+        hacerHablarAvatar = window.hacerHablarAvatar = function() {
+            if (silencioActivo()) { try { window.speechSynthesis?.cancel(); } catch (_) {} return; }
+            return _v.apply(this, arguments);
+        };
+    }
+    if (typeof window.dispararAlarmaYTelegram === "function") {
+        const _d = window.dispararAlarmaYTelegram;
+        window.dispararAlarmaYTelegram = async function(datos) {
+            if (!datos || !datos.idUnico) return;
+            const id = String(datos.idUnico);
+            const esManual = /^(manual_|inv_agot_|sal_sin_cap_|sen_of_)/i.test(id);
+            if (!esManual && (silencioActivo() || idsPreviosSesion.has(id))) {
+                idsPreviosSesion.add(id);
+                return;
+            }
+            idsPreviosSesion.add(id);
+            return await _d.apply(this, arguments);
+        };
+    }
+
+    function iniciarSilencioPostLogin() {
+        absorbiendoCargaBase = true;
+        indexarPrevios();
+        if (timerFinSilencio) clearTimeout(timerFinSilencio);
+        timerFinSilencio = setTimeout(() => {
+            indexarPrevios();
+            absorbiendoCargaBase = false;
+        }, 10000);
+    }
+
+    indexarPrevios();
     window.addEventListener("DOMContentLoaded", () => {
-        configurarMenuPlegableMovil();
-        agregarBotonGpsReporte();
-        registrarServiceWorkerMovil();
+        montarControlesMoviles();
+        aplicarMemoriaLoginMovil();
+        sincronizarPermisosMapaMovil();
     });
-    window.addEventListener("resize", configurarMenuPlegableMovil);
+
+    const ovLogin = document.getElementById("pantalla-bloqueo-sesion-utee");
+    if (ovLogin) {
+        loginEstabaAbierto = loginVisible();
+        new MutationObserver(() => {
+            const vis = loginVisible();
+            if (vis) { absorbiendoCargaBase = true; loginEstabaAbierto = true; }
+            else if (loginEstabaAbierto) { loginEstabaAbierto = false; iniciarSilencioPostLogin(); }
+            sincronizarPermisosMapaMovil();
+        }).observe(ovLogin, { attributes: true, attributeFilter: ["style", "class"] });
+        if (!loginEstabaAbierto) iniciarSilencioPostLogin();
+    }
+
+    setTimeout(() => {
+        montarControlesMoviles();
+        aplicarMemoriaLoginMovil();
+        sincronizarPermisosMapaMovil();
+    }, 400);
+    setInterval(sincronizarPermisosMapaMovil, 2500);
 })();
 </script>
-<script src="/api/repliegue/script.js"></script>
 </body>
 </html>
