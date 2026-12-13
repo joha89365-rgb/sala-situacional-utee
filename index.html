@@ -11611,5 +11611,176 @@ body.utee-seleccionando-pe #map {
     setTimeout(asegurarScrollActivo, 300);
 })();
 </script>
+<script id="uteeNoRecordarOperadoresCmdteCreador">
+(function configurarAutocompletadoPorRolUTEE() {
+    if (window._uteeNoRecordarOperadoresActivo) return;
+    window._uteeNoRecordarOperadoresActivo = true;
+
+    const CLAVE_MEMORIA_MANDO = "utee_datos_mando_recordados_v1";
+
+    function normalizarPerfil(val) {
+        const t = String(val || "")
+            .trim()
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "");
+        if (t.includes("creador") || t.includes("disenador")) return "creador";
+        if (t.includes("comandante") && !t.includes("segundo") && !t.includes("2do")) return "comandante";
+        return "operador";
+    }
+
+    function obtenerCamposFormularioLogin() {
+        return {
+            selUsu: document.getElementById("loginUteeUsuario"),
+            clave: document.getElementById("loginUteeClave"),
+            jerarquia: document.getElementById("loginUteeJerarquia"),
+            cedula: document.getElementById("loginUteeCedula"),
+            nombres: document.getElementById("loginUteeNombres"),
+            apellidos: document.getElementById("loginUteeApellidos")
+        };
+    }
+
+    function leerMemoriaMando(usuarioClave) {
+        try {
+            const raw = JSON.parse(localStorage.getItem(CLAVE_MEMORIA_MANDO) || "{}");
+            return raw && typeof raw === "object" ? (raw[usuarioClave] || null) : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function guardarMemoriaMando(usuarioClave, datos) {
+        if (!usuarioClave || !datos) return;
+        try {
+            const raw = JSON.parse(localStorage.getItem(CLAVE_MEMORIA_MANDO) || "{}");
+            const mapa = raw && typeof raw === "object" ? raw : {};
+            mapa[usuarioClave] = {
+                jerarquia: datos.jerarquia || "",
+                cedula: datos.cedula || "",
+                nombres: datos.nombres || "",
+                apellidos: datos.apellidos || ""
+            };
+            localStorage.setItem(CLAVE_MEMORIA_MANDO, JSON.stringify(mapa));
+        } catch (_) {}
+    }
+
+    function limpiarCamposOperador(campos) {
+        ["jerarquia", "cedula", "nombres", "apellidos", "clave"].forEach(k => {
+            if (campos[k]) {
+                campos[k].value = "";
+                campos[k].setAttribute("autocomplete", "off");
+                campos[k].setAttribute("autocorrect", "off");
+                campos[k].setAttribute("autocapitalize", "off");
+                campos[k].setAttribute("spellcheck", "false");
+            }
+        });
+    }
+
+    function aplicarReglaAutocompletadoLogin() {
+        const campos = obtenerCamposFormularioLogin();
+        if (!campos.selUsu) return;
+
+        const usuarioSel = String(campos.selUsu.value || "").trim().toLowerCase();
+        const tipoRol = normalizarPerfil(usuarioSel);
+        const esMando = tipoRol === "creador" || tipoRol === "comandante";
+
+        ["jerarquia", "cedula", "nombres", "apellidos"].forEach(k => {
+            const inp = campos[k];
+            if (!inp) return;
+            if (esMando) {
+                inp.setAttribute("autocomplete", "on");
+                inp.removeAttribute("readonly");
+            } else {
+                inp.setAttribute("autocomplete", "new-password");
+                inp.setAttribute("name", "utee_op_" + k + "_" + Math.random().toString(36).slice(2, 6));
+                inp.setAttribute("readonly", "readonly");
+                if (!inp.dataset.uteeTapUnlock) {
+                    inp.dataset.uteeTapUnlock = "1";
+                    const desbloquear = () => {
+                        if (normalizarPerfil(campos.selUsu?.value) === "operador") {
+                            inp.removeAttribute("readonly");
+                        }
+                    };
+                    inp.addEventListener("pointerdown", desbloquear, { passive: true });
+                    inp.addEventListener("focus", desbloquear, { passive: true });
+                }
+            }
+        });
+
+        if (campos.clave) {
+            campos.clave.setAttribute("autocomplete", esMando ? "current-password" : "new-password");
+        }
+
+        if (esMando) {
+            const guardado = leerMemoriaMando(usuarioSel);
+            if (guardado) {
+                if (campos.jerarquia && !campos.jerarquia.value) campos.jerarquia.value = guardado.jerarquia || "";
+                if (campos.cedula && !campos.cedula.value) campos.cedula.value = guardado.cedula || "";
+                if (campos.nombres && !campos.nombres.value) campos.nombres.value = guardado.nombres || "";
+                if (campos.apellidos && !campos.apellidos.value) campos.apellidos.value = guardado.apellidos || "";
+            }
+        } else {
+            limpiarCamposOperador(campos);
+        }
+    }
+
+    // Interceptar el envío del login para guardar solo los datos de Comandante / Creador
+    const _fetchLoginBase = window.fetch.bind(window);
+    window.fetch = async function(url, opts = {}) {
+        const urlStr = typeof url === "string" ? url : String(url?.url || "");
+        if (urlStr.includes("/api/repliegue/sesiones/login") && opts?.body) {
+            try {
+                const payload = JSON.parse(opts.body);
+                const tipoRol = normalizarPerfil(payload?.usuario);
+                if (tipoRol === "creador" || tipoRol === "comandante") {
+                    guardarMemoriaMando(String(payload.usuario).toLowerCase(), payload);
+                }
+            } catch (_) {}
+        }
+        return _fetchLoginBase(url, opts);
+    };
+
+    function engancharEventosLogin() {
+        const campos = obtenerCamposFormularioLogin();
+        if (campos.selUsu && !campos.selUsu.dataset.uteeRolChange) {
+            campos.selUsu.dataset.uteeRolChange = "1";
+            campos.selUsu.addEventListener("change", aplicarReglaAutocompletadoLogin);
+        }
+
+        const btnIngresar = document.getElementById("btnIngresarSalaUTEE");
+        if (btnIngresar && !btnIngresar.dataset.uteeSaveMando) {
+            btnIngresar.dataset.uteeSaveMando = "1";
+            btnIngresar.addEventListener("click", () => {
+                const c = obtenerCamposFormularioLogin();
+                const u = String(c.selUsu?.value || "").trim().toLowerCase();
+                if (normalizarPerfil(u) === "creador" || normalizarPerfil(u) === "comandante") {
+                    guardarMemoriaMando(u, {
+                        jerarquia: c.jerarquia?.value.trim() || "",
+                        cedula: c.cedula?.value.trim() || "",
+                        nombres: c.nombres?.value.trim() || "",
+                        apellidos: c.apellidos?.value.trim() || ""
+                    });
+                }
+            }, true);
+        }
+
+        const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+        if (ov && !ov.dataset.uteeObsLogin) {
+            ov.dataset.uteeObsLogin = "1";
+            new MutationObserver(() => {
+                if (window.getComputedStyle(ov).display !== "none") {
+                    setTimeout(aplicarReglaAutocompletadoLogin, 60);
+                }
+            }).observe(ov, { attributes: true, attributeFilter: ["style", "class"] });
+        }
+
+        aplicarReglaAutocompletadoLogin();
+    }
+
+    window.addEventListener("DOMContentLoaded", engancharEventosLogin);
+    setTimeout(engancharEventosLogin, 250);
+    setInterval(engancharEventosLogin, 1500);
+})();
+</script>
 </body>
 </html>
