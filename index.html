@@ -8999,6 +8999,234 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     setTimeout(() => { aplicarMemoriaLogin(); mostrarInternacionalActual(); }, 2500);
     setInterval(mostrarInternacionalActual, 30000);
 })();
+    <style id="uteeRelevoGuardia0900Estilos">
+    #barraRelevoSalaUtee {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    #barraRelevoSalaUtee.activo {
+        display: inline-flex;
+    }
+    .utee-pill-relevo-0900 {
+        font-size: 0.67rem;
+        font-weight: 800;
+        color: #fde047;
+        background: rgba(250, 204, 21, 0.12);
+        border: 1px solid rgba(250, 204, 21, 0.4);
+        padding: 4px 8px;
+        border-radius: 6px;
+        white-space: nowrap;
+    }
+    #btnRelevoGuardiaManualUtee {
+        background: rgba(255, 171, 0, 0.16);
+        color: #fde047;
+        border: 1px solid rgba(255, 171, 0, 0.55);
+        padding: 5px 10px;
+        border-radius: 6px;
+        font-size: 0.71rem;
+        font-weight: 800;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+    #avisoPreRelevo0855Utee {
+        display: none;
+        background: linear-gradient(90deg, #422006, #78350f);
+        border: 1px solid #f59e0b;
+        color: #fef3c7;
+        padding: 8px 12px;
+        border-radius: 8px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        margin-bottom: 10px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+    }
+    #bannerLoginRelevo0900Utee {
+        display: none;
+        background: rgba(245, 158, 11, 0.16);
+        border: 1px solid #f59e0b;
+        color: #fef08a;
+        padding: 9px 11px;
+        border-radius: 8px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        line-height: 1.35;
+        margin-bottom: 11px;
+        text-align: left;
+    }
+</style>
+<script id="uteeRelevoGuardia0900Script">
+(function activarRelevoGuardia0900UTEE() {
+    if (window._uteeRelevo0900Listo) return;
+    window._uteeRelevo0900Listo = true;
+
+    const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
+    const CLAVE_GUARDIA_SALA = "utee_guardia_sala_activa_v1";
+    let cerrandoPorRelevo = false;
+
+    function partesVE(d = new Date()) {
+        const p = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Caracas",
+            year: "numeric", month: "2-digit", day: "2-digit",
+            hour: "2-digit", minute: "2-digit", second: "2-digit",
+            hour12: false
+        }).formatToParts(d);
+        const m = Object.fromEntries(p.map(x => [x.type, x.value]));
+        const hora = Number(m.hour === "24" ? 0 : m.hour);
+        return {
+            year: Number(m.year), month: Number(m.month), day: Number(m.day),
+            hour: hora, minute: Number(m.minute), second: Number(m.second),
+            fechaISO: `${m.year}-${m.month}-${m.day}`,
+            horaTexto: `${String(hora).padStart(2, "0")}:${m.minute}:${m.second}`
+        };
+    }
+
+    function ciclo0900VE(d = new Date()) {
+        const p = partesVE(d);
+        const dt = new Date(Date.UTC(p.year, p.month - 1, p.day, 12, 0, 0));
+        if (p.hour < 9) dt.setUTCDate(dt.getUTCDate() - 1);
+        return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}_0900`;
+    }
+
+    function loginVisible() {
+        const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+        return Boolean(ov && window.getComputedStyle(ov).display !== "none");
+    }
+
+    function leerSesion() {
+        try {
+            const raw = sessionStorage.getItem(CLAVE_SESION_TAB);
+            return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function esSala(ses) {
+        if (!ses) return false;
+        const u = String(ses.usuario || "").toLowerCase();
+        const r = String(ses.rolReal || ses.rol || "").toLowerCase();
+        return u === "sala_situacional" || r === "sala_situacional";
+    }
+
+    function asegurarUIRelevo() {
+        const authBar = document.querySelector(".auth-bar");
+        if (authBar && !document.getElementById("barraRelevoSalaUtee")) {
+            const span = document.createElement("span");
+            span.id = "barraRelevoSalaUtee";
+            span.innerHTML =
+                '<span class="utee-pill-relevo-0900">🕘 Relevo auto: 09:00 HLV</span>' +
+                '<button type="button" id="btnRelevoGuardiaManualUtee"><i class="fas fa-user-clock"></i> Relevo de Guardia</button>';
+            const btnSalir = authBar.querySelector("button");
+            if (btnSalir) authBar.insertBefore(span, btnSalir);
+            else authBar.appendChild(span);
+
+            document.getElementById("btnRelevoGuardiaManualUtee").addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!window.confirm("¿Cerrar la sesión actual de Sala Situacional para el relevo de guardia?")) return;
+                cerrarSesionRelevo("manual");
+            });
+        }
+
+        const mainEl = document.querySelector("main.main-content");
+        if (mainEl && !document.getElementById("avisoPreRelevo0855Utee")) {
+            const av = document.createElement("div");
+            av.id = "avisoPreRelevo0855Utee";
+            av.innerHTML = '<span>⏳ <b>RELEVO DE GUARDIA (09:00 HLV):</b> Faltan menos de 5 minutos para el cierre automático de Sala Situacional.</span>';
+            const hdr = mainEl.querySelector(".top-header");
+            if (hdr && hdr.nextSibling) mainEl.insertBefore(av, hdr.nextSibling);
+            else mainEl.prepend(av);
+        }
+
+        const cajaLogin = document.querySelector("#pantalla-bloqueo-sesion-utee > div");
+        const errEl = document.getElementById("loginUteeError");
+        if (cajaLogin && errEl && !document.getElementById("bannerLoginRelevo0900Utee")) {
+            const ban = document.createElement("div");
+            ban.id = "bannerLoginRelevo0900Utee";
+            cajaLogin.insertBefore(ban, errEl);
+        }
+    }
+
+    function cerrarSesionRelevo(motivo = "automatico_0900") {
+        if (cerrandoPorRelevo) return;
+        cerrandoPorRelevo = true;
+        try {
+            localStorage.removeItem(CLAVE_GUARDIA_SALA);
+            sessionStorage.removeItem(CLAVE_SESION_TAB);
+
+            const btnOrig = document.querySelector(".auth-bar button");
+            if (btnOrig && !loginVisible()) {
+                const cOrig = window.confirm;
+                window.confirm = () => true;
+                try { btnOrig.click(); } finally { window.confirm = cOrig; }
+            }
+
+            const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+            if (ov) ov.style.display = "flex";
+
+            const selUsu = document.getElementById("loginUteeUsuario");
+            if (selUsu) selUsu.value = "sala_situacional";
+            ["loginUteeClave", "loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"].forEach(id => {
+                const inp = document.getElementById(id);
+                if (inp) {
+                    inp.value = "";
+                    inp.setAttribute("autocomplete", "off");
+                }
+            });
+
+            const ban = document.getElementById("bannerLoginRelevo0900Utee");
+            if (ban) {
+                ban.style.display = "block";
+                ban.innerHTML = motivo === "automatico_0900"
+                    ? "🕘 <b>RELEVO DE GUARDIA (09:00 HLV):</b> Turno cerrado automáticamente. Ingrese Grado/Jerarquía, Nombre y Apellido del efectivo entrante."
+                    : "🔄 <b>RELEVO DE GUARDIA:</b> Ingrese Grado/Jerarquía, Nombre y Apellido del efectivo que recibe la guardia.";
+            }
+        } finally {
+            setTimeout(() => { cerrandoPorRelevo = false; }, 900);
+        }
+    }
+
+    function comprobarRelevo0900() {
+        asegurarUIRelevo();
+        const ses = leerSesion();
+        const barra = document.getElementById("barraRelevoSalaUtee");
+        const aviso = document.getElementById("avisoPreRelevo0855Utee");
+        const ban = document.getElementById("bannerLoginRelevo0900Utee");
+
+        if (!ses || loginVisible() || !esSala(ses)) {
+            if (barra) barra.classList.remove("activo");
+            if (aviso) aviso.style.display = "none";
+            return;
+        }
+
+        if (ban) ban.style.display = "none";
+        const cicloAct = ciclo0900VE();
+        if (!ses.cicloGuardia0900) {
+            ses.cicloGuardia0900 = cicloAct;
+            try { sessionStorage.setItem(CLAVE_SESION_TAB, JSON.stringify(ses)); } catch (_) {}
+        }
+        if (barra) barra.classList.add("activo");
+
+        const p = partesVE();
+        if (aviso) {
+            aviso.style.display = (p.hour === 8 && p.minute >= 55 && ses.cicloGuardia0900 !== `${p.fechaISO}_0900`) ? "flex" : "none";
+        }
+        if (ses.cicloGuardia0900 && ses.cicloGuardia0900 !== cicloAct) {
+            if (aviso) aviso.style.display = "none";
+            cerrarSesionRelevo("automatico_0900");
+        }
+    }
+
+    setTimeout(() => { asegurarUIRelevo(); comprobarRelevo0900(); }, 400);
+    setInterval(comprobarRelevo0900, 3000);
+})();
+</script>
 </script>
 </body>
 </html>
