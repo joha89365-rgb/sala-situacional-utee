@@ -6028,26 +6028,34 @@
     };
 
     function insertarSelectorEnCabeceraMapa() {
+        const botonesExternos = Array.from(document.querySelectorAll("button")).filter(
+            b => /mapa\s+repliegue/i.test(b.textContent || "") && b.id !== "btnSwitchMapaRepliegueUtee"
+        );
+
+        // Si /api/repliegue/script.js ya colocó su propio botón "Mapa Repliegue", quitamos nuestra caja duplicada para que quede uno solo
+        if (botonesExternos.length > 0) {
+            document.getElementById("switchModoMapaRepliegueBox")?.remove();
+            // Si por alguna razón el script externo puso más de uno, dejamos solo el primero
+            botonesExternos.slice(1).forEach(b => b.remove());
+            aplicarPrioridadesBotonesRepliegue();
+            return;
+        }
+
         const btnCentrar = document.querySelector('button[onclick*="volverMapaAVenezuela"]');
         const barraDerecha = btnCentrar?.parentElement;
         if (!barraDerecha || document.getElementById("switchModoMapaRepliegueBox")) return;
 
-        const yaTieneBotonScript = Array.from(document.querySelectorAll("button")).some(
-            b => /mapa\s+repliegue/i.test(b.textContent || "") && b.id !== "btnSwitchMapaRepliegueUtee"
-        );
-        if (!yaTieneBotonScript) {
-            const box = document.createElement("div");
-            box.id = "switchModoMapaRepliegueBox";
-            box.className = "utee-switch-modo-mapa";
-            box.innerHTML =
-                `<button type="button" id="btnSwitchMapaEventosUtee" class="btn-modo-mapa-utee activo-eventos" onclick="window.activarModoMapaUTEE('eventos')">` +
-                    `<i class="fas fa-satellite"></i> Mapa Eventos` +
-                `</button>` +
-                `<button type="button" id="btnSwitchMapaRepliegueUtee" class="btn-modo-mapa-utee" onclick="window.activarModoMapaUTEE('repliegue')">` +
-                    `<i class="fas fa-shield-halved"></i> Mapa Repliegue` +
-                `</button>`;
-            barraDerecha.insertBefore(box, barraDerecha.firstChild);
-        }
+        const box = document.createElement("div");
+        box.id = "switchModoMapaRepliegueBox";
+        box.className = "utee-switch-modo-mapa";
+        box.innerHTML =
+            `<button type="button" id="btnSwitchMapaEventosUtee" class="btn-modo-mapa-utee activo-eventos" onclick="window.activarModoMapaUTEE('eventos')">` +
+                `<i class="fas fa-satellite"></i> Mapa Eventos` +
+            `</button>` +
+            `<button type="button" id="btnSwitchMapaRepliegueUtee" class="btn-modo-mapa-utee" onclick="window.activarModoMapaUTEE('repliegue')">` +
+                `<i class="fas fa-shield-halved"></i> Mapa Repliegue` +
+            `</button>`;
+        barraDerecha.insertBefore(box, barraDerecha.firstChild);
         aplicarPrioridadesBotonesRepliegue();
     }
 
