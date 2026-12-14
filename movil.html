@@ -8786,7 +8786,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
     const CLAVE_ARCHIVADOS = "utee_eventos_archivados_v1";
     const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
-    const ROLES_MAPA_MOVIL = ["comandante", "creador", "sala_situacional"];
+    const ROLES_MAPA_MOVIL = ["comandante", "creador", "segundo_comandante", "sala_situacional"];
 
     let _pinBaseMovil = typeof window.ubicarAlertaEnMapa === "function" ? window.ubicarAlertaEnMapa : null;
     let timerRetorno = null;
@@ -9918,55 +9918,32 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         engancharControlesBitacoraMovil();
     }
 
-    function sincronizarPermisosMapaMovil() {
-        instalarHookUbicarMovil();
-        montarControlesMoviles();
-        asegurarScrollYMapaLibres();
-
-        const abierto = loginVisible();
-        document.body.classList.toggle("utee-login-abierto", abierto);
-
-        const navInf = document.getElementById("uteeBarraInferiorMovil");
-        if (navInf) {
-            navInf.style.setProperty("display", abierto ? "none" : "grid", "important");
-        }
-
-        const rol = obtenerRolActual();
-        const veMapa = ROLES_MAPA_MOVIL.includes(rol);
-        document.body.classList.toggle("utee-sin-mapa-movil", !abierto && !veMapa);
-
-        if (vueloIntPendiente && veMapa && !abierto) {
-            const el = document.getElementById("map");
-            if (el && el.offsetWidth > 0 && el.offsetHeight > 0) {
-                const p = vueloIntPendiente;
-                vueloIntPendiente = null;
-                abrirInt2MinMovil(p.lat, p.lon, p.datosEv);
-            }
-        }
-
-        const hdrDiv = document.querySelector(".map-centered-section .panel-header > div");
-        if (hdrDiv) hdrDiv.style.flexWrap = "wrap";
+    const puedeGestionarRepliegue = (rol === "comandante" || rol === "creador");
+        const puedeVerRepliegue = ROLES_MAPA_MOVIL.includes(rol);
 
         document.querySelectorAll("button").forEach(b => {
-            if (b.closest("#uteeBarraInferiorMovil")) return;
+            if (b.closest("#uteeBarraInferiorMovil") || b.id === "btnRelevoGuardiaManualUtee") return;
             const t = (b.textContent || "").trim();
             if (t.length > 75) return;
 
             if (/mapa\s+repliegue/i.test(t)) b.dataset.uteeBtnMapaRep = "1";
             if (b.dataset.uteeBtnMapaRep === "1") {
-                b.classList.toggle("utee-btn-oculto-forzado", !veMapa);
-                if (veMapa) b.style.display = "";
+                b.classList.toggle("utee-btn-oculto-forzado", !puedeVerRepliegue);
+                if (puedeVerRepliegue) b.style.display = "";
                 return;
             }
-            if (/ocultar\s+eventos|n[oó]mina\s+repliegue/i.test(t)) {
+            if (/n[oó]mina\s+repliegue/i.test(t)) {
+                b.classList.toggle("utee-btn-oculto-forzado", rol !== "creador");
+                return;
+            }
+            if (/ocultar\s+eventos/i.test(t)) {
                 b.classList.add("utee-btn-oculto-forzado");
                 return;
             }
             if (/ordenar\s+repliegue|finalizar\s+repliegue|cancelar\s+repliegue/i.test(t)) {
-                b.classList.toggle("utee-btn-oculto-forzado", rol !== "comandante");
+                b.classList.toggle("utee-btn-oculto-forzado", !puedeGestionarRepliegue);
             }
         });
-
         pintarBitacoraCronologicaMovil(false);
     }
 
@@ -10304,5 +10281,307 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     setInterval(() => sincronizarCatalogoRemotoMovil(false), 30000);
 })();
 </script>
+    <style id="uteeMovilIntegracionCompletaEstilos">
+    .leaflet-popup-content-wrapper {
+        background: #0a1222 !important;
+        color: #e2e8f0 !important;
+        border: 1px solid #1e3a5f !important;
+        border-radius: 10px !important;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85) !important;
+        padding: 4px !important;
+    }
+    .leaflet-popup-content {
+        margin: 6px 8px !important;
+    }
+    .leaflet-popup-tip {
+        background: #0a1222 !important;
+        border: 1px solid #1e3a5f !important;
+        box-shadow: none !important;
+    }
+    .leaflet-container a.leaflet-popup-close-button {
+        color: #94a3b8 !important;
+    }
+    body.utee-modo-repliegue-movil .utee-pin-fa-movil,
+    body.utee-modo-repliegue-movil .utee-pin-fijo,
+    body.utee-modo-repliegue-movil .marcador-evento-map {
+        display: none !important;
+        pointer-events: none !important;
+    }
+    #barraRelevoSalaMovilUtee {
+        display: none;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+    #barraRelevoSalaMovilUtee.activo {
+        display: inline-flex;
+    }
+    #btnRelevoGuardiaManualMovilUtee {
+        background: rgba(255, 171, 0, 0.16) !important;
+        color: #fde047 !important;
+        border: 1px solid rgba(255, 171, 0, 0.55) !important;
+        padding: 5px 9px !important;
+        border-radius: 6px !important;
+        font-size: 0.7rem !important;
+        font-weight: 800 !important;
+        cursor: pointer !important;
+    }
+</style>
+
+<script id="uteeMovilIntegracionCompletaScript">
+(function iniciarIntegracionCompletaMovilUTEE() {
+    if (window._uteeMovilIntegracionCompletaV1) return;
+    window._uteeMovilIntegracionCompletaV1 = true;
+
+    const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
+
+    const ICONOS_EVENTOS_MOVIL = {
+        "SISMO":            { fa: "fa-wave-square",         color: "#ffab00", bg: "#422006", label: "Sismo" },
+        "TERREMOTO":        { fa: "fa-house-damage",        color: "#ff1744", bg: "#450a0a", label: "Terremoto" },
+        "TSUNAMI":          { fa: "fa-water",               color: "#00a8ff", bg: "#082f49", label: "Tsunami" },
+        "ONDAS / VAGUADAS": { fa: "fa-cloud-showers-heavy", color: "#00a8ff", bg: "#0c4a6e", label: "Ondas / Vaguadas" },
+        "INUNDACIÓN":       { fa: "fa-house-flood-water",   color: "#00a8ff", bg: "#1e3a8a", label: "Inundación" },
+        "DESLIZAMIENTO":    { fa: "fa-hill-rockslide",      color: "#ffab00", bg: "#451a03", label: "Deslizamiento" },
+        "INCENDIO":         { fa: "fa-fire",                color: "#ff1744", bg: "#431407", label: "Incendio" },
+        "CLIMA / EL NIÑO":  { fa: "fa-temperature-high",    color: "#ffab00", bg: "#3f2b05", label: "Clima / El Niño" },
+        "VOLCÁN":           { fa: "fa-volcano",             color: "#ff1744", bg: "#450a0a", label: "Volcán" }
+    };
+
+    const JURISDICCION_REDI_MOVIL = {
+        redi_capital:   { nombre: "REDI Capital",            estados: ["Distrito Capital", "Miranda", "La Guaira"],             bbox: { minLat: 9.85, maxLat: 10.75, minLon: -67.35, maxLon: -65.40 } },
+        redi_central:   { nombre: "REDI Central",            estados: ["Aragua", "Carabobo", "Cojedes", "Yaracuy"],            bbox: { minLat: 8.70, maxLat: 10.85, minLon: -69.25, maxLon: -66.95 } },
+        redi_llanos:    { nombre: "REDI Los Llanos",         estados: ["Apure", "Barinas", "Guárico", "Portuguesa"],           bbox: { minLat: 6.05, maxLat: 10.05, minLon: -71.35, maxLon: -64.75 } },
+        redi_occidental:{ nombre: "REDI Occidental",         estados: ["Falcón", "Lara", "Zulia"],                             bbox: { minLat: 8.35, maxLat: 12.30, minLon: -73.40, maxLon: -68.20 } },
+        redi_andes:     { nombre: "REDI Los Andes",          estados: ["Mérida", "Táchira", "Trujillo"],                       bbox: { minLat: 7.00, maxLat: 9.85,  minLon: -72.60, maxLon: -70.00 } },
+        redi_oriental:  { nombre: "REDI Oriental",           estados: ["Anzoátegui", "Monagas", "Sucre"],                      bbox: { minLat: 7.65, maxLat: 10.85, minLon: -65.75, maxLon: -61.75 } },
+        redi_guayana:   { nombre: "REDI Guayana",            estados: ["Amazonas", "Bolívar", "Delta Amacuro"],              bbox: { minLat: 0.60, maxLat: 10.05, minLon: -68.00, maxLon: -59.50 } },
+        redi_maritima:  { nombre: "REDI Marítima e Insular",estados: ["Nueva Esparta", "Dependencias Federales"],        bbox: { minLat: 10.65,maxLat: 12.50, minLon: -68.00, maxLon: -61.80 } }
+    };
+
+    function leerSesionMovil() {
+        try { return JSON.parse(sessionStorage.getItem(CLAVE_SESION_TAB) || "null"); }
+        catch (_) { return null; }
+    }
+
+    function obtenerMapaMovil() {
+        if (window._uteeLeafletReal && typeof window._uteeLeafletReal.eachLayer === "function") return window._uteeLeafletReal;
+        if (window.mapaUTEE && typeof window.mapaUTEE.eachLayer === "function") return window.mapaUTEE;
+        try { if (typeof map !== "undefined" && map && typeof map.eachLayer === "function") return map; } catch (_) {}
+        return null;
+    }
+
+    // 1. ICONOS FONT AWESOME IGUALES A LOS BOTONES + FICHA PUNTUAL DE 8 DATOS EN MÓVIL
+    function crearIconoFaMovil(categoria, esNacional = true) {
+        const cat = typeof window.canonizarCategoriaEvento === "function" ? window.canonizarCategoriaEvento(categoria) : "SISMO";
+        const cfg = ICONOS_EVENTOS_MOVIL[cat] || ICONOS_EVENTOS_MOVIL["SISMO"];
+        const borde = esNacional ? "#ffffff" : "#38bdf8";
+        return L.divIcon({
+            className: "utee-pin-fa-movil",
+            html: `<div style="width:28px;height:28px;border-radius:50%;background:${cfg.bg};border:2px solid ${borde};color:${cfg.color};display:flex;align-items:center;justify-content:center;box-shadow:0 0 10px ${cfg.color};">` +
+                      `<i class="fas ${cfg.fa}" style="font-size:12px;color:${cfg.color};"></i>` +
+                  `</div>`,
+            iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14]
+        });
+    }
+
+    function construirFichaMovil8Datos(ev = {}, lat = 0, lon = 0) {
+        const cat = typeof window.canonizarCategoriaEvento === "function" ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO") : "SISMO";
+        const cfg = ICONOS_EVENTOS_MOVIL[cat] || ICONOS_EVENTOS_MOVIL["SISMO"];
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(String(ev.ubicacion || "")) && !/^internacional/i.test(String(ev.ubicacion || "")));
+        const ambTxt = esNac ? "(NACIONAL)" : "(INTERNACIONAL)";
+        const colAmb = esNac ? "#00e676" : "#38bdf8";
+
+        const mMag = `${ev.magnitud || ""} ${ev.titulo || ""}`.match(/\bM\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:°C|mm|m³\/s|km\/h)/i);
+        const mag = (ev.magnitud && !/^(ACTIVO|N\/A)$/i.test(String(ev.magnitud).trim())) ? String(ev.magnitud).trim() : (mMag ? mMag[0] : "Activo");
+        const calcAl = typeof window.determinarAlertaColorInternacional === "function" ? window.determinarAlertaColorInternacional(cat, mag, ev.nivel || "") : "Alerta Amarilla";
+        const niv = /roja/i.test(`${ev.nivel || ""} ${calcAl}`) ? "ROJA" : (/naranja/i.test(`${ev.nivel || ""} ${calcAl}`) ? "NARANJA" : (/verde/i.test(`${ev.nivel || ""} ${calcAl}`) ? "VERDE" : "AMARILLA"));
+        const colNiv = niv === "ROJA" ? "#fecaca" : (niv === "NARANJA" ? "#fed7aa" : (niv === "VERDE" ? "#bbf7d0" : "#fef08a"));
+
+        const ubi = String(ev.ubicacion || "Sin ubicación").replace(/^📍\s*/, "").trim();
+        const prof = String(ev.profundidad || "").trim() || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km" : "Superficial");
+        const fnt = String(ev.fuente || "").trim() || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET / GDACS");
+        const ts = Number(ev.timestampMs || 0);
+        const hora = ts > 946684800000 ? new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV" : ([ev.fechaISO, ev.hora].filter(Boolean).join(" ") || "En monitoreo");
+        const esc = s => String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+        return `<div style="min-width:215px;max-width:265px;background:#0a1222;color:#e2e8f0;font-size:0.68rem;padding:3px;line-height:1.34;">` +
+            `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e3a5f;padding-bottom:4px;margin-bottom:5px;padding-right:18px;">` +
+                `<span style="font-weight:900;color:${colAmb};"><i class="fas ${cfg.fa}" style="color:${cfg.color};margin-right:4px;"></i>${ambTxt}</span>` +
+                `<span style="font-weight:800;color:${colNiv};font-size:0.62rem;">ALERTA ${niv}</span>` +
+            `</div>` +
+            `<div style="font-weight:800;color:#fff;font-size:0.75rem;margin-bottom:5px;">${esc(ev.titulo || `${cfg.label} ${mag}`)}</div>` +
+            `<div><b style="color:#7dd3fc;">Tipo / Mag.:</b> ${esc(cfg.label)} • ${esc(mag)}</div>` +
+            `<div><b style="color:#7dd3fc;">Ubicación:</b> ${esc(ubi)}</div>` +
+            `<div><b style="color:#7dd3fc;">Coords:</b> <span style="font-family:monospace;">${Number(lat).toFixed(4)}, ${Number(lon).toFixed(4)}</span></div>` +
+            `<div><b style="color:#7dd3fc;">Profundidad:</b> ${esc(prof)}</div>` +
+            `<div><b style="color:#7dd3fc;">Fuente:</b> <span style="color:#fde047;">${esc(fnt)}</span></div>` +
+            `<div><b style="color:#7dd3fc;">Hora:</b> ${esc(hora)}</div>` +
+        `</div>`;
+    }
+
+    function refrescarIconosYFichasEnMapaMovil() {
+        const m = obtenerMapaMovil();
+        if (!m || typeof L === "undefined") return;
+        const btnVe = document.querySelector('button[onclick*="volverMapaAVenezuela"]');
+        if (btnVe && !document.getElementById("btnVerMundoMovilUtee")) {
+            const bM = document.createElement("button");
+            bM.type = "button";
+            bM.id = "btnVerMundoMovilUtee";
+            bM.className = "btn-mini";
+            bM.innerHTML = '<i class="fas fa-globe"></i> Ver Int.';
+            bM.onclick = () => {
+                m.invalidateSize();
+                m.setView([15.0, -30.0], 2, { animate: true });
+            };
+            btnVe.parentElement.insertBefore(bM, btnVe);
+        }
+
+        m.eachLayer(layer => {
+            if (!(layer instanceof L.Marker) || layer._uteeFaAplicado) return;
+            const pop = layer.getPopup?.();
+            let raw = "";
+            try { const c = pop?.getContent?.(); raw = typeof c === "string" ? c : (c?.outerHTML || ""); } catch (_) {}
+            if (/punto\s+de\s+encuentro|orden\s+de\s+repliegue|unidad\s*:?\s*#?\d+/i.test(raw)) return;
+            const ll = layer.getLatLng?.();
+            if (!ll) return;
+            const evRef = layer._uteeEvento || {};
+            const esNac = /^nac/i.test(String(evRef.ambito || "")) || (/\bvenezuela\b/i.test(raw) && !/internacional/i.test(raw));
+            const cat = typeof window.canonizarCategoriaEvento === "function" ? window.canonizarCategoriaEvento(evRef.categoria || evRef.titulo || raw) : "SISMO";
+            layer.setIcon(crearIconoFaMovil(cat, esNac));
+            if (pop) pop.setContent(construirFichaMovil8Datos(evRef, ll.lat, ll.lng));
+            layer._uteeFaAplicado = true;
+        });
+    }
+
+    // 2. COLA SECUENCIAL DE VOZ EN MÓVIL (sin pisarse ni cortarse)
+    const colaVozMovil = [];
+    let hablandoColaMovil = false;
+    function avanzarColaVozMovil() {
+        if (hablandoColaMovil || !colaVozMovil.length) return;
+        if (!("speechSynthesis" in window)) { colaVozMovil.length = 0; return; }
+        const lote = colaVozMovil.shift();
+        hablandoColaMovil = true;
+        let idx = 0;
+        const hablarNext = () => {
+            if (idx >= lote.length) {
+                hablandoColaMovil = false;
+                setTimeout(avanzarColaVozMovil, 350);
+                return;
+            }
+            const seg = lote[idx++];
+            const u = new SpeechSynthesisUtterance(seg.texto);
+            u.lang = seg.lang || "es-ES";
+            u.rate = 0.98;
+            u.pitch = 0.92;
+            let fin = false;
+            const sig = () => { if (!fin) { fin = true; hablarNext(); } };
+            u.onend = sig;
+            u.onerror = sig;
+            setTimeout(sig, Math.max(3000, seg.texto.length * 85 + 2000));
+            window.speechSynthesis.speak(u);
+        };
+        hablarNext();
+    }
+    window.pronunciarSegmentos = function(segmentos = []) {
+        const validos = (Array.isArray(segmentos) ? segmentos : []).filter(s => s && s.texto && s.texto.trim());
+        if (!validos.length) return;
+        colaVozMovil.push(validos);
+        avanzarColaVozMovil();
+    };
+
+    // 3. RELEVO DE GUARDIA 09:00 HLV (AVISO 08:55 + BOTÓN MANUAL + TRAZABILIDAD)
+    function vigilarRelevoMovil0900() {
+        const ses = leerSesionMovil();
+        const authBar = document.querySelector(".auth-bar");
+        const esSala = ses && (String(ses.usuario || "").toLowerCase() === "sala_situacional" || String(ses.rolReal || "").toLowerCase() === "sala_situacional");
+
+        if (authBar && !document.getElementById("barraRelevoSalaMovilUtee")) {
+            const b = document.createElement("div");
+            b.id = "barraRelevoSalaMovilUtee";
+            b.innerHTML = `<button type="button" id="btnRelevoGuardiaManualMovilUtee"><i class="fas fa-user-clock"></i> Relevo 09:00</button>`;
+            authBar.appendChild(b);
+            document.getElementById("btnRelevoGuardiaManualMovilUtee").onclick = (e) => {
+                e.preventDefault(); e.stopImmediatePropagation();
+                if (!confirm("¿Ejecutar Relevo de Guardia de Sala Situacional para el efectivo entrante?")) return;
+                sessionStorage.removeItem(CLAVE_SESION_TAB);
+                ["loginUteeClave", "loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.value = "";
+                });
+                const sel = document.getElementById("loginUteeUsuario");
+                if (sel) sel.value = "sala_situacional";
+                const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+                if (ov) ov.style.display = "flex";
+            };
+        }
+        document.getElementById("barraRelevoSalaMovilUtee")?.classList.toggle("activo", Boolean(esSala));
+        if (!esSala) return;
+
+        const p = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date());
+        const m = Object.fromEntries(p.map(x => [x.type, x.value]));
+        const fechaISO = `${m.year}-${m.month}-${m.day}`;
+        const hora = Number(m.hour === "24" ? 0 : m.hour);
+        const min = Number(m.minute);
+
+        if (hora === 8 && min >= 55 && localStorage.getItem("utee_mov_aviso_0855") !== fechaISO) {
+            localStorage.setItem("utee_mov_aviso_0855", fechaISO);
+            alert("⏰ Aviso preventivo (08:55 HLV): En 5 minutos (09:00 HLV) corresponde relevo de guardia en Sala Situacional.");
+        }
+        if (hora === 9 && min === 0 && localStorage.getItem("utee_mov_corte_0900") !== fechaISO) {
+            localStorage.setItem("utee_mov_corte_0900", fechaISO);
+            sessionStorage.removeItem(CLAVE_SESION_TAB);
+            const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+            if (ov) ov.style.display = "flex";
+        }
+    }
+
+    // 4. BLINDAJE TERRITORIAL ANTI-SABOTAJE REDI EN MÓVIL
+    const _fetchBaseMovil = window.fetch.bind(window);
+    window.fetch = async function(url, opts = {}) {
+        if (typeof url === "string" && url.includes("/api/repliegue/sesiones/login") && opts?.body) {
+            try {
+                const payload = JSON.parse(opts.body);
+                const usu = String(payload.usuario || "").toLowerCase().trim();
+                if (JURISDICCION_REDI_MOVIL[usu]) {
+                    const cfg = JURISDICCION_REDI_MOVIL[usu];
+                    const lat = payload.lat != null ? Number(payload.lat) : NaN;
+                    const lon = payload.lng != null ? Number(payload.lng) : NaN;
+                    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+                        return new Response(JSON.stringify({ ok: false, detail: `GPS obligatorio para ingresar a ${cfg.nombre}.` }), { status: 403, headers: { "Content-Type": "application/json" } });
+                    }
+                    const b = cfg.bbox;
+                    if (!(lat >= b.minLat && lat <= b.maxLat && lon >= b.minLon && lon <= b.maxLon)) {
+                        return new Response(JSON.stringify({ ok: false, detail: `Bloqueo Anti-Sabotaje: GPS fuera de la jurisdicción de ${cfg.nombre}.` }), { status: 403, headers: { "Content-Type": "application/json" } });
+                    }
+                }
+            } catch (_) {}
+        }
+        return _fetchBaseMovil(url, opts);
+    };
+
+    function aplicarJurisdiccionRediMovil() {
+        const ses = leerSesionMovil();
+        const usu = String(ses?.usuario || "").toLowerCase().trim();
+        const cfg = JURISDICCION_REDI_MOVIL[usu];
+        const selEst = document.getElementById("repEstado");
+        if (!cfg || !selEst) return;
+        const okLow = cfg.estados.map(s => s.toLowerCase());
+        Array.from(selEst.options).forEach(opt => {
+            if (!opt.value) return;
+            const per = okLow.includes(opt.value.trim().toLowerCase());
+            opt.hidden = !per;
+            opt.disabled = !per;
+        });
+    }
+
+    setInterval(() => {
+        refrescarIconosYFichasEnMapaMovil();
+        vigilarRelevoMovil0900();
+        aplicarJurisdiccionRediMovil();
+    }, 1500);
+})();
+</script>
+</body>
+</html>
 </body>
 </html>
