@@ -8478,223 +8478,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
 <link rel="apple-touch-icon" href="escudo.jpg">
 <script src="/api/repliegue/script.js"></script>
 
-<style id="uteeCapaMovilExclusivaEstilos">
-    /* 1. UN SOLO SCROLL NATIVO EN TODA LA PÁGINA (CERO BLOQUEOS) */
-    html {
-        height: auto !important;
-        min-height: 100% !important;
-        overflow-x: clip !important;
-        overflow-y: auto !important;
-        -webkit-overflow-scrolling: touch !important;
-    }
-    body {
-        display: block !important;
-        position: static !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        height: auto !important;
-        min-height: 100dvh !important;
-        overflow-x: clip !important;
-        overflow-y: visible !important;
-    }
-    main.main-content {
-        display: block !important;
-        position: static !important;
-        width: 100% !important;
-        max-width: 100% !important;
-        height: auto !important;
-        max-height: none !important;
-        overflow: visible !important;
-        padding: 10px 10px calc(86px + env(safe-area-inset-bottom, 0px)) 10px !important;
-    }
-    .panel-box,
-    .kpi-card,
-    .event-tag-card,
-    .caja-registros-dia,
-    .utee-dia-bloque {
-        min-width: 0 !important;
-        max-width: 100% !important;
-        overflow: visible !important;
-    }
-    .panel-header {
-        flex-wrap: wrap !important;
-        height: auto !important;
-    }
-    .lista-registros-dia {
-        max-height: none !important;
-        overflow: visible !important;
-    }
-    #avatarBox,
-    #avatarCanvas {
-        display: none !important;
-    }
-    .utee-btn-oculto-forzado {
-        display: none !important;
-        pointer-events: none !important;
-    }
-
-    /* 2. PANTALLA DE LOGIN DESLIZABLE CON TECLADO ABIERTO */
-    #pantalla-bloqueo-sesion-utee {
-        position: fixed !important;
-        inset: 0 !important;
-        overflow-y: auto !important;
-        -webkit-overflow-scrolling: touch !important;
-        align-items: flex-start !important;
-        padding: 14px 12px 60px 12px !important;
-    }
-    #pantalla-bloqueo-sesion-utee > div {
-        margin: 8px auto 40px auto !important;
-        padding: 16px 14px !important;
-        max-width: 100% !important;
-    }
-    #pantalla-bloqueo-sesion-utee div[style*="grid-template-columns"] {
-        grid-template-columns: 1fr !important;
-        gap: 8px !important;
-    }
-    #pantalla-bloqueo-sesion-utee input,
-    #pantalla-bloqueo-sesion-utee select,
-    .form-control,
-    .view-section input[type="text"],
-    .view-section input[type="number"],
-    .view-section input[type="password"],
-    .view-section input[type="date"],
-    .view-section select,
-    .view-section textarea {
-        font-size: 16px !important;
-        min-height: 42px !important;
-    }
-
-    /* 3. ENCABEZADO, MENÚ PLEGABLE Y TARJETAS EN 2 COLUMNAS */
-    #btnMenuMovilUtee {
-        width: 100% !important;
-        display: inline-flex !important;
-        justify-content: center !important;
-        align-items: center !important;
-        gap: 8px !important;
-        min-height: 42px !important;
-        font-size: 0.82rem !important;
-        font-weight: 800 !important;
-        margin-bottom: 10px !important;
-        background: rgba(0, 168, 255, 0.16) !important;
-        border: 1px solid rgba(0, 168, 255, 0.48) !important;
-        border-radius: 8px !important;
-        color: #ffffff !important;
-    }
-    aside.sidebar {
-        width: 100% !important;
-        height: auto !important;
-        padding: 12px 10px !important;
-        border-right: none !important;
-        border-bottom: 1px solid var(--border-color) !important;
-    }
-    .top-header {
-        flex-direction: column !important;
-        align-items: stretch !important;
-        gap: 10px !important;
-    }
-    .header-titles h1 {
-        font-size: 0.84rem !important;
-        line-height: 1.32 !important;
-    }
-    .auth-bar {
-        width: 100% !important;
-        justify-content: space-between !important;
-        flex-wrap: wrap !important;
-        padding: 8px 10px !important;
-    }
-    .kpi-grid,
-    .status-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 8px !important;
-    }
-    .api-monitor-grid {
-        grid-template-columns: 1fr !important;
-        gap: 6px !important;
-    }
-    .api-monitor-grid .api-badge {
-        grid-column: 1 / -1 !important;
-    }
-
-    /* 4. MAPA LIBRE AL TACTO Y RESERVA POR ROL EN MÓVIL */
-    #map {
-        height: 300px !important;
-        min-height: 300px !important;
-        width: 100% !important;
-    }
-    #avisoMapaRestringidoMovil {
-        display: none;
-        background: #08101e;
-        border: 1px dashed #233b60;
-        border-radius: 8px;
-        padding: 18px 14px;
-        text-align: center;
-        flex-direction: column;
-        align-items: center;
-        gap: 6px;
-    }
-    body.utee-sin-mapa-movil #map,
-    body.utee-sin-mapa-movil .map-centered-section .panel-header button {
-        display: none !important;
-    }
-    body.utee-sin-mapa-movil #avisoMapaRestringidoMovil {
-        display: flex !important;
-    }
-    body.utee-sin-mapa-movil #btnNavInfMapa {
-        display: none !important;
-    }
-
-    /* 5. MODALES INTERNOS Y BARRA INFERIOR DE ACCESO RÁPIDO */
-    #contenido-historial-evento,
-    #contenido-borrados-utee {
-        overflow-y: auto !important;
-        -webkit-overflow-scrolling: touch !important;
-        touch-action: pan-y !important;
-    }
-    #uteeBarraInferiorMovil {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        z-index: 9990;
-        background: rgba(9, 14, 26, 0.96);
-        border-top: 1px solid #1e3a5f;
-        box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.68);
-        padding: 5px 6px calc(6px + env(safe-area-inset-bottom, 0px));
-        gap: 4px;
-    }
-    body.utee-login-abierto #uteeBarraInferiorMovil {
-        display: none !important;
-    }
-    body.utee-sin-mapa-movil #uteeBarraInferiorMovil {
-        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    }
-    .utee-nav-inf-btn {
-        background: transparent;
-        border: 1px solid transparent;
-        border-radius: 9px;
-        color: #8492a6;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 4px;
-        min-height: 48px;
-        font-size: 0.68rem;
-        font-weight: 700;
-        cursor: pointer;
-    }
-    .utee-nav-inf-btn.activo {
-        color: #ffffff;
-        background: rgba(0, 168, 255, 0.18);
-        border-color: rgba(56, 189, 248, 0.48);
-    }
-    .utee-nav-inf-btn.activo i {
-        color: #38bdf8;
-    }
-</style>
-
 <script id="uteeCapaMovilExclusivaScript">
 (function iniciarCapaMovilExclusivaUTEE() {
     if (window._uteeCapaMovilExclusivaActiva) return;
@@ -8725,6 +8508,14 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     let loginEstabaAbierto = true;
     let timerFinSilencio = null;
     const idsPreviosSesion = new Set();
+
+    // Estado del Compendio Completo en la Bitácora Móvil
+    let ambitoBitacoraMovil = "TODOS";
+    let modoCompendioCompletoMovil = true;
+    let cacheRemotoCompendio = [];
+    let ultimaFirmaBitacora = "";
+    let tokenRenderBitacora = 0;
+    let pintandoBitacoraInterna = false;
 
     const REGIONES_MUNDO_RESPALDO = [
         ["dukono", 1.69, 127.89], ["ibu", 1.49, 127.63], ["semeru", -8.11, 112.92],
@@ -8758,6 +8549,37 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         ["italy", 41.87, 12.57], ["iran", 32.43, 53.69], ["russia", 61.52, 105.32], ["rusia", 61.52, 105.32]
     ];
 
+    // Estilo ligero para renderizar miles de filas en el teléfono sin trabar el scroll
+    if (!document.getElementById("uteeEstiloCompendioFluidoMovil")) {
+        const st = document.createElement("style");
+        st.id = "uteeEstiloCompendioFluidoMovil";
+        st.textContent = `
+            #uteeContenedorTarjetasDia .utee-ev-row {
+                content-visibility: auto;
+                contain-intrinsic-size: auto 56px;
+            }
+            .utee-atajos-ambito-movil {
+                display: flex;
+                gap: 6px;
+                margin: 2px 0 8px 0;
+                flex-wrap: wrap;
+            }
+            .utee-atajo-pill {
+                flex: 1;
+                padding: 6px 8px;
+                border-radius: 7px;
+                font-size: 0.7rem;
+                font-weight: 800;
+                cursor: pointer;
+                text-align: center;
+                border: 1px solid #1e3a5f;
+                background: #0b162a;
+                color: #e2e8f0;
+            }
+        `;
+        document.head.appendChild(st);
+    }
+
     // 1. Ahorro de CPU y limpieza de Service Workers viejos
     window.animarAvatarCanvas = function() {};
     try { animarAvatarCanvas = window.animarAvatarCanvas; } catch (_) {}
@@ -8782,6 +8604,13 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         if (window.mapaUTEE && typeof window.mapaUTEE.invalidateSize === "function") return window.mapaUTEE;
         try { if (typeof map !== "undefined" && map) return map; } catch (_) {}
         return null;
+    }
+
+    function fechaHoyVE() {
+        const p = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit"
+        }).formatToParts(new Date());
+        return `${p.find(x => x.type === "year").value}-${p.find(x => x.type === "month").value}-${p.find(x => x.type === "day").value}`;
     }
 
     function extraerPar(txt) {
@@ -8826,6 +8655,350 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         return REGIONES_MUNDO_RESPALDO.some(([k]) => tLow.includes(k));
     }
 
+    // =========================================================================
+    // 2. COMPENDIO COMPLETO EN EL BOTÓN "TODOS" (NACIONALES + INTERNACIONALES)
+    // =========================================================================
+    function normalizarItemBitacora(ev) {
+        if (!ev || typeof ev !== "object") return null;
+        const titulo = String(ev.titulo || ev.tipo || ev.categoria || "").trim();
+        const ubicacion = String(ev.ubicacion || "").trim();
+        if (!titulo) return null;
+        if (/reporte\s+(matutino|nocturno|extraordinario)|corte\s+(06:00|21:00)|parte\s+situacional/i.test(titulo)) return null;
+        if (/CREADORA DEL SISTEMA|DASHBOARD PRINCIPAL|INSARAG v4\.2/i.test(titulo)) return null;
+
+        let ts = Number(ev.timestampMs || 0);
+        if ((!Number.isFinite(ts) || ts < 946684800000) && ev.fechaISO) {
+            const h = (ev.hora && /^\d{2}:\d{2}/.test(ev.hora)) ? ev.hora.slice(0, 5) : "12:00";
+            ts = Date.parse(`${ev.fechaISO}T${h}:00-04:00`) || Date.now();
+        }
+        if (!Number.isFinite(ts) || ts < 946684800000) ts = Date.now();
+
+        const dt = new Date(ts);
+        const pf = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit"
+        }).formatToParts(dt);
+        const fechaISO = (typeof ev.fechaISO === "string" && /^\d{4}-\d{2}-\d{2}$/.test(ev.fechaISO.trim()))
+            ? ev.fechaISO.trim()
+            : `${pf.find(x => x.type === "year").value}-${pf.find(x => x.type === "month").value}-${pf.find(x => x.type === "day").value}`;
+        const hora = (typeof ev.hora === "string" && /^\d{2}:\d{2}/.test(ev.hora.trim()))
+            ? ev.hora.trim().slice(0, 5)
+            : dt.toLocaleTimeString("es-VE", { timeZone: "America/Caracas", hour: "2-digit", minute: "2-digit", hour12: false });
+
+        const internacional = esInt(ev.ambito, ubicacion, titulo, ev.coordenadas, NaN, NaN);
+        const ambito = internacional ? "Internacional" : "Nacional";
+
+        return {
+            id: String(ev.idUnico || ev.id || `${titulo}|${ubicacion}|${fechaISO}|${hora}`),
+            titulo,
+            ubicacion: ubicacion || (internacional ? "Monitoreo Internacional" : "Venezuela"),
+            categoria: String(ev.categoria || ev.categoriaCanon || "SISMO"),
+            ambito,
+            fuente: String(ev.fuente || (internacional ? "Monitoreo Internacional" : "Monitoreo Oficial VE")),
+            coordenadas: String(ev.coordenadas || ""),
+            magnitud: String(ev.magnitud || ""),
+            profundidad: String(ev.profundidad || ""),
+            nivel: String(ev.nivel || "AMARILLA"),
+            timestampMs: ts,
+            fechaISO,
+            hora
+        };
+    }
+
+    function obtenerCompendioUnificadoMovil() {
+        const leerLS = (k) => {
+            try {
+                const a = JSON.parse(localStorage.getItem(k) || "[]");
+                return Array.isArray(a) ? a : [];
+            } catch (_) { return []; }
+        };
+
+        const crudos = [
+            ...leerLS(CLAVE_VIGENTES),
+            ...cacheRemotoCompendio,
+            ...leerLS(CLAVE_COMPENDIO),
+            ...leerLS(CLAVE_ARCHIVADOS)
+        ];
+
+        const normalizados = [];
+        for (let i = 0; i < crudos.length; i++) {
+            const n = normalizarItemBitacora(crudos[i]);
+            if (n) normalizados.push(n);
+        }
+
+        normalizados.sort((a, b) => b.timestampMs - a.timestampMs);
+
+        const vistos = new Set();
+        const unicos = [];
+        for (let i = 0; i < normalizados.length; i++) {
+            const e = normalizados[i];
+            const par = extraerPar(e.coordenadas);
+            const balde15m = Math.floor(e.timestampMs / 900000);
+            const clave = par
+                ? `${e.ambito}|${e.categoria}|${par[0].toFixed(1)},${par[1].toFixed(1)}|${balde15m}`
+                : `${e.ambito}|${e.titulo.toLowerCase().slice(0, 34)}|${e.ubicacion.toLowerCase().slice(0, 24)}|${e.fechaISO}`;
+            if (vistos.has(clave)) continue;
+            vistos.add(clave);
+            unicos.push(e);
+        }
+        return unicos;
+    }
+
+    async function sincronizarCatalogoRemotoMovil(forzarRender = false) {
+        try {
+            const r = await window.fetch("/api/repliegue/compendio-eventos");
+            if (r && r.ok) {
+                const d = await r.json().catch(() => ({}));
+                if (Array.isArray(d?.eventos) && d.eventos.length) {
+                    cacheRemotoCompendio = d.eventos;
+                }
+            }
+        } catch (_) {}
+        pintarBitacoraMovilCompleta(forzarRender);
+    }
+
+    function htmlFilaBitacoraMovil(ev, num, esNac) {
+        const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+        const col = esNac ? "#00e676" : "#38bdf8";
+        return `<div class="utee-ev-row" style="border-left:3px solid ${col};" ` +
+            `data-titulo="${esc(ev.titulo)}" data-ubicacion="${esc(ev.ubicacion)}" data-categoria="${esc(ev.categoria)}" ` +
+            `data-ambito="${esc(ev.ambito)}" data-fuente="${esc(ev.fuente)}" data-coords="${esc(ev.coordenadas)}" ` +
+            `data-magnitud="${esc(ev.magnitud)}" data-profundidad="${esc(ev.profundidad)}" ` +
+            `data-nivel="${esc(ev.nivel)}" data-ts="${esc(ev.timestampMs)}" ` +
+            `data-fecha="${esc(ev.fechaISO)}" data-hora="${esc(ev.hora)}">` +
+            `<div style="display:flex;justify-content:space-between;gap:8px;font-size:0.74rem;font-weight:700;color:#f1f5f9;">` +
+                `<span><b>${num}.</b> <span style="color:${col};">(${esNac ? "NACIONAL" : "INTERNACIONAL"})</span> ${esc(ev.titulo)}</span>` +
+                `<span style="color:#7dd3fc;font-size:0.68rem;white-space:nowrap;">${esc(ev.fechaISO)} ${esc(ev.hora)}</span>` +
+            `</div>` +
+            `<div style="font-size:0.7rem;color:#94a3b8;margin-top:2px;">📍 ${esc(ev.ubicacion)} • <span style="color:#fde047;">${esc(ev.fuente)}</span></div>` +
+        `</div>`;
+    }
+
+    function inyectarFilasPorLotes(contenedor, arreglo, esNac, miToken, desdeIdx = 0) {
+        if (!contenedor || miToken !== tokenRenderBitacora || desdeIdx >= arreglo.length) return;
+        const TAM_LOTE = 250;
+        const fin = Math.min(desdeIdx + TAM_LOTE, arreglo.length);
+        let html = "";
+        for (let i = desdeIdx; i < fin; i++) {
+            html += htmlFilaBitacoraMovil(arreglo[i], i + 1, esNac);
+        }
+        pintandoBitacoraInterna = true;
+        contenedor.insertAdjacentHTML("beforeend", html);
+        pintandoBitacoraInterna = false;
+
+        if (fin < arreglo.length) {
+            requestAnimationFrame(() => inyectarFilasPorLotes(contenedor, arreglo, esNac, miToken, fin));
+        }
+    }
+
+    function actualizarBotonesFiltroBitacoraUI() {
+        const mapaBtns = {
+            TODOS: "btnFiltroFeedTodos",
+            NACIONAL: "btnFiltroFeedNac",
+            INTERNACIONAL: "btnFiltroFeedInt"
+        };
+        Object.entries(mapaBtns).forEach(([k, id]) => {
+            const b = document.getElementById(id);
+            if (!b) return;
+            const act = (k === ambitoBitacoraMovil);
+            b.classList.toggle("activo", act);
+            b.style.opacity = act ? "1" : "0.72";
+            b.style.background = act ? "#00a8ff" : "";
+            b.style.color = act ? "#ffffff" : "";
+        });
+
+        const bDia = document.getElementById("btnLatDia");
+        const bTod = document.getElementById("btnLatTodosDias");
+        if (bDia && bTod) {
+            bDia.style.background = !modoCompendioCompletoMovil ? "#0c2544" : "#09101d";
+            bDia.style.color = !modoCompendioCompletoMovil ? "#ffffff" : "#94a3b8";
+            bDia.style.borderColor = !modoCompendioCompletoMovil ? "#00a8ff" : "#1e2d4a";
+
+            bTod.style.background = modoCompendioCompletoMovil ? "#0c2544" : "#09101d";
+            bTod.style.color = modoCompendioCompletoMovil ? "#ffffff" : "#94a3b8";
+            bTod.style.borderColor = modoCompendioCompletoMovil ? "#00a8ff" : "#1e2d4a";
+        }
+    }
+
+    function pintarBitacoraMovilCompleta(forzar = false) {
+        const lista = document.getElementById("listaEventosDiaCalendario");
+        if (!lista) return;
+
+        actualizarBotonesFiltroBitacoraUI();
+
+        const diaSel = (typeof diaSeleccionadoISO !== "undefined" && diaSeleccionadoISO) ? diaSeleccionadoISO : fechaHoyVE();
+        const todoElCatalogo = obtenerCompendioUnificadoMovil();
+
+        const pillComp = document.getElementById("pillCompendio");
+        if (pillComp && todoElCatalogo.length > 0) {
+            pillComp.textContent = String(todoElCatalogo.length);
+        }
+
+        let base = todoElCatalogo;
+        if (!modoCompendioCompletoMovil) {
+            base = todoElCatalogo.filter(e => e.fechaISO === diaSel);
+        }
+
+        const nac = base.filter(e => e.ambito === "Nacional");
+        const intl = base.filter(e => e.ambito === "Internacional");
+
+        let totalMostrado = base.length;
+        if (ambitoBitacoraMovil === "NACIONAL") totalMostrado = nac.length;
+        else if (ambitoBitacoraMovil === "INTERNACIONAL") totalMostrado = intl.length;
+
+        const firma = `${ambitoBitacoraMovil}|${modoCompendioCompletoMovil ? "COMP" : diaSel}|${nac.length}|${intl.length}|${base[0]?.id || ""}`;
+        if (!forzar && firma === ultimaFirmaBitacora && document.getElementById("uteeContenedorTarjetasDia")?.dataset.renderMovilV3 === "1") {
+            return;
+        }
+        ultimaFirmaBitacora = firma;
+        const miToken = ++tokenRenderBitacora;
+
+        const cnt = document.getElementById("contadorEventosFeed");
+        const tit = document.getElementById("tituloDetalleDiaCalendario");
+        if (cnt) cnt.textContent = `${totalMostrado} ${totalMostrado === 1 ? "EVENTO" : "EVENTOS"}`;
+        if (tit) {
+            tit.textContent = modoCompendioCompletoMovil
+                ? `Compendio Bitácora (${totalMostrado})`
+                : `Registros ${diaSel} (${totalMostrado})`;
+        }
+
+        pintandoBitacoraInterna = true;
+        let inner = document.getElementById("uteeContenedorTarjetasDia");
+        if (!inner) {
+            lista.innerHTML = "";
+            inner = document.createElement("div");
+            inner.id = "uteeContenedorTarjetasDia";
+            lista.appendChild(inner);
+        }
+        inner.dataset.renderMovilV3 = "1";
+
+        if (totalMostrado === 0) {
+            inner.innerHTML =
+                `<div style="padding:12px;text-align:center;font-size:0.75rem;color:#94a3b8;">` +
+                    `Sin eventos registrados en <b>${diaSel}</b> para este filtro.<br>` +
+                    `<button type="button" id="btnVerTodoCompendioVacio" class="btn-mini" style="margin-top:8px;padding:6px 12px;background:#0284c7;color:#fff;">📚 Ver Compendio Completo (${todoElCatalogo.length})</button>` +
+                `</div>`;
+            pintandoBitacoraInterna = false;
+            document.getElementById("btnVerTodoCompendioVacio")?.addEventListener("click", () => {
+                modoCompendioCompletoMovil = true;
+                ambitoBitacoraMovil = "TODOS";
+                pintarBitacoraMovilCompleta(true);
+            });
+            return;
+        }
+
+        if (ambitoBitacoraMovil === "TODOS") {
+            const atajosHtml = (nac.length > 0 && intl.length > 0)
+                ? `<div class="utee-atajos-ambito-movil">` +
+                      `<button type="button" class="utee-atajo-pill" style="border-color:#059669;color:#6ee7b7;" onclick="document.getElementById('hdrBitacoraNacMovil')?.scrollIntoView({behavior:'smooth',block:'start'})">🇻🇪 Nacionales (${nac.length})</button>` +
+                      `<button type="button" class="utee-atajo-pill" style="border-color:#0284c7;color:#7dd3fc;" onclick="document.getElementById('hdrBitacoraIntMovil')?.scrollIntoView({behavior:'smooth',block:'start'})">🌐 Internacionales (${intl.length}) ▾</button>` +
+                  `</div>`
+                : "";
+
+            inner.innerHTML =
+                atajosHtml +
+                (nac.length
+                    ? `<div id="hdrBitacoraNacMovil" style="font-size:0.72rem;font-weight:800;color:#00e676;margin:4px 0 6px;">🇻🇪 NACIONALES (${nac.length})</div><div id="listaBitacoraNacMovil"></div>`
+                    : "") +
+                (nac.length && intl.length ? `<div style="height:12px;"></div>` : "") +
+                (intl.length
+                    ? `<div id="hdrBitacoraIntMovil" style="font-size:0.72rem;font-weight:800;color:#38bdf8;margin:4px 0 6px;">🌐 INTERNACIONALES (${intl.length})</div><div id="listaBitacoraIntMovil"></div>`
+                    : "");
+            pintandoBitacoraInterna = false;
+
+            if (nac.length) inyectarFilasPorLotes(document.getElementById("listaBitacoraNacMovil"), nac, true, miToken, 0);
+            if (intl.length) inyectarFilasPorLotes(document.getElementById("listaBitacoraIntMovil"), intl, false, miToken, 0);
+        } else {
+            const esNac = (ambitoBitacoraMovil === "NACIONAL");
+            const arr = esNac ? nac : intl;
+            const col = esNac ? "#00e676" : "#38bdf8";
+            const tituloAmbito = esNac ? `🇻🇪 NACIONALES (${arr.length})` : `🌐 INTERNACIONALES (${arr.length})`;
+            inner.innerHTML =
+                `<div style="font-size:0.72rem;font-weight:800;color:${col};margin:4px 0 6px;">${tituloAmbito}</div>` +
+                `<div id="listaBitacoraUnicaMovil"></div>`;
+            pintandoBitacoraInterna = false;
+            inyectarFilasPorLotes(document.getElementById("listaBitacoraUnicaMovil"), arr, esNac, miToken, 0);
+        }
+    }
+
+    function engancharControlesBitacoraMovil() {
+        // Sobreescribir setFiltroFeed para que "Todos" siempre despliegue el Compendio Completo
+        const miFiltroMovil = function(amb) {
+            const s = String(amb || "TODOS").toUpperCase();
+            if (s.startsWith("NAC")) {
+                ambitoBitacoraMovil = "NACIONAL";
+            } else if (s.startsWith("INT")) {
+                ambitoBitacoraMovil = "INTERNACIONAL";
+            } else {
+                ambitoBitacoraMovil = "TODOS";
+                modoCompendioCompletoMovil = true;
+            }
+            window.filtroFeedActual = ambitoBitacoraMovil === "NACIONAL"
+                ? "Nacional"
+                : (ambitoBitacoraMovil === "INTERNACIONAL" ? "Internacional" : "TODOS");
+            pintarBitacoraMovilCompleta(true);
+        };
+        miFiltroMovil._esCompendioMovilV3 = true;
+        window.setFiltroFeed = miFiltroMovil;
+        try { setFiltroFeed = miFiltroMovil; } catch (_) {}
+
+        const bDia = document.getElementById("btnLatDia");
+        if (bDia && !bDia.dataset.hookMovilV3) {
+            bDia.dataset.hookMovilV3 = "1";
+            bDia.onclick = (e) => {
+                e.preventDefault();
+                modoCompendioCompletoMovil = false;
+                pintarBitacoraMovilCompleta(true);
+            };
+        }
+
+        const bTod = document.getElementById("btnLatTodosDias");
+        if (bTod && !bTod.dataset.hookMovilV3) {
+            bTod.dataset.hookMovilV3 = "1";
+            bTod.onclick = (e) => {
+                e.preventDefault();
+                modoCompendioCompletoMovil = true;
+                pintarBitacoraMovilCompleta(true);
+            };
+        }
+
+        if (typeof window.seleccionarDiaCalendario === "function" && !window.seleccionarDiaCalendario._hookMovilV3) {
+            const _selDiaOrig = window.seleccionarDiaCalendario;
+            const nuevoSelDia = function(iso) {
+                modoCompendioCompletoMovil = false;
+                const r = _selDiaOrig.apply(this, arguments);
+                pintarBitacoraMovilCompleta(true);
+                return r;
+            };
+            nuevoSelDia._hookMovilV3 = true;
+            window.seleccionarDiaCalendario = nuevoSelDia;
+            try { seleccionarDiaCalendario = nuevoSelDia; } catch (_) {}
+        }
+
+        if (typeof window.recargarCompendioUTEE === "function" && !window.recargarCompendioUTEE._hookMovilV3) {
+            const _recOrig = window.recargarCompendioUTEE;
+            const nuevoRec = async function() {
+                const r = await _recOrig.apply(this, arguments);
+                await sincronizarCatalogoRemotoMovil(true);
+                return r;
+            };
+            nuevoRec._hookMovilV3 = true;
+            window.recargarCompendioUTEE = nuevoRec;
+        }
+
+        // Si un script previo intenta reescribir #listaEventosDiaCalendario con versión recortada, restaurar Compendio Completo
+        const lista = document.getElementById("listaEventosDiaCalendario");
+        if (lista && !lista.dataset.obsMovilV3) {
+            lista.dataset.obsMovilV3 = "1";
+            _observeOrig.call(new MutationObserver(() => {
+                if (pintandoBitacoraInterna) return;
+                const inner = document.getElementById("uteeContenedorTarjetasDia");
+                if (!inner || inner.dataset.renderMovilV3 !== "1") {
+                    pintarBitacoraMovilCompleta(true);
+                }
+            }), lista, { childList: true });
+        }
+    }
+
     function asegurarScrollYMapaLibres() {
         document.documentElement.style.removeProperty("overflow");
         document.body.style.removeProperty("overflow");
@@ -8859,7 +9032,9 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         return "invitado";
     }
 
-    // 2. Geocodificación, pines permanentes y vuelo internacional de 2 minutos en móvil
+    // =========================================================================
+    // 3. GEOCODIFICACIÓN, PINES FIJOS Y VUELO INTERNACIONAL DE 2 MIN EN MÓVIL
+    // =========================================================================
     async function obtenerCoordsRealesInternacional(ev) {
         const parDir = extraerPar(`${ev?.coordenadas || ""} ${ev?.ubicacion || ""}`);
         if (parDir && !esCoordFalsaVe(parDir[0], parDir[1])) {
@@ -9067,7 +9242,9 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    // 3. Menú plegable, GPS, selector Internacional en Reportes y Barra Inferior
+    // =========================================================================
+    // 4. MENÚ PLEGABLE, GPS, REPORTE INTERNACIONAL Y BARRA INFERIOR
+    // =========================================================================
     function montarControlesMoviles() {
         document.getElementById("btnModoArrastreMapaMovil")?.remove();
         document.getElementById("barraTacticaRepliegueMovil")?.remove();
@@ -9200,11 +9377,14 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
                 }
             });
         }
+
+        engancharControlesBitacoraMovil();
     }
 
-    // 4. Un solo botón "Mapa Repliegue" en Sala Situacional, Comandante y Creadora
+    // 5. Un solo botón "Mapa Repliegue" en Sala Situacional, Comandante y Creadora
     function sincronizarPermisosMapaMovil() {
         instalarHookUbicarMovil();
+        engancharControlesBitacoraMovil();
         asegurarScrollYMapaLibres();
         const abierto = loginVisible();
         document.body.classList.toggle("utee-login-abierto", abierto);
@@ -9254,9 +9434,11 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
                 b.classList.toggle("utee-btn-oculto-forzado", rol !== "comandante");
             }
         });
+
+        pintarBitacoraMovilCompleta(false);
     }
 
-    // 5. Login, reporte táctico internacional, clic en feed e inicio silencioso
+    // 6. Emisión de reportes, clic en filas e inicio silencioso con registro en bitácora
     if (typeof window.emitirReporteTactico === "function") {
         const _emitirMovOrig = window.emitirReporteTactico;
         emitirReporteTactico = window.emitirReporteTactico = async function() {
@@ -9275,7 +9457,9 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
                 (!estadoVe && esInt("", `${paisInt} ${localidad}`, "", "", lat, lon));
 
             if (!modoIntElegido) {
-                return await _emitirMovOrig.apply(this, arguments);
+                const resNac = await _emitirMovOrig.apply(this, arguments);
+                setTimeout(() => pintarBitacoraMovilCompleta(true), 250);
+                return resNac;
             }
 
             const tipo = document.getElementById("repTipo")?.value || "SISMO";
@@ -9319,6 +9503,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
                 lesionados: les, fallecidos: fal, damnificados: dam, infraestructuras: inf,
                 fuente: "Sala Situacional UTEE"
             });
+            setTimeout(() => pintarBitacoraMovilCompleta(true), 250);
         };
     }
 
@@ -9433,11 +9618,33 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
                 }
             }
 
+            // En inicio silencioso: guardar en bitácora sin sonar alarma ni interrumpir
             if (!esManual && (silencioActivo() || idsPreviosSesion.has(id))) {
+                const yaEstaba = idsPreviosSesion.has(id);
                 idsPreviosSesion.add(id);
                 const parSil = extraerPar(datos.coordenadas);
                 if (internacional && parSil && !esCoordFalsaVe(parSil[0], parSil[1])) {
                     colocarPinInternacionalFijo(parSil[0], parSil[1], datos);
+                }
+                if (!yaEstaba && typeof window.guardarEventoVigente === "function") {
+                    const canon = typeof window.canonizarCategoriaEvento === "function"
+                        ? window.canonizarCategoriaEvento(datos.categoria)
+                        : String(datos.categoria || "SISMO").toUpperCase();
+                    try {
+                        window.guardarEventoVigente({
+                            idUnico: id,
+                            ambito: internacional ? "Internacional" : "Nacional",
+                            categoria: canon,
+                            titulo: datos.titulo || canon,
+                            ubicacion: datos.ubicacion || "",
+                            magnitud: datos.magnitud || "",
+                            profundidad: datos.profundidad || "",
+                            coordenadas: datos.coordenadas || "",
+                            fuente: datos.fuente || "Monitoreo Oficial",
+                            nivel: datos.nivel || "AMARILLA",
+                            timestampMs: Date.now()
+                        });
+                    } catch (_) {}
                 }
                 return;
             }
@@ -9459,6 +9666,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
                         abrirInt2MinMovil(parFin[0], parFin[1], datos);
                     }
                 }
+                setTimeout(() => pintarBitacoraMovilCompleta(true), 200);
                 return r;
             } finally {
                 _metaDisparoInt = null;
@@ -9469,10 +9677,12 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     function iniciarSilencioPostLogin() {
         absorbiendoCargaBase = true;
         indexarPrevios();
+        sincronizarCatalogoRemotoMovil(true);
         if (timerFinSilencio) clearTimeout(timerFinSilencio);
         timerFinSilencio = setTimeout(() => {
             indexarPrevios();
             absorbiendoCargaBase = false;
+            sincronizarCatalogoRemotoMovil(true);
         }, 5500);
     }
 
@@ -9481,17 +9691,18 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         montarControlesMoviles();
         aplicarMemoriaLoginMovil();
         sincronizarPermisosMapaMovil();
+        sincronizarCatalogoRemotoMovil(true);
     });
 
     const ovLogin = document.getElementById("pantalla-bloqueo-sesion-utee");
     if (ovLogin) {
         loginEstabaAbierto = loginVisible();
-        new MutationObserver(() => {
+        _observeOrig.call(new MutationObserver(() => {
             const vis = loginVisible();
             if (vis) { absorbiendoCargaBase = true; loginEstabaAbierto = true; }
             else if (loginEstabaAbierto) { loginEstabaAbierto = false; iniciarSilencioPostLogin(); }
             sincronizarPermisosMapaMovil();
-        }).observe(ovLogin, { attributes: true, attributeFilter: ["style", "class"] });
+        }), ovLogin, { attributes: true, attributeFilter: ["style", "class"] });
         if (!loginEstabaAbierto) iniciarSilencioPostLogin();
     }
 
@@ -9500,8 +9711,12 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         montarControlesMoviles();
         aplicarMemoriaLoginMovil();
         sincronizarPermisosMapaMovil();
-    }, 400);
+        sincronizarCatalogoRemotoMovil(true);
+    }, 500);
+    setTimeout(() => sincronizarCatalogoRemotoMovil(false), 3500);
+    setTimeout(() => sincronizarCatalogoRemotoMovil(false), 8500);
     setInterval(sincronizarPermisosMapaMovil, 2000);
+    setInterval(() => sincronizarCatalogoRemotoMovil(false), 30000);
 })();
 </script>
 </body>
