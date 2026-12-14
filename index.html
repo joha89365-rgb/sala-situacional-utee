@@ -8811,7 +8811,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         return u === "sala_situacional" || r === "sala_situacional";
     }
 
-    // Validador estricto en PC: cero eventos sin coordenadas ni datos
     function validarEventoCompletoPc(ev) {
         if (!ev || typeof ev !== "object") return null;
         const tit = String(ev.titulo || ev.tipo || "").trim();
@@ -8883,8 +8882,8 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             nivel = /roja/i.test(calc) ? "ROJA" : (/naranja/i.test(calc) ? "NARANJA" : (/verde/i.test(calc) ? "VERDE" : "AMARILLA"));
         }
         let fuente = String(ev.fuente || "").trim();
-        if (!fuente || /^(oficial|monitoreo\s+oficial)$/i.test(fuente)) {
-            fuente = esSismico ? (ambito === "Internacional" ? "USGS / EMSC" : "FUNVISIS") : (ambito === "Internacional" ? "GDACS / EONET" : "INAMEH / Open-Meteo");
+        if (!fnt || /^(oficial|monitoreo\s+oficial)$/i.test(fnt)) {
+            fnt = esSismico ? (ambito === "Internacional" ? "USGS / EMSC" : "FUNVISIS") : (ambito === "Internacional" ? "GDACS / EONET" : "INAMEH / Open-Meteo");
         }
 
         return {
@@ -8894,7 +8893,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             ubicacion: ubi,
             categoria,
             ambito,
-            fuente,
+            fuente: fnt,
             coordenadas: `${par[0].toFixed(4)}, ${par[1].toFixed(4)}`,
             lat: par[0],
             lon: par[1],
@@ -8921,7 +8920,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     }
     depurarStorageLocalPc();
 
-    // 1. Mantener únicamente el botón "Mapa Repliegue" en Sala Situacional y Nivel Comando
     function depurarBotonesMapaPc() {
         document.getElementById("barraFiltroSoloReplieguePc")?.remove();
         let rol = obtenerRolActual();
@@ -8963,7 +8961,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         });
     }
 
-    // 2. Radar sísmico rápido USGS sobre Venezuela
     function sismoYaRegistradoCerca(lat, lon) {
         try {
             const lista = JSON.parse(localStorage.getItem(CLAVE_VIGENTES) || "[]") || [];
@@ -9017,7 +9014,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     setTimeout(consultarSismosRapidosUSGS, 3000);
     setInterval(consultarSismosRapidosUSGS, 60000);
 
-    // 3. Relevo de Guardia 09:00 HLV y Efectivo en Telegram
     function partesVE(d = new Date()) {
         const p = new Intl.DateTimeFormat("en-CA", {
             timeZone: "America/Caracas",
@@ -9229,7 +9225,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    // 4. Memoria de login solo para Comandante y Creadora
     function aplicarMemoriaLogin() {
         const sel = document.getElementById("loginUteeUsuario");
         if (!sel) return;
@@ -9308,7 +9303,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    // 5. Geocodificación real, pines permanentes y vuelo internacional de 2 minutos
     async function cargarCacheUsgsGlobal() {
         if ((Date.now() - cacheUsgsGlobal.ts) < 60000 && cacheUsgsGlobal.items.length) {
             return cacheUsgsGlobal.items;
@@ -9592,7 +9586,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    // Interceptar guardarEventoVigente y dispararAlarmaYTelegram para exigir coordenadas y datos completos
     if (typeof window.guardarEventoVigente === "function") {
         const _guardarOrigPc = window.guardarEventoVigente;
         window.guardarEventoVigente = function(ev) {
@@ -9691,7 +9684,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    // 6. Soporte Nacional + Internacional validado en "Cargar y Emitir Reporte"
     function montarSelectorInternacionalReporte() {
         const selEstado = document.getElementById("repEstado");
         if (!selEstado || document.getElementById("repAmbitoUtee")) return;
@@ -9856,7 +9848,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         };
     }
 
-    // 7. Cronología unificada en contenedor propio #uteeCronologiaVivaPc (inmune a sobreescrituras)
     function obtenerCatalogoCronologicoPc() {
         const leer = k => { try { return JSON.parse(localStorage.getItem(k) || "[]") || []; } catch (_) { return []; } };
         const todos = [...leer(CLAVE_VIGENTES), ...cacheSrvPc, ...leer(CLAVE_COMPENDIO), ...leer(CLAVE_ARCHIVADOS)]
@@ -10005,7 +9996,6 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         pintarCronologiaPc(true);
     }
 
-    // Clic sobre cualquier evento internacional en la cronología -> vuela 2 min al país y vuelve a Venezuela
     window.addEventListener("click", async (e) => {
         const fila = e.target.closest?.(".utee-ev-row");
         if (!fila || e.target.closest?.("button, a")) return;
@@ -10137,3 +10127,4 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
 </script>
 </body>
 </html>
+
