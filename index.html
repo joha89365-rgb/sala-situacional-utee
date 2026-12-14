@@ -9759,7 +9759,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     setInterval(comprobarRelevo0900, 2000);
 })();
 </script>
-    <script id="uteeCronologiaYValidacionPc">
+  <script id="uteeCronologiaYValidacionPc">
 (function activarCronologiaYValidacionPcUTEE() {
     if (window._uteeCronologiaPcActiva) return;
     window._uteeCronologiaPcActiva = true;
@@ -9775,6 +9775,297 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     let firmaPc = "";
     let pintandoPc = false;
 
-    const GEO_RAP
+    const GEO_RAPIDO = [
+        ["güiria", 10.58, -62.30], ["guiria", 10.58, -62.30], ["cumaná", 10.4539, -64.1825],
+        ["carúpano", 10.67, -63.25], ["caracas", 10.4806, -66.9036], ["distrito capital", 10.4806, -66.9036],
+        ["miranda", 10.35, -66.85], ["la guaira", 10.60, -66.933], ["aragua", 10.22, -67.55],
+        ["maracay", 10.2469, -67.5958], ["palo negro", 10.175, -67.552], ["carabobo", 10.162, -68.0077],
+        ["valencia", 10.162, -68.0077], ["lara", 10.07, -69.32], ["barquisimeto", 10.07, -69.32],
+        ["falcón", 11.40, -69.67], ["zulia", 10.6545, -71.6406], ["maracaibo", 10.6545, -71.6406],
+        ["mérida", 8.5897, -71.1561], ["táchira", 7.77, -72.22], ["trujillo", 9.36, -70.44],
+        ["barinas", 8.62, -70.20], ["portuguesa", 9.04, -69.74], ["guárico", 8.9242, -67.4293],
+        ["apure", 7.88, -67.47], ["sucre", 10.4539, -64.1825], ["anzoátegui", 10.1363, -64.6862],
+        ["monagas", 9.75, -63.18], ["bolívar", 8.12, -63.55], ["amazonas", 5.66, -67.62],
+        ["delta amacuro", 9.06, -62.05], ["nueva esparta", 10.9577, -63.8491],
+        ["redi capital", 10.4806, -66.9036], ["redi central", 10.175, -67.552], ["redi los llanos", 8.9242, -67.4293],
+        ["redi occidental", 10.6545, -71.6406], ["redi los andes", 8.5897, -71.1561], ["redi oriental", 10.214, -64.6328],
+        ["redi guayana", 8.3114, -62.7116], ["redi marítima", 10.9577, -63.8491],
+        ["dukono", 1.69, 127.89], ["ibu", 1.49, 127.63], ["semeru", -8.11, 112.92], ["lewotobi", -8.54, 122.77],
+        ["kanlaon", 10.41, 123.13], ["sakurajima", 31.59, 130.66], ["shiveluch", 56.65, 161.36],
+        ["etna", 37.75, 14.99], ["kilauea", 19.42, -155.29], ["popocatepetl", 19.02, -98.62],
+        ["fuego", 14.47, -90.88], ["santiaguito", 14.74, -91.57], ["nevado del ruiz", 4.89, -75.32],
+        ["sangay", -2.00, -78.34], ["reventador", -0.08, -77.66], ["sabancaya", -15.79, -71.86],
+        ["china", 35.86, 104.19], ["gansu", 37.80, 102.50], ["taiwan", 23.70, 120.96], ["taiwán", 23.70, 120.96],
+        ["japan", 36.20, 138.25], ["japón", 36.20, 138.25], ["indonesia", -2.55, 118.01],
+        ["philippines", 12.88, 121.77], ["filipinas", 12.88, 121.77], ["tonga", -21.18, -175.20],
+        ["fiji", -17.71, 178.07], ["vanuatu", -15.38, 166.96], ["papua", -6.31, 143.96],
+        ["alaska", 61.22, -149.90], ["california", 36.78, -119.42], ["texas", 31.97, -99.90],
+        ["estados unidos", 38.90, -97.00], ["ee. uu.", 38.90, -97.00], ["méxico", 19.43, -99.13],
+        ["mexico", 19.43, -99.13], ["guatemala", 14.63, -90.51], ["nicaragua", 12.87, -85.21],
+        ["costa rica", 9.75, -83.75], ["panamá", 8.54, -80.78], ["puerto rico", 18.22, -66.59],
+        ["cuba", 21.52, -77.78], ["trinidad", 10.65, -61.51], ["bucaramanga", 6.83, -73.12],
+        ["colombia", 4.57, -74.30], ["ecuador", -1.83, -78.18], ["perú", -9.19, -75.02], ["peru", -9.19, -75.02],
+        ["chile", -33.45, -70.67], ["argentina", -34.60, -64.00], ["brasil", -14.23, -51.92],
+        ["italia", 41.87, 12.57], ["turquía", 38.96, 35.24], ["rusia", 61.52, 105.32], ["kuril", 47.50, 152.80]
+    ];
+
+    function extraerPar(txt) {
+        const m = String(txt || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+        if (!m) return null;
+        const la = Number(m[1]), lo = Number(m[2]);
+        if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return null;
+        if (Math.abs(la) < 0.001 && Math.abs(lo) < 0.001) return null;
+        return [la, lo];
+    }
+
+    function esUbicacionVacia(u) {
+        const s = String(u || "").replace(/^\[?(Internacional|Nacional)\]?\s*[•|:-]?\s*/gi, "").replace(/^📍\s*/, "").trim();
+        if (!s || s.length < 3) return true;
+        return /^(sin\s+ubicaci[oó]n|ubicaci[oó]n\s+en\s+monitoreo|ubicaci[oó]n\s+global|ubicaci[oó]n\s+no\s+especificada|monitoreo\s+global|monitoreo\s+volc[aá]nico\s+global|monitoreo\s+internacional|nasa\s+earth\s+observatory)$/i.test(s);
+    }
+
+    function validarEventoPc(ev) {
+        if (!ev || typeof ev !== "object") return null;
+        const tit = String(ev.titulo || ev.tipo || "").trim();
+        const catR = String(ev.categoria || ev.categoriaCanon || "").trim();
+        let ubi = String(ev.ubicacion || "").trim();
+        if (!tit && !catR) return null;
+        if (/reporte\s+(matutino|nocturno|extraordinario)|corte\s+(06:00|21:00)|parte\s+situacional/i.test(`${tit} ${ubi}`)) return null;
+        if (tit.toUpperCase() === "SISMO" && /^venezuela$/i.test(ubi)) return null;
+
+        let par = (Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lon)) && (Number(ev.lat) !== 0 || Number(ev.lon) !== 0))
+            ? [Number(ev.lat), Number(ev.lon)]
+            : (extraerPar(ev.coordenadas) || extraerPar(ubi) || extraerPar(tit));
+
+        const esI = /^int/i.test(String(ev.ambito || "")) || (/\binternacional\b/i.test(ubi) && !/\bvenezuela\b/i.test(ubi));
+        if (par && Math.abs(par[0] - 8.0) < 0.16 && Math.abs(par[1] + 66.0) < 0.16 && (esI || /^venezuela$/i.test(ubi))) {
+            par = null;
+        }
+        if (!par) {
+            const b = `${ubi} ${tit}`.toLowerCase();
+            for (const [k, la, lo] of GEO_RAPIDO) {
+                if (b.includes(k)) { par = [la, lo]; break; }
+            }
+        }
+        if (!par || esUbicacionVacia(ubi)) return null;
+
+        let ts = Number(ev.timestampMs || 0);
+        if ((!Number.isFinite(ts) || ts < 946684800000) && typeof ev.fechaISO === "string" && /^\d{4}-\d{2}-\d{2}$/.test(ev.fechaISO)) {
+            const h = (ev.hora && /^\d{2}:\d{2}/.test(ev.hora)) ? ev.hora.slice(0, 5) : "12:00";
+            ts = Date.parse(`${ev.fechaISO}T${h}:00-04:00`) || 0;
+        }
+        if (!Number.isFinite(ts) || ts < 946684800000) return null;
+
+        const dt = new Date(ts);
+        const pf = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit"
+        }).formatToParts(dt);
+        const fechaISO = `${pf.find(x => x.type === "year").value}-${pf.find(x => x.type === "month").value}-${pf.find(x => x.type === "day").value}`;
+        const fechaEsp = `${pf.find(x => x.type === "day").value}/${pf.find(x => x.type === "month").value}/${pf.find(x => x.type === "year").value}`;
+        const hora = dt.toLocaleTimeString("es-VE", { timeZone: "America/Caracas", hour: "2-digit", minute: "2-digit", hour12: false });
+
+        const esFueraVe = par[0] < 0.6 || par[0] > 12.6 || par[1] < -73.6 || par[1] > -59.4;
+        const ambito = (esI || (esFueraVe && !/\bvenezuela\b/i.test(ubi))) ? "Internacional" : "Nacional";
+        const categoria = typeof window.canonizarCategoriaEvento === "function" ? window.canonizarCategoriaEvento(catR || tit) : (catR || "SISMO").toUpperCase();
+        const esSismico = /^(SISMO|TERREMOTO|TSUNAMI)$/.test(categoria);
+
+        let magnitud = String(ev.magnitud || "").trim();
+        if (!magnitud || /^(N\/A|ACTIVO|CONSOLIDADO)$/i.test(magnitud)) {
+            const mm = tit.match(/\bM\s*(\d+(?:[.,]\d+)?)/i) || tit.match(/(\d+(?:[.,]\d+)?\s*(?:mm|°C|m³\/s|km\/h))/i);
+            magnitud = mm ? mm[0].replace(",", ".") : (esSismico ? "Registro Sísmico" : "Vigilancia Activa");
+        }
+        let profundidad = String(ev.profundidad || "").trim() || (esSismico ? "10.0 km" : "0 km (Superficial)");
+        let nivel = String(ev.nivel || "AMARILLA").toUpperCase();
+        let fuente = String(ev.fuente || "").trim() || (ambito === "Nacional" ? "Monitoreo Oficial VE" : "USGS / GDACS");
+
+        return {
+            id: String(ev.idUnico || ev.id || `ev_${ts}`),
+            titulo: tit || categoria,
+            ubicacion: ubi,
+            categoria,
+            ambito,
+            fuente,
+            coordenadas: `${par[0].toFixed(4)}, ${par[1].toFixed(4)}`,
+            lat: par[0],
+            lon: par[1],
+            magnitud,
+            profundidad,
+            nivel,
+            timestampMs: ts,
+            fechaISO,
+            fechaEsp,
+            hora
+        };
+    }
+
+    [CLAVE_VIG, CLAVE_CMP, CLAVE_ARC].forEach(k => {
+        try {
+            const a = JSON.parse(localStorage.getItem(k) || "[]");
+            if (Array.isArray(a) && a.length) {
+                localStorage.setItem(k, JSON.stringify(a.map(validarEventoPc).filter(Boolean)));
+            }
+        } catch (_) {}
+    });
+
+    if (typeof window.guardarEventoVigente === "function") {
+        const _g = window.guardarEventoVigente;
+        window.guardarEventoVigente = function(ev) {
+            const v = validarEventoPc({ ...ev, timestampMs: ev?.timestampMs || Date.now() });
+            if (!v) return;
+            const r = _g.call(this, v);
+            pintarCronologiaPc(true);
+            return r;
+        };
+    }
+
+    if (typeof window.dispararAlarmaYTelegram === "function") {
+        const _d = window.dispararAlarmaYTelegram;
+        window.dispararAlarmaYTelegram = async function(datos) {
+            if (!datos || !datos.idUnico) return;
+            const v = validarEventoPc({ ...datos, timestampMs: Date.now() });
+            if (!v && !String(datos.idUnico).startsWith("manual_")) return;
+            return await _d.call(this, v ? { ...datos, coordenadas: v.coordenadas, magnitud: v.magnitud, profundidad: v.profundidad, ambito: v.ambito } : datos);
+        };
+    }
+
+    function obtenerCatalogoCronologicoPc() {
+        const leer = k => { try { return JSON.parse(localStorage.getItem(k) || "[]") || []; } catch (_) { return []; } };
+        const todos = [...leer(CLAVE_VIG), ...cacheSrvPc, ...leer(CLAVE_CMP), ...leer(CLAVE_ARC)]
+            .map(validarEventoPc)
+            .filter(Boolean);
+        todos.sort((a, b) => recientesPrimeroPc ? (b.timestampMs - a.timestampMs) : (a.timestampMs - b.timestampMs));
+        const vistos = new Set();
+        return todos.filter(e => {
+            const f = `${e.categoria}|${e.lat.toFixed(1)},${e.lon.toFixed(1)}|${Math.floor(e.timestampMs / 900000)}`;
+            if (vistos.has(f)) return false;
+            vistos.add(f);
+            return true;
+        });
+    }
+
+    function pintarCronologiaPc(forzar = false) {
+        const lista = document.getElementById("listaEventosDiaCalendario");
+        if (!lista) return;
+
+        const mapaBtns = { TODOS: "btnFiltroFeedTodos", NACIONAL: "btnFiltroFeedNac", INTERNACIONAL: "btnFiltroFeedInt" };
+        Object.entries(mapaBtns).forEach(([k, id]) => {
+            const b = document.getElementById(id);
+            if (!b) return;
+            const act = (k === ambitoPc);
+            b.classList.toggle("activo", act);
+            b.style.opacity = act ? "1" : "0.72";
+            b.style.background = act ? "#00a8ff" : "";
+            b.style.color = act ? "#fff" : "";
+        });
+
+        const diaSel = (typeof diaSeleccionadoISO !== "undefined" && diaSeleccionadoISO) ? diaSeleccionadoISO : "";
+        let arr = obtenerCatalogoCronologicoPc();
+        const pill = document.getElementById("pillCompendio");
+        if (pill) pill.textContent = String(arr.length);
+
+        if (!todosLosDiasPc && diaSel) arr = arr.filter(e => e.fechaISO === diaSel);
+        if (ambitoPc === "NACIONAL") arr = arr.filter(e => e.ambito === "Nacional");
+        else if (ambitoPc === "INTERNACIONAL") arr = arr.filter(e => e.ambito === "Internacional");
+
+        const nuevaFirma = `${ambitoPc}|${todosLosDiasPc ? "ALL" : diaSel}|${recientesPrimeroPc}|${arr.length}|${arr[0]?.id || ""}`;
+        if (!forzar && nuevaFirma === firmaPc && document.getElementById("uteeContenedorTarjetasDia")?.dataset.cronoPcV4 === "1") return;
+        firmaPc = nuevaFirma;
+
+        const cnt = document.getElementById("contadorEventosFeed");
+        const tit = document.getElementById("tituloDetalleDiaCalendario");
+        if (cnt) cnt.textContent = `${arr.length} ${arr.length === 1 ? "EVENTO" : "EVENTOS"}`;
+        if (tit) tit.textContent = todosLosDiasPc ? `Cronología General (${arr.length})` : `Cronología ${diaSel} (${arr.length})`;
+
+        const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+        const nacN = arr.filter(e => e.ambito === "Nacional").length;
+        const intN = arr.length - nacN;
+
+        pintandoPc = true;
+        let inner = document.getElementById("uteeContenedorTarjetasDia");
+        if (!inner) {
+            lista.innerHTML = "";
+            inner = document.createElement("div");
+            inner.id = "uteeContenedorTarjetasDia";
+            lista.appendChild(inner);
+        }
+        inner.dataset.cronoPcV4 = "1";
+
+        inner.innerHTML =
+            `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding:5px 10px;background:#081120;border:1px solid #1b2e4b;border-radius:7px;font-size:0.71rem;color:#94a3b8;">` +
+                `<span>📋 Orden cronológico de registro (<b style="color:#00e676;">Nacionales: ${nacN}</b> • <b style="color:#38bdf8;">Internacionales: ${intN}</b>)</span>` +
+                `<button type="button" id="btnOrdenCronoPc" class="btn-mini">${recientesPrimeroPc ? "⬇ Más recientes primero" : "⬆ Más antiguos primero"}</button>` +
+            `</div>` +
+            (arr.length ? arr.slice(0, 800).map((ev, i) => {
+                const esN = ev.ambito === "Nacional";
+                const col = esN ? "#00e676" : "#38bdf8";
+                const ico = /ROJA/.test(ev.nivel) ? "🔴" : (/NARANJA/.test(ev.nivel) ? "🟠" : "🟡");
+                return `<div class="utee-ev-row" style="border-left:3px solid ${col};" ` +
+                    `data-titulo="${esc(ev.titulo)}" data-ubicacion="${esc(ev.ubicacion)}" data-categoria="${esc(ev.categoria)}" ` +
+                    `data-ambito="${esc(ev.ambito)}" data-fuente="${esc(ev.fuente)}" data-coords="${esc(ev.coordenadas)}" ` +
+                    `data-magnitud="${esc(ev.magnitud)}" data-profundidad="${esc(ev.profundidad)}" ` +
+                    `data-nivel="${esc(ev.nivel)}" data-ts="${esc(ev.timestampMs)}" ` +
+                    `data-fecha="${esc(ev.fechaISO)}" data-hora="${esc(ev.hora)}">` +
+                    `<div style="display:flex;justify-content:space-between;gap:8px;font-size:0.75rem;font-weight:700;color:#f1f5f9;">` +
+                        `<span><b>${i + 1}.</b> <span style="color:${col};">(${esN ? "NACIONAL" : "INTERNACIONAL"})</span> [${esc(ev.categoria)}] ${esc(ev.titulo)}</span>` +
+                        `<span style="color:#7dd3fc;font-size:0.69rem;white-space:nowrap;">${esc(ev.fechaEsp)} • ${esc(ev.hora)} HLV</span>` +
+                    `</div>` +
+                    `<div style="font-size:0.71rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(ev.ubicacion)}</div>` +
+                    `<div style="font-size:0.68rem;color:#94a3b8;margin-top:2px;">` +
+                        `<span style="color:#bae6fd;font-family:monospace;">🌐 Coords: ${esc(ev.coordenadas)}</span> • ${ico} ${esc(ev.magnitud)} • Prof: ${esc(ev.profundidad)} • <span style="color:#fde047;">Fuente: ${esc(ev.fuente)}</span>` +
+                    `</div>` +
+                `</div>`;
+            }).join("") : `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.75rem;">Sin eventos registrados en esa fecha. Pulse <b>Todos</b> para ver la cronología completa.</div>`);
+        pintandoPc = false;
+
+        document.getElementById("btnOrdenCronoPc")?.addEventListener("click", () => {
+            recientesPrimeroPc = !recientesPrimeroPc;
+            pintarCronologiaPc(true);
+        });
+    }
+
+    function conectarHooksPc() {
+        window.setFiltroFeed = function(amb) {
+            const s = String(amb || "TODOS").toUpperCase();
+            if (s.startsWith("NAC")) ambitoPc = "NACIONAL";
+            else if (s.startsWith("INT")) ambitoPc = "INTERNACIONAL";
+            else { ambitoPc = "TODOS"; todosLosDiasPc = true; }
+            pintarCronologiaPc(true);
+        };
+        const bDia = document.getElementById("btnLatDia");
+        if (bDia && !bDia.dataset.cronoPc) {
+            bDia.dataset.cronoPc = "1";
+            bDia.onclick = () => { todosLosDiasPc = false; pintarCronologiaPc(true); };
+        }
+        const bTod = document.getElementById("btnLatTodosDias");
+        if (bTod && !bTod.dataset.cronoPc) {
+            bTod.dataset.cronoPc = "1";
+            bTod.onclick = () => { todosLosDiasPc = true; pintarCronologiaPc(true); };
+        }
+        const lista = document.getElementById("listaEventosDiaCalendario");
+        if (lista && !lista.dataset.obsCronoPc) {
+            lista.dataset.obsCronoPc = "1";
+            new MutationObserver(() => {
+                if (pintandoPc) return;
+                if (document.getElementById("uteeContenedorTarjetasDia")?.dataset.cronoPcV4 !== "1") pintarCronologiaPc(true);
+            }).observe(lista, { childList: true });
+        }
+    }
+
+    async function cargarRemotoPc() {
+        try {
+            const r = await fetch("/api/repliegue/compendio-eventos");
+            if (r.ok) {
+                const d = await r.json();
+                if (Array.isArray(d?.eventos)) cacheSrvPc = d.eventos.map(validarEventoPc).filter(Boolean);
+            }
+        } catch (_) {}
+        conectarHooksPc();
+        pintarCronologiaPc(true);
+    }
+
+    setTimeout(cargarRemotoPc, 900);
+    setInterval(() => { conectarHooksPc(); pintarCronologiaPc(false); }, 3000);
+})();
+</script> 
 </body>
 </html>
