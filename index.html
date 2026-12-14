@@ -5059,5 +5059,282 @@
     } catch (_) {}
 })();
 </script>
+    <script id="uteeReparacionIntegralDashboard">
+(function repararIntegralmenteSalaPcUTEE() {
+    if (window._uteeReparacionIntegralActiva) return;
+    window._uteeReparacionIntegralActiva = true;
+
+    const COORDS_RAPIDAS = {
+        "caracas": [10.4806, -66.9036], "miranda": [10.3445, -67.0433], "la guaira": [10.6000, -66.9330],
+        "aragua": [10.2469, -67.5958], "palo negro": [10.1750, -67.5520], "carabobo": [10.1620, -68.0077],
+        "yaracuy": [10.3399, -68.7425], "lara": [10.0700, -69.3200], "falcón": [11.4000, -69.6700],
+        "zulia": [10.6545, -71.6406], "táchira": [7.7700, -72.2200], "mérida": [8.5897, -71.1561],
+        "trujillo": [9.3200, -70.6000], "barinas": [8.6200, -70.2000], "portuguesa": [9.0400, -69.7400],
+        "cojedes": [9.6612, -68.5827], "guárico": [8.9242, -67.4293], "apure": [7.8878, -67.4724],
+        "anzoátegui": [10.1363, -64.6862], "monagas": [9.7500, -63.1800], "sucre": [10.4539, -64.1825],
+        "güiria": [10.5800, -62.3000], "carúpano": [10.6700, -63.2500], "nueva esparta": [10.9577, -63.8491],
+        "bolívar": [8.1222, -63.5497], "amazonas": [5.6639, -67.6236], "delta amacuro": [9.0600, -62.0500],
+        "colombia": [4.5709, -74.2973], "ecuador": [-1.8312, -78.1834], "perú": [-9.1900, -75.0152],
+        "chile": [-33.4489, -70.6693], "méxico": [19.4326, -99.1332], "japan": [36.2048, 138.2529],
+        "indonesia": [-2.5489, 118.0149], "alaska": [61.2181, -149.9003], "california": [36.7783, -119.4179]
+    };
+
+    let marcadorActivoEvento = null;
+
+    function obtenerMapaInstancia() {
+        try { if (typeof map !== "undefined" && map && typeof map.setView === "function") return map; } catch (_) {}
+        return window.mapaUTEE || window.map || null;
+    }
+
+    function extraerCoords(txt) {
+        const m = String(txt || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+        if (!m) return null;
+        const la = Number(m[1]), lo = Number(m[2]);
+        return (Math.abs(la) <= 90 && Math.abs(lo) <= 180) ? [la, lo] : null;
+    }
+
+    function armarFichaPuntualEvento(ev = {}, lat = NaN, lon = NaN) {
+        const par = extraerCoords(ev.coordenadas) || extraerCoords(ev.ubicacion);
+        const la = Number.isFinite(lat) ? lat : (par ? par[0] : 0);
+        const lo = Number.isFinite(lon) ? lon : (par ? par[1] : 0);
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
+        const ambTxt = esNac ? "(NACIONAL)" : "(INTERNACIONAL)";
+        const colAmb = esNac ? "#00e676" : "#38bdf8";
+
+        const cat = typeof window.canonizarCategoriaEvento === "function"
+            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
+            : String(ev.categoria || "SISMO").toUpperCase();
+        const mag = String(ev.magnitud || "").trim() || (ev.titulo && /\bM\s*\d/i.test(ev.titulo) ? ev.titulo.match(/\bM\s*\d+(?:[.,]\d+)?/i)[0] : "Registro activo");
+        const tipoMag = `${cat} — ${mag}`;
+
+        let niv = String(ev.nivel || "").toUpperCase();
+        if (!/ROJA|NARANJA|AMARILLA|VERDE/.test(niv)) {
+            niv = /terremoto|tsunami|roja/i.test(`${cat} ${mag} ${ev.titulo || ""}`) ? "ROJA" : (/naranja|volc/i.test(`${cat} ${mag}`) ? "NARANJA" : "AMARILLA");
+        }
+        const alMapa = {
+            ROJA: { etq: "ALERTA ROJA", bg: "#450a0a", bd: "#ef4444", fg: "#fecaca" },
+            NARANJA: { etq: "ALERTA NARANJA", bg: "#431407", bd: "#f97316", fg: "#fed7aa" },
+            AMARILLA: { etq: "ALERTA AMARILLA", bg: "#422006", bd: "#eab308", fg: "#fef08a" },
+            VERDE: { etq: "ALERTA VERDE", bg: "#052e16", bd: "#22c55e", fg: "#bbf7d0" }
+        }[niv] || { etq: "ALERTA AMARILLA", bg: "#422006", bd: "#eab308", fg: "#fef08a" };
+
+        const ubi = String(ev.ubicacion || "Sin ubicación especificada").replace(/^📍\s*/, "").trim();
+        const prof = String(ev.profundidad || "").trim() || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km" : "0 km (Superficial)");
+        const fnt = String(ev.fuente || "").trim() || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET / GDACS");
+        const tsNum = Number(ev.timestampMs || 0);
+        const horaStr = tsNum > 946684800000
+            ? new Date(tsNum).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV"
+            : ([ev.fechaISO, ev.hora].filter(Boolean).join(" ") || new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV");
+
+        const esc = (s) => String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+        return `<div class="utee-ficha-evento-v1" data-ficha-puntual="ok">` +
+            `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid #1e3a5f;">` +
+                `<span style="font-weight:900;color:${colAmb};">${ambTxt}</span>` +
+                `<span style="background:${alMapa.bg};border:1px solid ${alMapa.bd};color:${alMapa.fg};padding:2px 7px;border-radius:10px;font-size:0.64rem;font-weight:800;">${alMapa.etq}</span>` +
+            `</div>` +
+            `<div style="font-size:0.78rem;font-weight:800;color:#fff;margin-bottom:5px;">${esc(tipoMag)}</div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Ámbito:</span><span class="utee-ficha-val" style="color:${colAmb};">${ambTxt}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Evento / Magnitud:</span><span class="utee-ficha-val">${esc(tipoMag)}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Alerta:</span><span class="utee-ficha-val" style="color:${alMapa.fg};">${alMapa.etq}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Ubicación:</span><span class="utee-ficha-val">${esc(ubi)}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Coordenadas:</span><span class="utee-ficha-val" style="font-family:monospace;">${la.toFixed(4)}, ${lo.toFixed(4)}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Profundidad:</span><span class="utee-ficha-val">${esc(prof)}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Fuente:</span><span class="utee-ficha-val" style="color:#fde047;">${esc(fnt)}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Hora:</span><span class="utee-ficha-val">${esc(horaStr)}</span></div>` +
+        `</div>`;
+    }
+
+    window.cambiarVista = function(vista) {
+        const mapa = {
+            dashboard: ["viewDashboard", "navDash"],
+            inventario: ["viewInventario", "navInv"],
+            sanitaria: ["viewSanitaria", "navSan"],
+            sen: ["viewSen", "navSen"],
+            programados: ["viewProgramados", "navProg"],
+            familia: ["viewFamilia", "navFam"],
+            ia: ["viewIa", "navIa"],
+            reporte: ["viewReporte", "navRep"],
+            sesiones: ["viewSesiones", "navSes"],
+            compendio: ["viewCompendio", "navCompendio"]
+        };
+        const destino = mapa[vista] || mapa.dashboard;
+        document.querySelectorAll(".view-section").forEach(el => {
+            el.classList.remove("active-view");
+            el.style.display = "none";
+        });
+        document.querySelectorAll(".nav-item").forEach(el => el.classList.remove("active"));
+
+        const secActiva = document.getElementById(destino[0]);
+        const navActiva = document.getElementById(destino[1]);
+        if (secActiva) {
+            secActiva.classList.add("active-view");
+            secActiva.style.display = "block";
+        }
+        if (navActiva) navActiva.classList.add("active");
+
+        const kpiBarra = document.getElementById("kpiBarraFija");
+        if (kpiBarra) kpiBarra.style.display = (destino[0] === "viewDashboard") ? "grid" : "none";
+
+        const m = obtenerMapaInstancia();
+        if (destino[0] === "viewDashboard" && m) {
+            setTimeout(() => { try { m.invalidateSize(); } catch (_) {} }, 180);
+        }
+    };
+
+    window.abrirHistorialEvento = function(categoria) {
+        const modal = document.getElementById("modal-historial-evento");
+        const titulo = document.getElementById("titulo-historial-evento");
+        const cont = document.getElementById("contenido-historial-evento");
+        if (!modal || !titulo || !cont) return;
+
+        const catBuscada = typeof window.canonizarCategoriaEvento === "function"
+            ? window.canonizarCategoriaEvento(categoria)
+            : String(categoria || "").toUpperCase();
+        const info = (typeof window.ESTILO_EVENTOS === "object" && window.ESTILO_EVENTOS[catBuscada])
+            ? window.ESTILO_EVENTOS[catBuscada]
+            : { label: categoria || catBuscada, color: "#38bdf8" };
+
+        titulo.textContent = `📋 ${info.label} — Registros del Último Mes`;
+
+        const leer = (k) => {
+            try { const a = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(a) ? a : []; }
+            catch (_) { return []; }
+        };
+        const limiteMs = 30 * 24 * 60 * 60 * 1000;
+        const ahora = Date.now();
+        const filtrados = [...leer("utee_eventos_vigentes_v1"), ...leer("utee_compendio_historico_permanente_v2")]
+            .filter(e => {
+                if (!e || typeof e !== "object") return false;
+                const ts = Number(e.timestampMs || ahora);
+                if ((ahora - ts) > limiteMs) return false;
+                const cEv = typeof window.canonizarCategoriaEvento === "function"
+                    ? window.canonizarCategoriaEvento(e.categoria || e.titulo || "")
+                    : String(e.categoria || "").toUpperCase();
+                return cEv === catBuscada;
+            });
+
+        if (!filtrados.length) {
+            cont.innerHTML = `<div style="color:#94a3b8;font-size:0.84rem;">No hay registros de <b>${info.label}</b> en el período de 1 mes.</div>`;
+        } else {
+            cont.innerHTML = filtrados.slice(0, 60).map((e) => {
+                const hora = e.timestampMs ? new Date(Number(e.timestampMs)).toLocaleString("es-VE", { hour12: false }) : "";
+                return `<div class="utee-ev-row" style="border-left:3px solid ${info.color};" ` +
+                    `data-titulo="${String(e.titulo || info.label).replace(/"/g, "&quot;")}" ` +
+                    `data-ubicacion="${String(e.ubicacion || "").replace(/"/g, "&quot;")}" ` +
+                    `data-categoria="${String(catBuscada).replace(/"/g, "&quot;")}" ` +
+                    `data-ambito="${String(e.ambito || "").replace(/"/g, "&quot;")}" ` +
+                    `data-coords="${String(e.coordenadas || "").replace(/"/g, "&quot;")}" ` +
+                    `data-magnitud="${String(e.magnitud || "").replace(/"/g, "&quot;")}" ` +
+                    `data-profundidad="${String(e.profundidad || "").replace(/"/g, "&quot;")}" ` +
+                    `data-fuente="${String(e.fuente || "").replace(/"/g, "&quot;")}" ` +
+                    `data-ts="${Number(e.timestampMs || 0)}">` +
+                    `<div style="display:flex;justify-content:space-between;gap:8px;font-size:0.78rem;font-weight:700;color:#f8fafc;">` +
+                        `<span>${e.titulo || info.label}</span><span style="color:#94a3b8;font-size:0.7rem;">${hora}</span>` +
+                    `</div>` +
+                    `<div style="font-size:0.74rem;color:#cbd5e1;margin-top:3px;">📍 ${e.ubicacion || "Sin ubicación"}</div>` +
+                `</div>`;
+            }).join("");
+        }
+
+        modal.style.zIndex = "10050";
+        modal.style.display = "flex";
+    };
+
+    async function llevarEventoAlMapaYMostrarFicha(ev) {
+        window.cambiarVista("dashboard");
+        document.getElementById("modal-historial-evento")?.style && (document.getElementById("modal-historial-evento").style.display = "none");
+
+        const m = obtenerMapaInstancia();
+        const mapEl = document.getElementById("map");
+        if (!m || !mapEl || typeof L === "undefined") return;
+        mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
+
+        let coords = extraerCoords(ev.coordenadas) || extraerCoords(ev.ubicacion);
+        const textoLow = `${ev.ubicacion || ""} ${ev.titulo || ""}`.toLowerCase();
+        if (!coords) {
+            for (const [k, par] of Object.entries(COORDS_RAPIDAS)) {
+                if (textoLow.includes(k)) { coords = par; break; }
+            }
+        }
+        if (!coords) {
+            const consulta = String(ev.ubicacion || ev.titulo || "")
+                .replace(/^(Internacional|Nacional|Venezuela)\s*[•|:-]?\s*/gi, "")
+                .replace(/\b\d+\s*km\s+al\s+[A-Za-z-]+\s+de\s+/gi, "")
+                .trim();
+            if (consulta.length >= 3) {
+                try {
+                    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(consulta)}`);
+                    if (r.ok) {
+                        const arr = await r.json();
+                        if (arr?.[0]) coords = [Number(arr[0].lat), Number(arr[0].lon)];
+                    }
+                } catch (_) {}
+            }
+        }
+        if (!coords) {
+            return alert("Este registro no tiene coordenadas ni localidad geocodificable para ubicar en el mapa.");
+        }
+
+        const [lat, lon] = coords;
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
+        const cat = typeof window.canonizarCategoriaEvento === "function"
+            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
+            : "SISMO";
+        const est = (typeof window.ESTILO_EVENTOS === "object" && window.ESTILO_EVENTOS[cat])
+            ? window.ESTILO_EVENTOS[cat]
+            : { simbolo: "●", color: "#00a8ff" };
+
+        if (marcadorActivoEvento) {
+            try { m.removeLayer(marcadorActivoEvento); } catch (_) {}
+            marcadorActivoEvento = null;
+        }
+
+        const icono = L.divIcon({
+            className: "utee-pin-fijo",
+            html: `<div style="width:30px;height:30px;border-radius:50%;background:${est.color};border:2px solid #ffffff;color:#fff;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 14px ${est.color};">${est.simbolo}</div>`,
+            iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -15]
+        });
+
+        const fichaHtml = armarFichaPuntualEvento({ ...ev, coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}` }, lat, lon);
+        marcadorActivoEvento = L.marker([lat, lon], { icon: icono }).addTo(m);
+        marcadorActivoEvento._uteeEvento = ev;
+        marcadorActivoEvento.bindPopup(fichaHtml, { autoPan: false, maxWidth: 320 });
+
+        window._uteeVueloOk = true;
+        try {
+            m.invalidateSize();
+            m.flyTo([lat, lon], esNac ? 8 : 5, { duration: 0.85 });
+        } catch (_) {}
+        setTimeout(() => {
+            window._uteeVueloOk = false;
+            try { marcadorActivoEvento?.openPopup(); } catch (_) {}
+        }, 900);
+    }
+
+    document.addEventListener("click", (e) => {
+        const fila = e.target.closest?.(".utee-ev-row");
+        if (!fila || e.target.closest?.("button, a")) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        e.stopPropagation();
+
+        llevarEventoAlMapaYMostrarFicha({
+            titulo: fila.dataset.titulo || "",
+            ubicacion: fila.dataset.ubicacion || "",
+            categoria: fila.dataset.categoria || "",
+            ambito: fila.dataset.ambito || "",
+            coordenadas: fila.dataset.coords || "",
+            magnitud: fila.dataset.magnitud || "",
+            profundidad: fila.dataset.profundidad || "",
+            nivel: fila.dataset.nivel || "",
+            fuente: fila.dataset.fuente || "",
+            timestampMs: Number(fila.dataset.ts || 0),
+            fechaISO: fila.dataset.fecha || "",
+            hora: fila.dataset.hora || ""
+        });
+    }, true);
+})();
+</script>
 </body>
 </html>
