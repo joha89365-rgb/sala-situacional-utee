@@ -5383,5 +5383,292 @@
     }, true);
 })();
 </script>
+    <script id="uteeSolucionDefinitivaVistasYGeolocalizacion">
+(function solucionarVistasYGeolocalizacionUTEE() {
+    if (window._uteeSolucionDefinitivaActiva) return;
+    window._uteeSolucionDefinitivaActiva = true;
+
+    const COORDENADAS_GEO = {
+        // Estados y ciudades de Venezuela
+        "distrito capital": [10.4806, -66.9036], "caracas": [10.4806, -66.9036],
+        "miranda": [10.3445, -67.0433], "los teques": [10.3445, -67.0433], "petare": [10.4765, -66.8130], "guarenas": [10.4689, -66.6078], "guatire": [10.4762, -66.5422],
+        "la guaira": [10.6000, -66.9330], "vargas": [10.5990, -66.9320], "maiquetía": [10.6080, -66.9560], "catia la mar": [10.6030, -67.0280], "naiguatá": [10.6180, -66.7350],
+        "aragua": [10.2469, -67.5958], "maracay": [10.2469, -67.5958], "palo negro": [10.1750, -67.5520], "turmero": [10.2333, -67.4744], "la victoria": [10.2214, -67.3267], "cagua": [10.1869, -67.4583],
+        "carabobo": [10.1620, -68.0077], "valencia": [10.1620, -68.0077], "puerto cabello": [10.4730, -68.0125], "naguanagua": [10.2640, -68.0110], "guacara": [10.2330, -67.8770],
+        "yaracuy": [10.3399, -68.7425], "san felipe": [10.3399, -68.7425], "yaritagua": [10.0810, -69.1240],
+        "lara": [10.0739, -69.3228], "barquisimeto": [10.0739, -69.3228], "cabudare": [10.0320, -69.2570], "carora": [10.1740, -70.0760],
+        "falcón": [11.4045, -69.6734], "falcon": [11.4045, -69.6734], "coro": [11.4045, -69.6734], "punto fijo": [11.6956, -70.1936], "tucacas": [10.7930, -68.3220],
+        "zulia": [10.6545, -71.6406], "maracaibo": [10.6545, -71.6406], "cabimas": [10.3910, -71.4400], "ciudad ojeda": [10.1950, -71.3160], "bachaquero": [9.9600, -71.1200],
+        "táchira": [7.7769, -72.2250], "tachira": [7.7769, -72.2250], "san cristóbal": [7.7769, -72.2250], "rubio": [7.7020, -72.3620], "la fría": [8.2150, -72.2480],
+        "mérida": [8.5897, -71.1561], "merida": [8.5897, -71.1561], "el vigía": [8.6150, -71.6520], "ejido": [8.5520, -71.2380],
+        "trujillo": [9.3658, -70.4369], "valera": [9.3178, -70.6036], "boconó": [9.2510, -70.2560],
+        "barinas": [8.6226, -70.2075], "socopó": [8.2180, -70.8030],
+        "portuguesa": [9.0418, -69.7421], "guanare": [9.0418, -69.7421], "acarigua": [9.5545, -69.1956],
+        "cojedes": [9.6612, -68.5827], "san carlos": [9.6612, -68.5827], "tinaquillo": [9.9180, -68.3020],
+        "guárico": [8.9242, -67.4293], "guarico": [8.9242, -67.4293], "san juan de los morros": [9.9115, -67.3538], "calabozo": [8.9242, -67.4293], "valle de la pascua": [9.2160, -66.0070],
+        "apure": [7.8878, -67.4724], "san fernando": [7.8878, -67.4724], "guasdualito": [7.2430, -70.7310],
+        "anzoátegui": [10.1363, -64.6862], "anzoategui": [10.1363, -64.6862], "barcelona": [10.1363, -64.6862], "puerto la cruz": [10.2140, -64.6328], "el tigre": [8.8875, -64.2454],
+        "monagas": [9.7500, -63.1800], "maturín": [9.7500, -63.1800], "maturin": [9.7500, -63.1800],
+        "sucre": [10.4539, -64.1825], "cumaná": [10.4539, -64.1825], "cumana": [10.4539, -64.1825], "carúpano": [10.6678, -63.2489], "güiria": [10.5750, -62.2970],
+        "nueva esparta": [10.9577, -63.8491], "porlamar": [10.9577, -63.8491], "la asunción": [11.0330, -63.8630],
+        "bolívar": [8.1222, -63.5497], "bolivar": [8.1222, -63.5497], "ciudad bolívar": [8.1222, -63.5497], "ciudad guayana": [8.3114, -62.7116], "puerto ordaz": [8.2970, -62.7160],
+        "amazonas": [5.6639, -67.6236], "puerto ayacucho": [5.6639, -67.6236],
+        "delta amacuro": [9.0622, -62.0510], "tucupita": [9.0622, -62.0510],
+        "redi capital": [10.4806, -66.9036], "redi central": [10.1750, -67.5520], "redi los llanos": [8.9242, -67.4293],
+        "redi occidental": [10.6545, -71.6406], "redi los andes": [8.5897, -71.1561], "redi oriental": [10.2140, -64.6328],
+        "redi guayana": [8.3114, -62.7116], "redi marítima": [10.9577, -63.8491], "redi maritima": [10.9577, -63.8491],
+        "venezuela": [7.8000, -66.5000],
+
+        // Referencias internacionales frecuentes
+        "colombia": [4.5709, -74.2973], "bucaramanga": [7.1193, -73.1227], "cúcuta": [7.8939, -72.5078],
+        "trinidad": [10.6549, -61.5019], "brasil": [-14.2350, -51.9253], "ecuador": [-1.8312, -78.1834],
+        "perú": [-9.1900, -75.0152], "peru": [-9.1900, -75.0152], "chile": [-33.4489, -70.6693],
+        "méxico": [19.4326, -99.1332], "mexico": [19.4326, -99.1332], "guatemala": [14.6349, -90.5069],
+        "japón": [36.2048, 138.2529], "japan": [36.2048, 138.2529], "indonesia": [-2.5489, 118.0149],
+        "filipinas": [12.8797, 121.7740], "philippines": [12.8797, 121.7740], "china": [35.8617, 104.1954],
+        "rusia": [61.5240, 105.3188], "russia": [61.5240, 105.3188], "alaska": [61.2181, -149.9003],
+        "california": [36.7783, -119.4179], "italia": [41.8719, 12.5674], "turquía": [38.9637, 35.2433]
+    };
+
+    let pinSeleccionadoDefinitivo = null;
+
+    function obtenerMapaDefinitivo() {
+        try { if (typeof map !== "undefined" && map && typeof map.setView === "function") return map; } catch (_) {}
+        return window.mapaUTEE || window.map || null;
+    }
+
+    function extraerParNumerico(txt) {
+        const m = String(txt || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+        if (!m) return null;
+        const la = Number(m[1]), lo = Number(m[2]);
+        if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return null;
+        if (Math.abs(la) < 0.0001 && Math.abs(lo) < 0.0001) return null;
+        return [la, lo];
+    }
+
+    async function obtenerCoordenadasGarantizadas(ev = {}) {
+        if (Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lon)) && (Number(ev.lat) !== 0 || Number(ev.lon) !== 0)) {
+            return [Number(ev.lat), Number(ev.lon)];
+        }
+        const par = extraerParNumerico(ev.coordenadas) || extraerParNumerico(ev.ubicacion) || extraerParNumerico(ev.titulo);
+        if (par) return par;
+
+        const texto = `${ev.ubicacion || ""} ${ev.titulo || ""} ${ev.categoria || ""}`.toLowerCase();
+        for (const [clave, coords] of Object.entries(COORDENADAS_GEO)) {
+            if (texto.includes(clave)) return coords;
+        }
+
+        const consulta = String(ev.ubicacion || ev.titulo || "")
+            .replace(/^(Internacional|Nacional|Venezuela)\s*[•|:-]?\s*/gi, "")
+            .replace(/\b\d+(?:\.\d+)?\s*km\s+(?:al\s+[A-Za-z-]+\s+de|of)\s+/gi, "")
+            .trim();
+
+        if (consulta.length >= 3) {
+            try {
+                const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(consulta)}`);
+                if (resp.ok) {
+                    const datos = await resp.json();
+                    if (Array.isArray(datos) && datos[0]) {
+                        const la = Number(datos[0].lat), lo = Number(datos[0].lon);
+                        if (Number.isFinite(la) && Number.isFinite(lo)) return [la, lo];
+                    }
+                }
+            } catch (_) {}
+        }
+
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(texto);
+        return esNac ? [7.8000, -66.5000] : [10.4806, -66.9036];
+    }
+
+    function construirFichaPuntual(ev = {}, lat = 7.8, lon = -66.5) {
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
+        const ambEtq = esNac ? "(NACIONAL)" : "(INTERNACIONAL)";
+        const ambColor = esNac ? "#00e676" : "#38bdf8";
+
+        const cat = typeof window.canonizarCategoriaEvento === "function"
+            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
+            : String(ev.categoria || "SISMO").toUpperCase();
+        const mag = String(ev.magnitud || "").trim() || (ev.titulo && /\bM\s*\d/i.test(ev.titulo) ? ev.titulo.match(/\bM\s*\d+(?:[.,]\d+)?/i)[0] : "Monitoreo activo");
+        const tipoMag = `${cat} — ${mag}`;
+
+        let niv = String(ev.nivel || "").toUpperCase();
+        if (!/ROJA|NARANJA|AMARILLA|VERDE/.test(niv)) {
+            niv = /terremoto|tsunami|roja/i.test(`${cat} ${mag} ${ev.titulo || ""}`) ? "ROJA" : (/naranja|volc/i.test(`${cat} ${mag}`) ? "NARANJA" : "AMARILLA");
+        }
+        const alCfg = {
+            ROJA: { txt: "ALERTA ROJA", bg: "#450a0a", bd: "#ef4444", fg: "#fecaca" },
+            NARANJA: { txt: "ALERTA NARANJA", bg: "#431407", bd: "#f97316", fg: "#fed7aa" },
+            AMARILLA: { txt: "ALERTA AMARILLA", bg: "#422006", bd: "#eab308", fg: "#fef08a" },
+            VERDE: { txt: "ALERTA VERDE", bg: "#052e16", bd: "#22c55e", fg: "#bbf7d0" }
+        }[niv] || { txt: "ALERTA AMARILLA", bg: "#422006", bd: "#eab308", fg: "#fef08a" };
+
+        const ubi = String(ev.ubicacion || "Sin ubicación").replace(/^📍\s*/, "").trim();
+        const prof = String(ev.profundidad || "").trim() || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km" : "0 km (Superficial)");
+        const fnt = String(ev.fuente || "").trim() || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET / GDACS");
+        const tsNum = Number(ev.timestampMs || 0);
+        const horaTxt = tsNum > 946684800000
+            ? new Date(tsNum).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV"
+            : ([ev.fechaISO, ev.hora].filter(Boolean).join(" ") || new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV");
+
+        const esc = (s) => String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+        return `<div class="utee-ficha-evento-v1" data-ficha-puntual="v3">` +
+            `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid #1e3a5f;">` +
+                `<span style="font-weight:900;color:${ambColor};">${ambEtq}</span>` +
+                `<span style="background:${alCfg.bg};border:1px solid ${alCfg.bd};color:${alCfg.fg};padding:2px 7px;border-radius:10px;font-size:0.64rem;font-weight:800;">${alCfg.txt}</span>` +
+            `</div>` +
+            `<div style="font-size:0.78rem;font-weight:800;color:#fff;margin-bottom:5px;">${esc(tipoMag)}</div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Ámbito:</span><span class="utee-ficha-val" style="color:${ambColor};">${ambEtq}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Evento / Magnitud:</span><span class="utee-ficha-val">${esc(tipoMag)}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Tipo de Alerta:</span><span class="utee-ficha-val" style="color:${alCfg.fg};">${alCfg.txt}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Ubicación:</span><span class="utee-ficha-val">${esc(ubi)}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Coordenadas:</span><span class="utee-ficha-val" style="font-family:monospace;">${lat.toFixed(4)}, ${lon.toFixed(4)}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Profundidad:</span><span class="utee-ficha-val">${esc(prof)}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Fuente:</span><span class="utee-ficha-val" style="color:#fde047;">${esc(fnt)}</span></div>` +
+            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Hora:</span><span class="utee-ficha-val">${esc(horaTxt)}</span></div>` +
+        `</div>`;
+    }
+
+    function refrescarDatosDeVista(vista) {
+        try {
+            if (vista === "sanitaria" && typeof renderizarSalud === "function") renderizarSalud();
+            if (vista === "sen" && typeof renderizarSen === "function") renderizarSen();
+            if (vista === "inventario" && typeof renderizarInventario === "function") renderizarInventario();
+            if (vista === "familia" && typeof renderizarFamiliaSegura === "function") renderizarFamiliaSegura();
+            if (vista === "sesiones" && typeof renderizarBitacoraSesiones === "function") renderizarBitacoraSesiones();
+        } catch (_) {}
+    }
+
+    window.cambiarVista = function(vista) {
+        const mapa = {
+            dashboard: ["viewDashboard", "navDash"],
+            inventario: ["viewInventario", "navInv"],
+            sanitaria: ["viewSanitaria", "navSan"],
+            sen: ["viewSen", "navSen"],
+            programados: ["viewProgramados", "navProg"],
+            familia: ["viewFamilia", "navFam"],
+            ia: ["viewIa", "navIa"],
+            reporte: ["viewReporte", "navRep"],
+            sesiones: ["viewSesiones", "navSes"],
+            compendio: ["viewCompendio", "navCompendio"]
+        };
+        const destino = mapa[vista] || mapa.dashboard;
+
+        document.querySelectorAll(".view-section").forEach(sec => {
+            sec.classList.remove("active-view");
+            sec.style.display = "none";
+        });
+        document.querySelectorAll(".nav-item").forEach(nav => nav.classList.remove("active"));
+
+        const secElegida = document.getElementById(destino[0]);
+        const navElegido = document.getElementById(destino[1]);
+        if (secElegida) {
+            secElegida.classList.add("active-view");
+            secElegida.style.display = "block";
+        }
+        if (navElegido) navElegido.classList.add("active");
+
+        const kpi = document.getElementById("kpiBarraFija");
+        if (kpi) kpi.style.display = (destino[0] === "viewDashboard") ? "grid" : "none";
+
+        refrescarDatosDeVista(vista);
+
+        const m = obtenerMapaInstancia();
+        if (destino[0] === "viewDashboard" && m) {
+            setTimeout(() => { try { m.invalidateSize(); } catch (_) {} }, 180);
+        }
+    };
+
+    async function geolocalizarEnMapa(ev) {
+        window.cambiarVista("dashboard");
+        const modalHist = document.getElementById("modal-historial-evento");
+        if (modalHist) modalHist.style.display = "none";
+
+        const m = obtenerMapaInstancia();
+        const mapEl = document.getElementById("map");
+        if (!m || !mapEl || typeof L === "undefined") return;
+
+        mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
+
+        const [lat, lon] = await obtenerCoordenadasGarantizadas(ev);
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
+        const cat = typeof window.canonizarCategoriaEvento === "function"
+            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
+            : "SISMO";
+        const est = (typeof window.ESTILO_EVENTOS === "object" && window.ESTILO_EVENTOS[cat])
+            ? window.ESTILO_EVENTOS[cat]
+            : { simbolo: "●", color: "#00a8ff" };
+
+        if (pinSeleccionadoDefinitivo) {
+            try { m.removeLayer(pinSeleccionadoDefinitivo); } catch (_) {}
+            pinSeleccionadoDefinitivo = null;
+        }
+
+        const ic = L.divIcon({
+            className: "utee-pin-fijo",
+            html: `<div style="width:30px;height:30px;border-radius:50%;background:${est.color};border:2px solid #ffffff;color:#fff;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 14px ${est.color};">${est.simbolo}</div>`,
+            iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -15]
+        });
+
+        pinSeleccionadoDefinitivo = L.marker([lat, lon], { icon: ic }).addTo(m);
+        pinSeleccionadoDefinitivo.bindPopup(construirFichaPuntual({ ...ev, coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}` }, lat, lon), { autoPan: false, maxWidth: 320 });
+
+        window._uteeVueloOk = true;
+        try {
+            m.invalidateSize();
+            m.setView([lat, lon], esNac ? 8 : 5, { animate: true });
+        } catch (_) {}
+        setTimeout(() => {
+            window._uteeVueloOk = false;
+            try { pinSeleccionadoDefinitivo?.openPopup(); } catch (_) {}
+        }, 450);
+    }
+
+    document.addEventListener("click", (e) => {
+        const itemMenu = e.target.closest?.(".nav-menu li, .nav-menu a.nav-item");
+        if (itemMenu) {
+            const link = itemMenu.matches?.("a.nav-item") ? itemMenu : itemMenu.querySelector?.("a.nav-item");
+            if (link && link.id === "navArchivarMes") return;
+            const mapaIds = {
+                navDash: "dashboard", navInv: "inventario", navSan: "sanitaria",
+                navSen: "sen", navProg: "programados", navFam: "familia",
+                navIa: "ia", navRep: "reporte", navSes: "sesiones", navCompendio: "compendio"
+            };
+            const idRef = link?.id || itemMenu.id || "";
+            const attrOc = link?.getAttribute?.("onclick") || itemMenu.getAttribute?.("onclick") || "";
+            const mOc = attrOc.match(/cambiarVista\(\s*['"]([^'"]+)['"]\s*\)/);
+            const vista = mapaIds[idRef] || (mOc ? mOc[1] : null);
+            if (vista) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                e.stopPropagation();
+                window.cambiarVista(vista);
+                return;
+            }
+        }
+
+        const fila = e.target.closest?.(".utee-ev-row");
+        if (fila && !e.target.closest?.("button, a")) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            e.stopPropagation();
+            geolocalizarEnMapa({
+                titulo: fila.dataset.titulo || "",
+                ubicacion: fila.dataset.ubicacion || "",
+                categoria: fila.dataset.categoria || "",
+                ambito: fila.dataset.ambito || "",
+                coordenadas: fila.dataset.coords || "",
+                magnitud: fila.dataset.magnitud || "",
+                profundidad: fila.dataset.profundidad || "",
+                nivel: fila.dataset.nivel || "",
+                fuente: fila.dataset.fuente || "",
+                timestampMs: Number(fila.dataset.ts || 0),
+                fechaISO: fila.dataset.fecha || "",
+                hora: fila.dataset.hora || ""
+            });
+        }
+    }, true);
+})();
+</script>
 </body>
 </html>
