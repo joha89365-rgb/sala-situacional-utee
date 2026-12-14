@@ -5336,5 +5336,52 @@
     }, true);
 })();
 </script>
+    <script id="uteeReparacionMenuLateralIzquierdo">
+(function repararMenuLateralIzquierdoUTEE() {
+    if (window._uteeMenuLateralReparado) return;
+    window._uteeMenuLateralReparado = true;
+
+    const MAPA_ID_A_VISTA = {
+        navDash: "dashboard",
+        navInv: "inventario",
+        navSan: "sanitaria",
+        navSen: "sen",
+        navProg: "programados",
+        navFam: "familia",
+        navIa: "ia",
+        navRep: "reporte",
+        navSes: "sesiones",
+        navCompendio: "compendio"
+    };
+
+    function resolverVistaDesdeElemento(el) {
+        if (!el) return null;
+        if (el.id && MAPA_ID_A_VISTA[el.id]) return MAPA_ID_A_VISTA[el.id];
+        const hijoConId = el.querySelector?.("[id]");
+        if (hijoConId && MAPA_ID_A_VISTA[hijoConId.id]) return MAPA_ID_A_VISTA[hijoConId.id];
+        const attrOnclick = el.getAttribute?.("onclick") || hijoConId?.getAttribute?.("onclick") || "";
+        const match = attrOnclick.match(/cambiarVista\(\s*['"]([^'"]+)['"]\s*\)/);
+        return match ? match[1] : null;
+    }
+
+    document.addEventListener("click", (e) => {
+        const itemMenu = e.target.closest?.(".nav-menu li, .nav-menu a.nav-item");
+        if (!itemMenu) return;
+        const destinoLink = itemMenu.matches?.("a.nav-item") ? itemMenu : itemMenu.querySelector?.("a.nav-item");
+        if (destinoLink && ["navArchivarMes"].includes(destinoLink.id)) return;
+
+        const vista = resolverVistaDesdeElemento(destinoLink || itemMenu);
+        if (!vista) return;
+
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        e.stopPropagation();
+
+        if (typeof window.cambiarVista === "function") {
+            window.cambiarVista(vista);
+        }
+    }, true);
+})();
+</script>
 </body>
 </html>
