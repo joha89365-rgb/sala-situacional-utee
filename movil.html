@@ -1470,5 +1470,299 @@
         });
     })();
     </script>
+    <script id="uteeFixEventosRecientesBitacoraMovil">
+(function repararLlegadaEventosRecientesMovil() {
+    if (window._uteeFixEventosRecientesMovilActivo) return;
+    window._uteeFixEventosRecientesMovilActivo = true;
+
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const CLAVE_HUELLAS_ALERTA = "utee_mov_huellas_alerta_v2";
+    const CLAVE_HUELLAS_TG = "utee_mov_huellas_tg_v2";
+    const VENTANA_ACTUAL_MS = 15 * 60 * 1000;
+
+    const DICCIONARIO_GEO = {
+        "caracas": [10.4806, -66.9036], "distrito capital": [10.4806, -66.9036],
+        "miranda": [10.3445, -67.0433], "los teques": [10.3445, -67.0433], "guarenas": [10.4689, -66.6078],
+        "la guaira": [10.6000, -66.9330], "vargas": [10.5990, -66.9320],
+        "aragua": [10.2469, -67.5958], "maracay": [10.2469, -67.5958], "palo negro": [10.1750, -67.5520],
+        "carabobo": [10.1620, -68.0077], "valencia": [10.1620, -68.0077], "puerto cabello": [10.4730, -68.0125],
+        "yaracuy": [10.3399, -68.7425], "lara": [10.0739, -69.3228], "barquisimeto": [10.0739, -69.3228],
+        "falcón": [11.4045, -69.6734], "falcon": [11.4045, -69.6734], "coro": [11.4045, -69.6734], "punto fijo": [11.6956, -70.1936],
+        "zulia": [10.6545, -71.6406], "maracaibo": [10.6545, -71.6406],
+        "táchira": [7.7769, -72.2250], "tachira": [7.7769, -72.2250], "san cristóbal": [7.7769, -72.2250],
+        "mérida": [8.5897, -71.1561], "merida": [8.5897, -71.1561], "trujillo": [9.3658, -70.4369],
+        "barinas": [8.6226, -70.2075], "portuguesa": [9.0418, -69.7421], "cojedes": [9.6612, -68.5827],
+        "guárico": [8.9242, -67.4293], "guarico": [8.9242, -67.4293], "apure": [7.8878, -67.4724],
+        "anzoátegui": [10.1363, -64.6862], "anzoategui": [10.1363, -64.6862], "barcelona": [10.1363, -64.6862],
+        "monagas": [9.7500, -63.1800], "maturín": [9.7500, -63.1800],
+        "sucre": [10.4539, -64.1825], "cumaná": [10.4539, -64.1825], "cumana": [10.4539, -64.1825], "carúpano": [10.6678, -63.2489], "güiria": [10.5750, -62.2970],
+        "nueva esparta": [10.9577, -63.8491], "porlamar": [10.9577, -63.8491],
+        "bolívar": [8.1222, -63.5497], "bolivar": [8.1222, -63.5497], "ciudad guayana": [8.3114, -62.7116],
+        "amazonas": [5.6639, -67.6236], "delta amacuro": [9.0622, -62.0510],
+        "venezuela": [7.8000, -66.5000],
+        "colombia": [4.5709, -74.2973], "ecuador": [-1.8312, -78.1834], "perú": [-9.1900, -75.0152], "peru": [-9.1900, -75.0152],
+        "chile": [-33.4489, -70.6693], "méxico": [19.4326, -99.1332], "mexico": [19.4326, -99.1332],
+        "japón": [36.2048, 138.2529], "japan": [36.2048, 138.2529], "indonesia": [-2.5489, 118.0149],
+        "filipinas": [12.8797, 121.7740], "philippines": [12.8797, 121.7740], "alaska": [61.2181, -149.9003]
+    };
+
+    function leerArr(clave) {
+        try { const a = JSON.parse(localStorage.getItem(clave) || "[]"); return Array.isArray(a) ? a : []; }
+        catch (_) { return []; }
+    }
+
+    function guardarArr(clave, arr) {
+        try { localStorage.setItem(clave, JSON.stringify(arr.slice(0, 350))); } catch (_) {}
+    }
+
+    function leerSet(clave) {
+        try { return new Set(JSON.parse(localStorage.getItem(clave) || "[]") || []); }
+        catch (_) { return new Set(); }
+    }
+
+    function guardarSet(clave, s) {
+        try { localStorage.setItem(clave, JSON.stringify(Array.from(s).slice(-800))); } catch (_) {}
+    }
+
+    const huellasAlertadas = leerSet(CLAVE_HUELLAS_ALERTA);
+    const huellasTg = leerSet(CLAVE_HUELLAS_TG);
+
+    function resolverTsFlexible(ev) {
+        const campos = [ev?.timestampMs, ev?.ts, ev?.timeMs, ev?.time, ev?.updated, ev?.date];
+        for (const c of campos) {
+            if (typeof c === "number" && Number.isFinite(c) && c > 946684800000) return c;
+            if (typeof c === "string" && c.trim()) {
+                const n = Number(c.trim());
+                if (Number.isFinite(n) && n > 946684800000) return n;
+                const d = Date.parse(c.trim());
+                if (Number.isFinite(d) && d > 946684800000) return d;
+            }
+        }
+        const fHora = String(ev?.fecha_hora || ev?.hora_hlv || "").trim();
+        const mVe = fHora.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}:\d{2})(?::(\d{2}))?/);
+        if (mVe) {
+            const d = `${mVe[3]}-${mVe[2].padStart(2, "0")}-${mVe[1].padStart(2, "0")}T${mVe[4].padStart(5, "0")}:${(mVe[5] || "00").padStart(2, "0")}-04:00`;
+            const p = Date.parse(d);
+            if (Number.isFinite(p) && p > 946684800000) return p;
+        }
+        if (typeof ev?.fechaISO === "string" && /^\d{4}-\d{2}-\d{2}$/.test(ev.fechaISO.trim())) {
+            const h = (typeof ev.hora === "string" && /^\d{2}:\d{2}/.test(ev.hora.trim())) ? ev.hora.trim().slice(0, 5) : "08:00";
+            const p = Date.parse(`${ev.fechaISO.trim()}T${h}:00-04:00`);
+            if (Number.isFinite(p) && p > 946684800000) return p;
+        }
+        return Date.now();
+    }
+
+    function resolverCoordsFlexible(ev) {
+        if (Number.isFinite(Number(ev?.lat)) && Number.isFinite(Number(ev?.lon)) && (Number(ev.lat) !== 0 || Number(ev.lon) !== 0)) {
+            return [Number(ev.lat), Number(ev.lon)];
+        }
+        const txt = `${ev?.coordenadas || ""} ${ev?.ubicacion || ""} ${ev?.titulo || ""}`;
+        const m = txt.match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+        if (m) {
+            const la = Number(m[1]), lo = Number(m[2]);
+            if (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) return [la, lo];
+        }
+        const low = `${ev?.ubicacion || ""} ${ev?.titulo || ""}`.toLowerCase();
+        for (const [k, par] of Object.entries(DICCIONARIO_GEO)) {
+            if (low.includes(k)) return par;
+        }
+        return /\bvenezuela\b/i.test(low) ? [7.8000, -66.5000] : null;
+    }
+
+    function canonCatLocal(ev) {
+        const t = `${ev?.categoria || ""} ${ev?.tipo || ""} ${ev?.titulo || ""}`.toUpperCase();
+        if (t.includes("TERREMOTO")) return "TERREMOTO";
+        if (t.includes("SISMO")) return "SISMO";
+        if (t.includes("TSUNAMI")) return "TSUNAMI";
+        if (t.includes("INUND")) return "INUNDACIÓN";
+        if (t.includes("DESLIZ")) return "DESLIZAMIENTO";
+        if (t.includes("INCEND")) return "INCENDIO";
+        if (t.includes("VOLC")) return "VOLCÁN";
+        if (t.includes("CLIMA") || t.includes("NIÑO")) return "CLIMA / EL NIÑO";
+        return "ONDAS / VAGUADAS";
+    }
+
+    function normalizarReciente(ev) {
+        if (!ev || typeof ev !== "object") return null;
+        const coords = resolverCoordsFlexible(ev);
+        if (!coords) return null;
+        const ts = resolverTsFlexible(ev);
+        const cat = canonCatLocal(ev);
+        const ubi = String(ev.ubicacion || "Monitoreo en curso").replace(/^📍\s*/, "").trim();
+        const tit = String(ev.titulo || ev.tipo || cat).trim();
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(ubi) && !/^internacional/i.test(ubi));
+        return {
+            id: String(ev.idUnico || ev.id || `${cat}_${ts}_${coords[0].toFixed(2)}_${coords[1].toFixed(2)}`),
+            categoria: cat,
+            ambito: esNac ? "Nacional" : "Internacional",
+            titulo: tit,
+            ubicacion: ubi,
+            coordenadas: `${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}`,
+            lat: coords[0],
+            lon: coords[1],
+            magnitud: String(ev.magnitud || "Activo").trim(),
+            profundidad: String(ev.profundidad || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km" : "Superficial")).trim(),
+            nivel: String(ev.nivel || "AMARILLA").toUpperCase(),
+            fuente: String(ev.fuente || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET / GDACS")).trim(),
+            timestampMs: ts,
+            fechaHoraStr: new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV"
+        };
+    }
+
+    function refrescarListaVisibleMovil() {
+        const lista = leerArr(CLAVE_VIGENTES).map(normalizarReciente).filter(Boolean);
+        lista.sort((a, b) => b.timestampMs - a.timestampMs);
+
+        // Dedup por id único o por misma categoría + coords exactas + mismo minuto
+        const vistos = new Set();
+        const unicos = [];
+        for (const item of lista) {
+            const k = item.id || `${item.categoria}|${item.coordenadas}|${Math.floor(item.timestampMs / 60000)}`;
+            if (vistos.has(k)) continue;
+            vistos.add(k);
+            unicos.push(item);
+        }
+
+        const cont = document.getElementById("listaEventosMovil");
+        const cnt = document.getElementById("contadorEventosFeed");
+        const pill = document.getElementById("pillCompendio");
+        if (cnt) cnt.textContent = String(unicos.length);
+        if (pill) pill.textContent = String(unicos.length);
+
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        const hace30d = Date.now() - 30 * 24 * 60 * 60 * 1000;
+        const mes = unicos.filter(e => e.timestampMs >= hace30d);
+        const cntCat = c => mes.filter(e => e.categoria === c).length;
+        setTxt("statusSismo", `${cntCat("SISMO")} REGISTROS (1M)`);
+        setTxt("statusTerremoto", `${cntCat("TERREMOTO")} REGISTROS (1M)`);
+        setTxt("statusTsunami", `${cntCat("TSUNAMI")} REGISTROS (1M)`);
+        setTxt("statusOndas", `${cntCat("ONDAS / VAGUADAS")} REGISTROS (1M)`);
+        setTxt("statusInundacion", `${cntCat("INUNDACIÓN")} REGISTROS (1M)`);
+        setTxt("statusDeslizamiento", `${cntCat("DESLIZAMIENTO")} REGISTROS (1M)`);
+        setTxt("statusIncendio", `${cntCat("INCENDIO")} REGISTROS (1M)`);
+        setTxt("statusVolcan", `${cntCat("VOLCÁN")} REGISTROS (1M)`);
+
+        if (!cont) return;
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+        cont.innerHTML = unicos.slice(0, 50).map((ev, i) => {
+            const col = ev.ambito === "Nacional" ? "#00e676" : "#38bdf8";
+            return `<div class="utee-ev-row" style="border-left:3px solid ${col};" onclick='window.volarAEventoMovil && window.volarAEventoMovil(${JSON.stringify(ev).replace(/'/g, "&#39;")})'>` +
+                `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.74rem;font-weight:700;color:#f8fafc;">` +
+                    `<span><b>${i + 1}.</b> <span style="color:${col};">(${ev.ambito.toUpperCase()})</span> ${esc(ev.titulo)}</span>` +
+                    `<span style="color:#7dd3fc;font-size:0.65rem;white-space:nowrap;">${esc(ev.fechaHoraStr.split(", ").pop())}</span>` +
+                `</div>` +
+                `<div style="font-size:0.69rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(ev.ubicacion)} • <span style="color:#fde047;">${esc(ev.magnitud)}</span></div>` +
+            `</div>`;
+        }).join("") || `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">Sincronizando eventos recientes...</div>`;
+    }
+
+    async function traerEventosRecientesAhora() {
+        const nuevos = [];
+
+        // 1. Endpoint nacional (/api/monitoreo-nacional)
+        if (window.location.protocol !== "file:") {
+            try {
+                const r = await fetch("/api/monitoreo-nacional", { cache: "no-store" });
+                if (r.ok) {
+                    const d = await r.json();
+                    [
+                        ...(d.sismos || []),
+                        ...(d.sismos_globalquake || []),
+                        ...(d.volcanes_discovery || []),
+                        ...(d.eventos_gdacs || []),
+                        ...(d.eventos_eonet || []),
+                        ...(d.alertas_hidro_ve || [])
+                    ].forEach(x => {
+                        const n = normalizarReciente(x);
+                        if (n) nuevos.push(n);
+                    });
+                }
+            } catch (_) {}
+        }
+
+        // 2. USGS reciente (2.5_day)
+        try {
+            const rU = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson", { cache: "no-store" });
+            if (rU.ok) {
+                const dU = await rU.json();
+                (dU.features || []).slice(0, 30).forEach(f => {
+                    const c = f.geometry?.coordinates || [];
+                    const mag = Number(f.properties?.mag || 0);
+                    const place = String(f.properties?.place || "").trim();
+                    const ts = Number(f.properties?.time || Date.now());
+                    if (Number.isFinite(Number(c[1])) && Number.isFinite(Number(c[0])) && mag > 0) {
+                        const esNac = /\bvenezuela\b/i.test(place);
+                        const n = normalizarReciente({
+                            id: "usgs_" + f.id,
+                            categoria: mag >= 5.0 ? "TERREMOTO" : "SISMO",
+                            ambito: esNac ? "Nacional" : "Internacional",
+                            titulo: `${mag >= 5.0 ? "Terremoto" : "Sismo"} M ${mag.toFixed(1)}`,
+                            ubicacion: `${esNac ? "Venezuela" : "Internacional"} • ${place}`,
+                            lat: Number(c[1]),
+                            lon: Number(c[0]),
+                            magnitud: `M ${mag.toFixed(1)}`,
+                            profundidad: `${Number(c[2] ?? 10).toFixed(1)} km`,
+                            fuente: "USGS",
+                            timestampMs: ts
+                        });
+                        if (n) nuevos.push(n);
+                    }
+                });
+            }
+        } catch (_) {}
+
+        if (!nuevos.length) return;
+
+        const vigentes = leerArr(CLAVE_VIGENTES).map(normalizarReciente).filter(Boolean);
+        const mapaPorId = new Map();
+        [...nuevos, ...vigentes].forEach(ev => {
+            if (!mapaPorId.has(ev.id)) mapaPorId.set(ev.id, ev);
+        });
+        const combinados = Array.from(mapaPorId.values()).sort((a, b) => b.timestampMs - a.timestampMs);
+        guardarArr(CLAVE_VIGENTES, combinados);
+        guardarArr(CLAVE_COMPENDIO, combinados);
+
+        // Alertar SOLO eventos ocurridos en los últimos 15 min y no alertados antes
+        const ses = (() => { try { return JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null"); } catch (_) { return null; } })();
+        if (ses) {
+            for (const ev of nuevos) {
+                const edad = Date.now() - ev.timestampMs;
+                const huella = `${ev.categoria}|${ev.coordenadas}|${Math.floor(ev.timestampMs / VENTANA_ACTUAL_MS)}`;
+                if (edad >= -60000 && edad <= VENTANA_ACTUAL_MS && !huellasAlertadas.has(huella)) {
+                    huellasAlertadas.add(huella);
+                    guardarSet(CLAVE_HUELLAS_ALERTA, huellasAlertadas);
+
+                    if (typeof window.enColarLocucionMovil === "function") {
+                        window.enColarLocucionMovil(`Alerta actual: ${ev.ambito}, ${ev.titulo} en ${ev.ubicacion}. Segundos para actuar... Vidas para salvar.`);
+                    }
+
+                    const claveTg = `tg|${huella}`;
+                    if (!huellasTg.has(claveTg) && window.location.protocol !== "file:") {
+                        huellasTg.add(claveTg);
+                        guardarSet(CLAVE_HUELLAS_TG, huellasTg);
+                        const guardia = `${ses.jerarquia || "Guardia"} • ${ses.nombres || ""} ${ses.apellidos || ""}`.trim();
+                        const msg = `🚨 UTEE SUCRE — ALERTA ACTUAL (${ev.ambito.toUpperCase()})\nGuardia: ${guardia}\nEvento: ${ev.titulo} (${ev.magnitud})\nUbicación: ${ev.ubicacion}\nCoordenadas: ${ev.coordenadas} | Prof.: ${ev.profundidad}\nFuente: ${ev.fuente}\nHora: ${ev.fechaHoraStr}`;
+                        fetch("/api/alerta-telegram", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ mensaje: msg, mensaje_markdown: msg })
+                        }).catch(() => {});
+                    }
+                }
+            }
+        }
+
+        refrescarListaVisibleMovil();
+    }
+
+    setTimeout(() => {
+        refrescarListaVisibleMovil();
+        traerEventosRecientesAhora();
+    }, 1000);
+    setInterval(traerEventosRecientesAhora, 35000);
+})();
+</script>
 </body>
 </html>
