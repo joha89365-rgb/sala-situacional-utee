@@ -1903,6 +1903,255 @@
     setInterval(pintarBitacoraSoloDescendente, 4000);
 })();
 </script>
+ <script id="uteeModulosCompletosMovil">
+(function activarModulosSecundariosMovilUTEE() {
+    if (window._uteeModulosSecundariosMovilListo) return;
+    window._uteeModulosSecundariosMovilListo = true;
+
+    const CLAVE_MODELO = "utee_modelo_central_v1";
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+    const CLAVE_SESION = "utee_sesion_activa_v4";
+
+    const SUBESTACIONES_BASE_MOVIL = [
+        { nombre: "S/E Guri B (765/400 kV)", sector: "Bolívar • Guayana", estado: "Operativo", detalle: "Troncal Sur • Sin fallas" },
+        { nombre: "S/E San Gerónimo B (765/400 kV)", sector: "Guárico • Llanos / Centro", estado: "Operativo", detalle: "Troncal • Sin fallas" },
+        { nombre: "S/E La Horqueta (765/400/230 kV)", sector: "Aragua • Centro", estado: "Operativo", detalle: "Centro • Sin fallas" },
+        { nombre: "S/E Palo Negro / Maracay (115/34.5 kV)", sector: "Aragua • Centro", estado: "Operativo", detalle: "UTEE Sucre • Sin fallas" },
+        { nombre: "S/E La Arenosa (765/400/230 kV)", sector: "Carabobo • Centro", estado: "Operativo", detalle: "Centro • Sin fallas" },
+        { nombre: "S/E Santa Teresa / Sur (765/400/230 kV)", sector: "Miranda • Capital", estado: "Operativo", detalle: "Gran Caracas • Sin fallas" },
+        { nombre: "S/E El Tablazo (400/230/138 kV)", sector: "Zulia • Occidente", estado: "Operativo", detalle: "Occidente • Sin fallas" },
+        { nombre: "S/E El Vigía / La Fría (230/115 kV)", sector: "Mérida / Táchira • Andes", estado: "Operativo", detalle: "Andes • Sin fallas" },
+        { nombre: "S/E El Tigre / Barbacoa (400/230 kV)", sector: "Anzoátegui • Oriente", estado: "Operativo", detalle: "Oriente • Sin fallas" },
+        { nombre: "S/E Casanay / Cumaná (230/115 kV)", sector: "Sucre • Oriente", estado: "Operativo", detalle: "Sucre • Sin fallas" },
+        { nombre: "S/E Luisa Cáceres / Porlamar (115/34.5 kV)", sector: "Nueva Esparta • Insular", estado: "Operativo", detalle: "Insular • Sin fallas" }
+    ];
+
+    function leerModeloMovil() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(CLAVE_MODELO) || "null");
+            if (raw && typeof raw === "object") {
+                return {
+                    incidentes: Array.isArray(raw.incidentes) ? raw.incidentes : [],
+                    red_salud_sen: Array.isArray(raw.red_salud_sen) ? raw.red_salud_sen : [],
+                    familia_segura: Array.isArray(raw.familia_segura) ? raw.familia_segura : []
+                };
+            }
+        } catch (_) {}
+        return { incidentes: [], red_salud_sen: [], familia_segura: [] };
+    }
+
+    function guardarModeloMovil(mod) {
+        try { localStorage.setItem(CLAVE_MODELO, JSON.stringify(mod)); } catch (_) {}
+    }
+
+    function obtenerSesionActiva() {
+        try { return JSON.parse(sessionStorage.getItem(CLAVE_SESION) || "null"); }
+        catch (_) { return null; }
+    }
+
+    // 1. REDSALUD
+    window.renderizarRedsaludMovil = function() {
+        const cont = document.getElementById("contenidoSanitariaMovil");
+        if (!cont) return;
+        const mod = leerModeloMovil();
+        const filtro = (document.getElementById("filtroSaludMovil")?.value || "").trim().toLowerCase();
+        const centros = mod.red_salud_sen.filter(e => e.tipo_entidad === "SALUD");
+
+        const lista = centros.filter(c =>
+            !filtro || `${c.nombre || ""} ${c.sector || ""} ${c.especialidad || ""} ${c.estado_operativo || ""}`.toLowerCase().includes(filtro)
+        );
+
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+        cont.innerHTML =
+            `<input type="text" id="filtroSaludMovil" class="form-control" style="margin-bottom:10px;" placeholder="Buscar hospital, CDI, estado o especialidad..." value="${esc(filtro)}" oninput="window.renderizarRedsaludMovil()">` +
+            (lista.length ? lista.map(c => {
+                const est = c.estado_operativo || "Operativo";
+                const esCrit = /colaps|sin atenci/i.test(est);
+                return `<div class="utee-ev-row" style="border-left:3px solid ${esCrit ? "#ff1744" : "#00e676"};">` +
+                    `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.76rem;font-weight:800;color:#fff;">` +
+                        `<span>${esc(c.nombre)}</span>` +
+                        `<span class="badge-stock ${esCrit ? "badge-critical" : "badge-optimal"}">${esc(est.toUpperCase())}</span>` +
+                    `</div>` +
+                    `<div style="font-size:0.7rem;color:#cbd5e1;margin-top:3px;">${esc(c.sector || "")} • Esp.: <b>${esc(c.especialidad || "General")}</b></div>` +
+                    `<div style="font-size:0.68rem;color:#7dd3fc;margin-top:2px;">${esc(c.capacidad_disponible || c.camas_txt || "")} • ${esc(c.servicios_basicos || "Luz/Agua OK")}</div>` +
+                `</div>`;
+            }).join("") : `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">No hay centros asistenciales registrados con ese criterio.</div>`);
+    };
+
+    // 2. SUBESTACIONES SEN
+    window.renderizarSenMovil = function() {
+        const cont = document.getElementById("contenidoSenMovil");
+        if (!cont) return;
+        const mod = leerModeloMovil();
+        const extraSen = mod.red_salud_sen
+            .filter(e => e.tipo_entidad === "SEN")
+            .map(s => ({
+                nombre: s.nombre,
+                sector: s.sector,
+                estado: s.estado_operativo || "Operativo",
+                detalle: s.causa_etr || s.capacidad_disponible || "Fuente oficial SEN"
+            }));
+
+        const todas = [...SUBESTACIONES_BASE_MOVIL, ...extraSen];
+        const q = (document.getElementById("filtroSenMovil")?.value || "").trim().toLowerCase();
+        const filtradas = todas.filter(s =>
+            !q || `${s.nombre} ${s.sector} ${s.estado} ${s.detalle}`.toLowerCase().includes(q)
+        );
+
+        const operativas = todas.filter(s => !/falla|inoperat/i.test(s.estado)).length;
+        const pct = todas.length ? Math.round((operativas / todas.length) * 100) : 100;
+        const stDash = document.getElementById("statusSen");
+        if (stDash) stDash.textContent = `${pct}% OPERATIVO (${operativas}/${todas.length})`;
+
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+        cont.innerHTML =
+            `<div style="font-size:0.74rem;color:#00e676;font-weight:800;margin-bottom:8px;">Operatividad SEN: ${pct}% (${operativas}/${todas.length} subestaciones)</div>` +
+            `<input type="text" id="filtroSenMovil" class="form-control" style="margin-bottom:10px;" placeholder="Buscar subestación, estado o tensión..." value="${esc(q)}" oninput="window.renderizarSenMovil()">` +
+            filtradas.map(s => {
+                const falla = /falla|inoperat/i.test(s.estado);
+                return `<div class="utee-ev-row" style="border-left:3px solid ${falla ? "#ff1744" : "#00e676"};">` +
+                    `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.75rem;font-weight:800;color:#fff;">` +
+                        `<span>${esc(s.nombre)}</span>` +
+                        `<span class="badge-stock ${falla ? "badge-critical" : "badge-optimal"}">${falla ? "FALLA" : "OPERATIVO"}</span>` +
+                    `</div>` +
+                    `<div style="font-size:0.7rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(s.sector)} • ${esc(s.detalle)}</div>` +
+                `</div>`;
+            }).join("");
+    };
+
+    // 3. CORTES PROGRAMADOS 06:00 / 21:00
+    window.generarCorteMovil = function() {
+        const tipo = document.getElementById("selCorteMovil")?.value || "CORTE 06:00";
+        const area = document.getElementById("txtCorteMovil");
+        if (!area) return;
+        const ses = obtenerSesionActiva();
+        const guardia = ses ? `${ses.jerarquia || "Guardia"} • ${ses.nombres || ""} ${ses.apellidos || ""} (${ses.redi || "UTEE"})` : "Sala Situacional UTEE";
+        const ahora = new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV";
+
+        let recientes = [];
+        try { recientes = JSON.parse(localStorage.getItem(CLAVE_VIGENTES) || "[]") || []; } catch (_) {}
+        const lineasEv = recientes.slice(0, 12).map((e, i) =>
+            `${i + 1}. [${e.ambito || "Evento"}] ${e.titulo || e.categoria} — ${e.ubicacion || ""} (${e.magnitud || ""})`
+        );
+
+        area.value = [
+            `📋 PARTE SITUACIONAL UTEE — ${tipo}`,
+            `Fecha/Hora: ${ahora}`,
+            `Guardia: ${guardia}`,
+            `Total eventos registrados en bitácora: ${recientes.length}`,
+            ``,
+            `EVENTOS RECIENTES:`,
+            ...(lineasEv.length ? lineasEv : ["- Sin eventos recientes registrados."])
+        ].join("\n");
+    };
+
+    window.enviarCorteMovilTelegram = async function() {
+        if (window.location.protocol === "file:") return alert("Abra por el servidor web para enviar a Telegram.");
+        const area = document.getElementById("txtCorteMovil");
+        if (area && !area.value.trim()) window.generarCorteMovil();
+        const texto = (area?.value || "").trim();
+        if (!texto) return;
+        try {
+            const r = await fetch("/api/alerta-telegram", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mensaje: texto, mensaje_markdown: texto })
+            });
+            const d = await r.json().catch(() => ({}));
+            alert(r.ok && d.telegram_ok ? "✅ Corte enviado a Telegram." : "⚠️ No se pudo enviar a Telegram: " + (d.error || d.detail || "Verifique configuración del bot."));
+        } catch (err) {
+            alert("Error de conexión: " + err.message);
+        }
+    };
+
+    window.renderizarCortesMovil = function() {
+        const cont = document.getElementById("contenidoProgramadosMovil");
+        if (!cont) return;
+        if (!document.getElementById("txtCorteMovil")) {
+            cont.innerHTML =
+                `<select id="selCorteMovil" class="form-control">` +
+                    `<option value="CORTE 06:00">Corte Matutino (06:00 HLV)</option>` +
+                    `<option value="CORTE 21:00">Corte Nocturno (21:00 HLV)</option>` +
+                    `<option value="CORTE EXTRAORDINARIO">Corte Extraordinario Actual</option>` +
+                `</select>` +
+                `<button type="button" class="btn-action" onclick="window.generarCorteMovil()"><i class="fas fa-sync-alt"></i> Generar Corte</button>` +
+                `<button type="button" class="btn-telegram" onclick="window.enviarCorteMovilTelegram()"><i class="fab fa-telegram-plane"></i> Enviar a Telegram</button>` +
+                `<textarea id="txtCorteMovil" rows="12" class="form-control" style="margin-top:10px;font-size:0.76rem;line-height:1.4;" placeholder="Pulse Generar Corte para armar el parte..."></textarea>`;
+        }
+        window.generarCorteMovil();
+    };
+
+    // 4. CANJE Y FAMILIA SEGURA
+    window.guardarFamiliarMovil = function() {
+        const nombres = document.getElementById("famNomMov")?.value.trim() || "";
+        const apellidos = document.getElementById("famApeMov")?.value.trim() || "";
+        const cedula = document.getElementById("famCedMov")?.value.trim() || "N/D";
+        const diagnostico = document.getElementById("famDiagMov")?.value.trim() || "En observación";
+        const condicion = document.getElementById("famCondMov")?.value || "Vivo";
+        const tel = document.getElementById("famTelMov")?.value.trim() || "";
+
+        if (!nombres || !apellidos || !tel) return alert("Complete nombres, apellidos y teléfono de contacto.");
+
+        const mod = leerModeloMovil();
+        mod.familia_segura.unshift({
+            id: "fam_mov_" + Date.now(),
+            nombres, apellidos, cedula_dni: cedula,
+            diagnostico, condicion, emerg_telefono: tel
+        });
+        guardarModeloMovil(mod);
+        ["famNomMov", "famApeMov", "famCedMov", "famDiagMov", "famTelMov"].forEach(id => {
+            const el = document.getElementById(id); if (el) el.value = "";
+        });
+        window.renderizarFamiliaMovil();
+    };
+
+    window.renderizarFamiliaMovil = function() {
+        const cont = document.getElementById("contenidoFamiliaMovil");
+        if (!cont) return;
+        const mod = leerModeloMovil();
+        const q = (document.getElementById("busqFamMov")?.value || "").trim().toLowerCase();
+        const personas = mod.familia_segura.filter(p =>
+            !q || `${p.nombres || ""} ${p.apellidos || ""} ${p.cedula_dni || ""} ${p.diagnostico || ""} ${p.emerg_telefono || ""}`.toLowerCase().includes(q)
+        );
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+
+        cont.innerHTML =
+            `<div style="background:rgba(0,0,0,0.22);padding:10px;border-radius:8px;border:1px solid var(--border-color);margin-bottom:12px;">` +
+                `<div style="font-size:0.75rem;font-weight:800;color:#fff;margin-bottom:8px;">Registrar Persona / Contacto</div>` +
+                `<input type="text" id="famNomMov" class="form-control" placeholder="Nombres...">` +
+                `<input type="text" id="famApeMov" class="form-control" placeholder="Apellidos...">` +
+                `<input type="text" id="famCedMov" class="form-control" placeholder="Cédula o DNI...">` +
+                `<input type="text" id="famDiagMov" class="form-control" placeholder="Diagnóstico o estado...">` +
+                `<select id="famCondMov" class="form-control"><option value="Vivo">Vivo</option><option value="Fallecido">Fallecido</option></select>` +
+                `<input type="text" id="famTelMov" class="form-control" placeholder="Teléfono de emergencia...">` +
+                `<button type="button" class="btn-action" onclick="window.guardarFamiliarMovil()"><i class="fas fa-user-plus"></i> Guardar Registro</button>` +
+            `</div>` +
+            `<input type="text" id="busqFamMov" class="form-control" placeholder="Buscar persona o cédula..." value="${esc(q)}" oninput="window.renderizarFamiliaMovil()">` +
+            (personas.length ? personas.map(p => {
+                const fall = /fallecido/i.test(String(p.condicion || ""));
+                return `<div class="utee-ev-row" style="border-left:3px solid ${fall ? "#ff1744" : "#00e676"};">` +
+                    `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.75rem;font-weight:800;color:#fff;">` +
+                        `<span>${esc(p.nombres)} ${esc(p.apellidos)} (${esc(p.cedula_dni || "N/D")})</span>` +
+                        `<span class="badge-stock ${fall ? "badge-critical" : "badge-optimal"}">${fall ? "FALLECIDO" : "VIVO"}</span>` +
+                    `</div>` +
+                    `<div style="font-size:0.7rem;color:#cbd5e1;margin-top:2px;">${esc(p.diagnostico || "")}</div>` +
+                    `<div style="font-size:0.69rem;color:#7dd3fc;margin-top:2px;">📞 ${esc(p.emerg_telefono || "")}</div>` +
+                `</div>`;
+            }).join("") : `<div style="color:#94a3b8;font-size:0.76rem;text-align:center;">Sin registros familiares todavía.</div>`);
+    };
+
+    // Enganchar cambiarVista para pintar cada módulo al abrirlo
+    const _cvOrig = window.cambiarVista;
+    window.cambiarVista = function(vista) {
+        const res = typeof _cvOrig === "function" ? _cvOrig.apply(this, arguments) : undefined;
+        if (vista === "sanitaria") window.renderizarRedsaludMovil();
+        if (vista === "sen") window.renderizarSenMovil();
+        if (vista === "programados") window.renderizarCortesMovil();
+        if (vista === "familia") window.renderizarFamiliaMovil();
+        return res;
+    };
+})();
+</script>   
 </body>
 </html>
 
