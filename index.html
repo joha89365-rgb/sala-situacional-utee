@@ -8882,8 +8882,8 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             nivel = /roja/i.test(calc) ? "ROJA" : (/naranja/i.test(calc) ? "NARANJA" : (/verde/i.test(calc) ? "VERDE" : "AMARILLA"));
         }
         let fuente = String(ev.fuente || "").trim();
-        if (!fnt || /^(oficial|monitoreo\s+oficial)$/i.test(fnt)) {
-            fnt = esSismico ? (ambito === "Internacional" ? "USGS / EMSC" : "FUNVISIS") : (ambito === "Internacional" ? "GDACS / EONET" : "INAMEH / Open-Meteo");
+        if (!fuente || /^(oficial|monitoreo\s+oficial)$/i.test(fuente)) {
+            fuente = esSismico ? (ambito === "Internacional" ? "USGS / EMSC" : "FUNVISIS") : (ambito === "Internacional" ? "GDACS / EONET" : "INAMEH / Open-Meteo");
         }
 
         return {
