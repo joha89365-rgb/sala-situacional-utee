@@ -4648,5 +4648,416 @@
     }
 })();
 </script>
+    <style id="uteeEstilosSoloLectura">
+    body.utee-modo-solo-lectura #formRegistroSaludBox,
+    body.utee-modo-solo-lectura #formRegistroSenBox,
+    body.utee-modo-solo-lectura #formFamiliaBox,
+    body.utee-modo-solo-lectura #btnReiniciarKpi,
+    body.utee-modo-solo-lectura #btnEnviarParteTelegram,
+    body.utee-modo-solo-lectura #viewSanitaria table button,
+    body.utee-modo-solo-lectura #viewSen table button,
+    body.utee-modo-solo-lectura #viewFamilia table button,
+    body.utee-modo-solo-lectura #viewInventario table tbody button,
+    body.utee-modo-solo-lectura #viewInventario table tbody .btn-mini,
+    body.utee-modo-solo-lectura #viewInventario table tbody .btn-action,
+    body.utee-modo-solo-lectura #viewInventario [data-utee-ro-hidden="1"] {
+        display: none !important;
+    }
+    #pantalla-bloqueo-sesion-utee input,
+    #pantalla-bloqueo-sesion-utee select {
+        background-color: #07101f !important;
+        color: #ffffff !important;
+        -webkit-text-fill-color: #ffffff !important;
+        border: 1px solid #2b4c7e !important;
+        border-radius: 6px !important;
+        padding: 9px 10px !important;
+        font-size: 0.82rem !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+        pointer-events: auto !important;
+    }
+    .utee-dia-bloque {
+        background: #080f1d;
+        border: 1px solid #1b2d4b;
+        border-radius: 8px;
+        margin-bottom: 10px;
+        overflow: hidden;
+    }
+    .utee-dia-header {
+        background: #0d182e;
+        padding: 9px 13px;
+        cursor: pointer;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        border-bottom: 1px solid #162642;
+    }
+</style>
+
+<script id="uteeSistemaLoginUsuarios">
+(function iniciarLoginUsuariosUTEE() {
+    if (window._uteeLoginUsuariosActivo) return;
+    window._uteeLoginUsuariosActivo = true;
+
+    document.getElementById("pantalla-bloqueo-sesion-utee")?.remove();
+
+    const CLAVE_DISP_ID = "utee_id_dispositivo_v1";
+    const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
+    const CLAVE_CACHE_COORDS = "utee_mapa_coords_cache_v1";
+
+    let credencialesSesion = null;
+    let repliegueEnReservaActiva = false;
+
+    const mainEl = document.querySelector("main.main-content");
+    if (mainEl && !document.getElementById("viewCompendio")) {
+        const sec = document.createElement("div");
+        sec.id = "viewCompendio";
+        sec.className = "view-section";
+        mainEl.appendChild(sec);
+    }
+
+    function obtenerIdDispositivo() {
+        let id = localStorage.getItem(CLAVE_DISP_ID);
+        if (!id) {
+            id = "DISP-" + Math.random().toString(36).substring(2, 8).toUpperCase();
+            try { localStorage.setItem(CLAVE_DISP_ID, id); } catch (_) {}
+        }
+        return id;
+    }
+
+    const _origSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(clave, valor) {
+        if (this === window.localStorage && credencialesSesion?.rolReal === "segundo_comandante") {
+            const k = String(clave || "");
+            const permitido = (k === CLAVE_DISP_ID || k === CLAVE_CACHE_COORDS || /^utee_eventos_/i.test(k));
+            if (!permitido && /invent|modelo_central|insumo|stock|ayuda|salud|sen|familia/i.test(k)) return;
+        }
+        return _origSetItem.apply(this, arguments);
+    };
+
+    function esInputBusqueda(el) {
+        const m = [el?.id || "", el?.name || "", el?.placeholder || "", el?.getAttribute?.("oninput") || ""].join(" ").toLowerCase();
+        return el?.type === "search" || /buscar|filtr|search|consulta/.test(m);
+    }
+
+    function aplicarVistaSoloLecturaInventario() {
+        const vInv = document.getElementById("viewInventario");
+        if (!vInv) return;
+        const es2do = Boolean(credencialesSesion?.rolReal === "segundo_comandante");
+        let cintillo = document.getElementById("cintilloSoloLecturaInv");
+        if (es2do) {
+            if (!cintillo) {
+                cintillo = document.createElement("div");
+                cintillo.id = "cintilloSoloLecturaInv";
+                cintillo.style.cssText = "background:#0b223e;border:1px solid #00a8ff;color:#e0f2fe;padding:9px 13px;border-radius:8px;font-size:0.76rem;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:8px;";
+                cintillo.innerHTML = "<i class='fas fa-eye' style='color:#38bdf8;'></i><span>MODO SUPERVISIÓN (SEGUNDO COMANDANTE): Vista completa de Inventario habilitada • Modificación bloqueada.</span>";
+                vInv.prepend(cintillo);
+            }
+            cintillo.style.display = "flex";
+        } else if (cintillo) {
+            cintillo.style.display = "none";
+        }
+
+        const formCol = document.getElementById("tituloFormInventario")?.parentElement;
+        const thAcciones = vInv.querySelector("thead th:last-child");
+        if (!es2do) {
+            if (formCol) { formCol.removeAttribute("data-utee-ro-hidden"); formCol.style.display = ""; }
+            if (thAcciones) { thAcciones.removeAttribute("data-utee-ro-hidden"); thAcciones.style.display = ""; }
+            vInv.querySelectorAll("[data-utee-ro-hidden='1']").forEach(e => { e.removeAttribute("data-utee-ro-hidden"); e.style.display = ""; });
+            return;
+        }
+
+        if (formCol) formCol.setAttribute("data-utee-ro-hidden", "1");
+        if (thAcciones && /acciones/i.test(thAcciones.textContent || "")) thAcciones.setAttribute("data-utee-ro-hidden", "1");
+        vInv.querySelectorAll("tbody tr").forEach(tr => {
+            if (tr.children.length >= 8) tr.lastElementChild.setAttribute("data-utee-ro-hidden", "1");
+        });
+        vInv.querySelectorAll("input, select, textarea").forEach(c => {
+            if (!esInputBusqueda(c)) c.setAttribute("data-utee-ro-hidden", "1");
+        });
+    }
+
+    function aplicarReservaMapaRedi() {
+        const mapEl = document.getElementById("map");
+        if (!mapEl) return;
+        let esc = document.getElementById("escudoReservaMapaRedi");
+        if (!esc && mapEl.parentElement) {
+            if (getComputedStyle(mapEl.parentElement).position === "static") mapEl.parentElement.style.position = "relative";
+            esc = document.createElement("div");
+            esc.id = "escudoReservaMapaRedi";
+            esc.style.cssText = "display:none;position:absolute;inset:0;z-index:9000;background:#070d19;border:1px solid #1e2d4a;border-radius:8px;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:22px;";
+            esc.innerHTML = `<div style="font-size:2rem;margin-bottom:8px;">🔒</div><div style="font-size:0.86rem;font-weight:800;color:#ffab00;">MAPA EN RESERVA OPERACIONAL</div><div style="font-size:0.74rem;color:#94a3b8;max-width:400px;margin-top:5px;">Suspendido temporalmente para las REDI por disposición del Comandante UTEE durante maniobra de repliegue.</div>`;
+            mapEl.parentElement.appendChild(esc);
+        }
+        const bloq = Boolean(credencialesSesion?.rolReal === "redi" && repliegueEnReservaActiva);
+        mapEl.style.visibility = bloq ? "hidden" : "visible";
+        if (esc) esc.style.display = bloq ? "flex" : "none";
+    }
+
+    const _fetchOrig = window.fetch.bind(window);
+    window.fetch = async function(url, opts = {}) {
+        if (typeof url === "string" && url.includes("/api/repliegue/")) {
+            const h = new Headers(opts.headers || {});
+            if (credencialesSesion) {
+                h.set("X-Usuario-Utee", credencialesSesion.usuario);
+                h.set("X-Clave-Utee", credencialesSesion.clave);
+            }
+            const r = await _fetchOrig(url, { ...opts, headers: h });
+            if (url.includes("/api/repliegue/estado")) {
+                r.clone().json().then(d => {
+                    repliegueEnReservaActiva = Boolean(d && (d.activo || d.repliegue_activo_reserva));
+                    aplicarReservaMapaRedi();
+                }).catch(() => {});
+            }
+            return r;
+        }
+        return _fetchOrig(url, opts);
+    };
+
+    function filtrarBotonesRepliegue() {
+        const rol = credencialesSesion ? credencialesSesion.rolReal : "invitado";
+        document.querySelectorAll("button").forEach(b => {
+            if (b.id === "btnRelevoGuardiaManualUtee") return;
+            const t = (b.textContent || "").trim();
+            if (t.length > 60) return;
+            if (/n[oó]mina\s+repliegue/i.test(t)) b.style.display = (rol === "creador") ? "" : "none";
+            else if (/ordenar\s+repliegue|finalizar\s+repliegue/i.test(t)) b.style.display = (rol === "creador" || rol === "comandante") ? "" : "none";
+        });
+        aplicarReservaMapaRedi();
+    }
+
+    async function cargarBitacoraSesiones() {
+        const tb = document.getElementById("tablaBitacoraSesiones");
+        if (!tb || !["creador", "comandante"].includes(credencialesSesion?.rolReal || "")) return;
+        try {
+            const r = await fetch("/api/repliegue/sesiones/bitacora");
+            const d = await r.json();
+            if (!r.ok || !Array.isArray(d.registros)) return;
+            tb.innerHTML = d.registros.map(s =>
+                `<tr><td><b>${s.nombres} ${s.apellidos}</b><br><small style="color:#7dd3fc;">C.I.: ${s.cedula}</small></td>` +
+                `<td>${s.jerarquia}</td>` +
+                `<td><b>${s.rol_etiqueta}</b><br><small>${s.usuario} • ${s.redi}</small></td>` +
+                `<td><b>${s.fechaHora}</b><br><small>${s.dispositivo}</small></td></tr>`
+            ).join("");
+        } catch (_) {}
+    }
+
+    window.aplicarPermisosPorRol = function() {
+        const rol = credencialesSesion ? credencialesSesion.rolReal : "invitado";
+        const esCreador = rol === "creador", esCmdte = rol === "comandante";
+        const es2do = rol === "segundo_comandante", esSala = rol === "sala_situacional";
+        const editaCentral = esCreador || esCmdte;
+        const esCentral = editaCentral || es2do || esSala;
+
+        document.body.classList.toggle("utee-modo-solo-lectura", es2do);
+
+        const badge = document.getElementById("badgeRolUI");
+        const sesTxt = document.getElementById("sesionActivaTxt");
+        if (badge && credencialesSesion) {
+            badge.innerText = esCreador ? "CREADORA"
+                : (esCmdte ? "COMANDANTE"
+                : (es2do ? "SEGUNDO COMANDANTE"
+                : (esSala ? "SALA SITUACIONAL" : perfilSesion.redi.toUpperCase())));
+        }
+        if (sesTxt && credencialesSesion) {
+            sesTxt.innerText = `${perfilSesion.jerarquia} ${perfilSesion.nombres} (${credencialesSesion.usuario.toUpperCase()})`;
+        }
+
+        const mostrar = (id, cond, disp = "list-item") => { const el = document.getElementById(id); if (el) el.style.display = cond ? disp : "none"; };
+        mostrar("menuInv", editaCentral || es2do);
+        mostrar("menuProg", esCentral);
+        mostrar("menuAud", editaCentral);
+        mostrar("menuRep", !es2do);
+        mostrar("btnReiniciarKpi", esCreador, "inline-block");
+        mostrar("formRegistroSaludBox", editaCentral, "block");
+        mostrar("formRegistroSenBox", editaCentral, "block");
+        mostrar("formFamiliaBox", editaCentral || esSala, "block");
+        mostrar("btnEnviarParteTelegram", editaCentral || esSala, "inline-flex");
+
+        const liArch = document.getElementById("navArchivarMes")?.parentElement;
+        if (liArch) liArch.style.display = editaCentral ? "list-item" : "none";
+
+        aplicarVistaSoloLecturaInventario();
+        filtrarBotonesRepliegue();
+        if (editaCentral) cargarBitacoraSesiones();
+    };
+
+    const _origVista = window.cambiarVista;
+    window.cambiarVista = function(vista) {
+        const rol = credencialesSesion ? credencialesSesion.rolReal : "invitado";
+        if (vista === "sesiones" && !["creador", "comandante"].includes(rol)) return alert("Exclusivo para Comandante y Creadora.");
+        if (vista === "inventario" && !["creador", "comandante", "segundo_comandante"].includes(rol)) return alert("Reservado para Nivel Comando.");
+        if (vista === "reporte" && rol === "segundo_comandante") return alert("Perfil Segundo Comandante en Modo Solo Lectura.");
+        if (vista === "programados" && rol === "redi") return alert("Exclusivo de Nivel Central y Sala Situacional.");
+
+        const prev = perfilSesion.rol;
+        if (rol === "segundo_comandante") perfilSesion.rol = "comandante";
+        let r;
+        try { r = typeof _origVista === "function" ? _origVista(vista) : undefined; } finally { perfilSesion.rol = prev; }
+
+        if (vista === "inventario") {
+            if (typeof renderizarInventario === "function") { try { renderizarInventario(); } catch (_) {} }
+            aplicarVistaSoloLecturaInventario();
+        }
+        if (vista === "sesiones") cargarBitacoraSesiones();
+        return r;
+    };
+
+    const overlay = document.createElement("div");
+    overlay.id = "pantalla-bloqueo-sesion-utee";
+    overlay.style.cssText = "position:fixed;inset:0;background:radial-gradient(circle at top,#101c34 0%,#060911 100%);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:18px;";
+    overlay.innerHTML = `
+        <div style="background:#0d1424;border:1px solid #243b63;border-radius:12px;width:100%;max-width:470px;padding:22px;box-shadow:0 18px 50px rgba(0,0,0,0.85);">
+            <div style="text-align:center;margin-bottom:14px;">
+                <img src="escudo.jpg" alt="UTEE" style="width:62px;height:62px;object-fit:contain;margin-bottom:6px;" onerror="this.style.display='none'">
+                <div style="font-size:0.68rem;color:#00a8ff;font-weight:800;">UNIDAD DE TAREA ESPECIAL DE EMERGENCIAS</div>
+                <h2 style="font-size:0.96rem;color:#fff;margin-top:3px;">CONTROL DE ACCESO E IDENTIFICACIÓN</h2>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:10px;">
+                <div>
+                    <label style="display:block;font-size:0.64rem;color:#7dd3fc;font-weight:700;margin-bottom:4px;">PERFIL / USUARIO</label>
+                    <select id="loginUteeUsuario">
+                        <option value="creadora">Creadora del Sistema</option>
+                        <option value="comandante">Comandante</option>
+                        <option value="segundo_comandante">Segundo Comandante</option>
+                        <option value="sala_situacional">Sala Situacional</option>
+                        <option value="redi_capital">REDI Capital</option>
+                        <option value="redi_central">REDI Central</option>
+                        <option value="redi_llanos">REDI Los Llanos</option>
+                        <option value="redi_occidental">REDI Occidental</option>
+                        <option value="redi_andes">REDI Los Andes</option>
+                        <option value="redi_oriental">REDI Oriental</option>
+                        <option value="redi_guayana">REDI Guayana</option>
+                        <option value="redi_maritima">REDI Marítima e Insular</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="display:block;font-size:0.64rem;color:#7dd3fc;font-weight:700;margin-bottom:4px;">CONTRASEÑA / CLAVE</label>
+                    <div style="position:relative;display:flex;align-items:center;">
+                        <input type="password" id="loginUteeClave" placeholder="Escriba la clave..." autocomplete="off" style="padding-right:34px !important;">
+                        <button type="button" id="btnVerClaveUtee" style="position:absolute;right:6px;background:transparent;border:none;color:#7dd3fc;cursor:pointer;">👁</button>
+                    </div>
+                </div>
+            </div>
+            <div style="font-size:0.65rem;color:#ffab00;font-weight:800;margin-bottom:6px;">DATOS DEL RESPONSABLE EN ESTE DISPOSITIVO</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:9px;">
+                <input type="text" id="loginUteeJerarquia" placeholder="Grado / Jerarquía">
+                <input type="text" id="loginUteeCedula" placeholder="Cédula de identidad">
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:10px;">
+                <input type="text" id="loginUteeNombres" placeholder="Nombres...">
+                <input type="text" id="loginUteeApellidos" placeholder="Apellidos...">
+            </div>
+            <div id="loginUteeError" style="color:#ff6b6b;font-size:0.74rem;min-height:18px;margin-bottom:8px;font-weight:600;"></div>
+            <button type="button" id="btnIngresarSalaUTEE" class="btn-action" style="width:100%;padding:11px;font-weight:800;cursor:pointer;">
+                <i class="fas fa-lock-open"></i> Validar Credencial e Ingresar
+            </button>
+        </div>`;
+    document.body.appendChild(overlay);
+
+    ["keydown", "keypress", "keyup"].forEach(ev => overlay.addEventListener(ev, e => {
+        e.stopPropagation();
+        if (ev === "keydown" && e.key === "Enter") { e.preventDefault(); enviarLogin(); }
+    }));
+    document.getElementById("btnVerClaveUtee").onclick = () => {
+        const i = document.getElementById("loginUteeClave");
+        i.type = (i.type === "password") ? "text" : "password";
+    };
+
+    function activarSesion(s) {
+        credencialesSesion = s;
+        perfilSesion = {
+            nombres: s.nombres, apellidos: s.apellidos, jerarquia: s.jerarquia,
+            rol: ["creador", "comandante"].includes(s.rolReal) ? "comandante" : (s.rolReal === "redi" ? "redi" : "sala"),
+            rolReal: s.rolReal, redi: s.redi, esDisenador: s.rolReal === "creador"
+        };
+        overlay.style.display = "none";
+        window.aplicarPermisosPorRol();
+        window.cambiarVista("dashboard");
+        if (typeof map !== "undefined" && map) setTimeout(() => map.invalidateSize(), 200);
+    }
+
+    async function enviarLogin() {
+        const err = document.getElementById("loginUteeError");
+        const btn = document.getElementById("btnIngresarSalaUTEE");
+        const usuario = document.getElementById("loginUteeUsuario").value;
+        const password = document.getElementById("loginUteeClave").value.trim();
+        const jerarquia = document.getElementById("loginUteeJerarquia").value.trim();
+        const cedula = document.getElementById("loginUteeCedula").value.trim();
+        const nombres = document.getElementById("loginUteeNombres").value.trim();
+        const apellidos = document.getElementById("loginUteeApellidos").value.trim();
+
+        if (!password || !jerarquia || !cedula || !nombres || !apellidos) {
+            err.textContent = "⚠️ Complete clave, grado, cédula, nombres y apellidos.";
+            return;
+        }
+        err.textContent = "";
+        btn.disabled = true;
+
+        let gps = null;
+        if (usuario.startsWith("redi_")) {
+            btn.textContent = "Verificando ubicación GPS en REDI...";
+            gps = await new Promise(res => navigator.geolocation
+                ? navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }), () => res(null), { enableHighAccuracy: true, timeout: 10000 })
+                : res(null));
+        }
+
+        try {
+            const r = await _fetchOrig("/api/repliegue/sesiones/login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    usuario, password, jerarquia, nombres, apellidos, cedula,
+                    dispositivo_id: obtenerIdDispositivo(),
+                    lat: gps ? gps.lat : null, lng: gps ? gps.lng : null, precision_gps_m: gps ? gps.acc : null
+                })
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.ok) {
+                err.textContent = "⛔ " + (d.detail || "Credencial incorrecta.");
+                return;
+            }
+            const ses = {
+                usuario: d.perfil.usuario, clave: password, rolReal: d.perfil.rol,
+                redi: d.perfil.redi, etiqueta: d.perfil.etiqueta,
+                jerarquia: d.perfil.jerarquia, nombres: d.perfil.nombres, apellidos: d.perfil.apellidos, cedula: d.perfil.cedula
+            };
+            sessionStorage.setItem(CLAVE_SESION_TAB, JSON.stringify(ses));
+            document.getElementById("loginUteeClave").value = "";
+            activarSesion(ses);
+        } catch (_) {
+            err.textContent = "⚠️ Verifique que python app.py esté encendido en la Terminal.";
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = "<i class='fas fa-lock-open'></i> Validar Credencial e Ingresar";
+        }
+    }
+    document.getElementById("btnIngresarSalaUTEE").onclick = enviarLogin;
+
+    document.addEventListener("click", (e) => {
+        const b = e.target.closest(".auth-bar button");
+        if (b && b.id !== "btnRelevoGuardiaManualUtee" && !overlay.contains(b)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (credencialesSesion && !confirm("¿Cerrar sesión actual para cambiar de usuario?")) return;
+            sessionStorage.removeItem(CLAVE_SESION_TAB);
+            credencialesSesion = null;
+            overlay.style.display = "flex";
+        }
+    }, true);
+
+    const btnTopAuth = document.querySelector(".auth-bar button");
+    if (btnTopAuth && btnTopAuth.id !== "btnRelevoGuardiaManualUtee") {
+        btnTopAuth.innerHTML = "<i class='fas fa-sign-out-alt'></i> Cambiar Usuario / Salir";
+    }
+
+    try {
+        const prev = JSON.parse(sessionStorage.getItem(CLAVE_SESION_TAB) || "null");
+        if (prev?.usuario && prev?.clave) activarSesion(prev);
+    } catch (_) {}
+})();
+</script>
 </body>
 </html>
