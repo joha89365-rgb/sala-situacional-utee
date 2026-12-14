@@ -128,7 +128,7 @@
 
         .kpi-header-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
         .kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
-        .kpi-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 11px; }
+        .kpi-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 11px; cursor: pointer; }
         .kpi-card span { font-size: 0.68rem; color: var(--text-muted); font-weight: 700; display: block; margin-bottom: 4px; }
         .kpi-card strong { font-size: 1.35rem; font-weight: 800; }
 
@@ -154,10 +154,6 @@
         .panel-box { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
         .panel-header { font-size: 0.78rem; font-weight: 700; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; color: #ffffff; }
 
-        .api-monitor-grid { display: grid; grid-template-columns: 1fr; gap: 6px; }
-        .api-badge { background: #070b14; border: 1px solid var(--border-color); padding: 7px 9px; border-radius: 6px; font-size: 0.72rem; display: flex; justify-content: space-between; align-items: center; }
-        .api-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; background: var(--accent-green); }
-
         #map { height: 320px; min-height: 320px; width: 100%; border-radius: 8px; border: 1px solid #263248; background-color: #090e1a; z-index: 1; }
 
         .caja-registros-dia { background: #091020; border: 1px solid var(--border-color); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
@@ -176,14 +172,6 @@
         .view-section { display: none; }
         .view-section.active-view { display: block; }
 
-        .inventory-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.78rem; }
-        .inventory-table th, .inventory-table td { padding: 8px 9px; text-align: left; border-bottom: 1px solid var(--border-color); }
-        .inventory-table th { color: var(--text-muted); font-size: 0.65rem; text-transform: uppercase; }
-        .badge-stock { padding: 2px 7px; border-radius: 4px; font-size: 0.64rem; font-weight: 800; }
-        .badge-optimal { background: rgba(0,230,118,0.15); color: var(--accent-green); }
-        .badge-critical { background: rgba(255,23,68,0.18); color: var(--accent-red); }
-
-        /* Ficha oscura compacta sin borde blanco */
         .leaflet-popup-content-wrapper {
             background: #0a1222 !important;
             color: #e2e8f0 !important;
@@ -276,7 +264,7 @@
             <div class="brand-section">
                 <img src="escudo.jpg" alt="Escudo UTEE" class="escudo-img" onerror="this.style.display='none'">
                 <span class="badge-role" id="badgeRolUI">SALA SITUACIONAL</span>
-                <div class="unit-title">UTEE • MODO MÓVIL LIGERO</div>
+                <div class="unit-title">UTEE • MODO MÓVIL SINCRONIZADO</div>
             </div>
             <ul class="nav-menu">
                 <li><a onclick="cambiarVista('dashboard')" class="nav-item active" id="navDash"><span class="nav-item-left"><i class="fas fa-chart-pie"></i> Dashboard Principal</span></a></li>
@@ -300,11 +288,11 @@
         <header class="top-header">
             <div class="header-titles">
                 <h1>SALA SITUACIONAL UTEE • GRAN MARISCAL DE AYACUCHO ANTONIO JOSÉ DE SUCRE</h1>
-                <p id="subtituloTerritorioHeader">Monitoreo Operativo Móvil • Actuales y Registrados</p>
+                <p id="subtituloTerritorioHeader">Sincronizado con PC • Solo se alertan eventos actuales (<= 15 min)</p>
             </div>
             <div class="auth-bar" id="authBarMovil">
                 <span style="font-size:0.7rem;color:var(--text-muted);">SESIÓN: <strong id="sesionActivaTxt" style="color:#fff;">---</strong></span>
-                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;" id="controlesGuardiaYSalirMovil">
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                     <button type="button" id="btnRelevoGuardiaManualMovil" style="display:none;background:rgba(255,171,0,0.16);color:#fde047;border-color:rgba(255,171,0,0.55);" onclick="ejecutarRelevoManualMovil()">
                         <i class="fas fa-user-clock"></i> Relevo 09:00
                     </button>
@@ -322,29 +310,47 @@
                 <span style="font-size:0.68rem;color:var(--accent-green);font-weight:700;" id="syncTimer">SINC: ACTIVO</span>
             </div>
 
+            <!-- 4 BOTONES / KPIS ORIGINALES DE IMPACTO -->
             <section class="kpi-grid" id="kpiBarraFija">
-                <div class="kpi-card" onclick="abrirHistorialCategoria('SISMO')"><span>SISMOS</span><strong class="text-yellow" id="kpiSismos">0</strong></div>
-                <div class="kpi-card" onclick="abrirHistorialCategoria('TERREMOTO')"><span>TERREMOTOS</span><strong class="text-red" id="kpiTerremotos">0</strong></div>
-                <div class="kpi-card" onclick="abrirHistorialCategoria('INUNDACIÓN')"><span>INUNDACIONES</span><strong class="text-blue" id="kpiInundaciones">0</strong></div>
-                <div class="kpi-card" onclick="abrirHistorialCategoria('INCENDIO')"><span>INCENDIOS</span><strong class="text-green" id="kpiIncendios">0</strong></div>
+                <div class="kpi-card" onclick="abrirHistorialImpacto('LESIONADOS')">
+                    <span>LESIONADOS</span>
+                    <strong class="text-yellow" id="kpiLesionados">0</strong>
+                    <div class="event-tag-sub">Ver registros ▸</div>
+                </div>
+                <div class="kpi-card" onclick="abrirHistorialImpacto('FALLECIDOS')">
+                    <span>FALLECIDOS</span>
+                    <strong class="text-red" id="kpiFallecidos">0</strong>
+                    <div class="event-tag-sub">Ver registros ▸</div>
+                </div>
+                <div class="kpi-card" onclick="abrirHistorialImpacto('DAMNIFICADOS')">
+                    <span>DAMNIFICADOS</span>
+                    <strong class="text-blue" id="kpiDamnificados">0</strong>
+                    <div class="event-tag-sub">Ver registros ▸</div>
+                </div>
+                <div class="kpi-card" onclick="abrirHistorialImpacto('INFRAESTRUCTURAS')">
+                    <span>INFRAESTRUCTURAS</span>
+                    <strong class="text-green" id="kpiInfra">0</strong>
+                    <div class="event-tag-sub">Ver registros ▸</div>
+                </div>
             </section>
 
+            <!-- ETIQUETAS DE EVENTOS SINCRONIZADAS CON PC (1M) -->
             <section class="status-grid" id="etiquetasEventosGrid">
-                <div class="event-tag-card" onclick="abrirHistorialCategoria('SISMO')"><i class="fas fa-wave-square text-yellow"></i><h4>SISMOS</h4><div class="state text-green" id="statusSismo">0 REG.</div><div class="event-tag-sub">Ver registros ▸</div></div>
-                <div class="event-tag-card" onclick="abrirHistorialCategoria('TERREMOTO')"><i class="fas fa-house-damage text-red"></i><h4>TERREMOTOS</h4><div class="state text-green" id="statusTerremoto">0 REG.</div><div class="event-tag-sub">Ver registros ▸</div></div>
-                <div class="event-tag-card" onclick="abrirHistorialCategoria('TSUNAMI')"><i class="fas fa-water text-blue"></i><h4>TSUNAMIS</h4><div class="state text-green" id="statusTsunami">0 REG.</div><div class="event-tag-sub">Ver registros ▸</div></div>
-                <div class="event-tag-card" onclick="abrirHistorialCategoria('ONDAS / VAGUADAS')"><i class="fas fa-cloud-showers-heavy text-blue"></i><h4>ONDAS / VAGUADAS</h4><div class="state text-green" id="statusOndas">0 REG.</div><div class="event-tag-sub">Ver registros ▸</div></div>
-                <div class="event-tag-card" onclick="abrirHistorialCategoria('INUNDACIÓN')"><i class="fas fa-house-flood-water text-blue"></i><h4>INUNDACIONES</h4><div class="state text-green" id="statusInundacion">0 REG.</div><div class="event-tag-sub">Ver registros ▸</div></div>
-                <div class="event-tag-card" onclick="abrirHistorialCategoria('DESLIZAMIENTO')"><i class="fas fa-hill-rockslide text-yellow"></i><h4>DESLIZAMIENTOS</h4><div class="state text-green" id="statusDeslizamiento">0 REG.</div><div class="event-tag-sub">Ver registros ▸</div></div>
-                <div class="event-tag-card" onclick="abrirHistorialCategoria('INCENDIO')"><i class="fas fa-fire text-red"></i><h4>INCENDIOS</h4><div class="state text-green" id="statusIncendio">0 REG.</div><div class="event-tag-sub">Ver registros ▸</div></div>
-                <div class="event-tag-card" onclick="abrirHistorialCategoria('CLIMA / EL NIÑO')"><i class="fas fa-temperature-high text-yellow"></i><h4>CLIMA / EL NIÑO</h4><div class="state text-yellow" id="statusNino">VIGILANCIA</div><div class="event-tag-sub">Ver registros ▸</div></div>
-                <div class="event-tag-card" onclick="abrirHistorialCategoria('VOLCÁN')"><i class="fas fa-volcano text-red"></i><h4>VOLCANES</h4><div class="state text-green" id="statusVolcan">0 REG.</div><div class="event-tag-sub">Ver registros ▸</div></div>
+                <div class="event-tag-card" onclick="abrirHistorialCategoria('SISMO')"><i class="fas fa-wave-square text-yellow"></i><h4>SISMOS</h4><div class="state text-green" id="statusSismo">0 REGISTROS (1M)</div><div class="event-tag-sub">Ver hasta 1 mes ▸</div></div>
+                <div class="event-tag-card" onclick="abrirHistorialCategoria('TERREMOTO')"><i class="fas fa-house-damage text-red"></i><h4>TERREMOTOS</h4><div class="state text-green" id="statusTerremoto">0 REGISTROS (1M)</div><div class="event-tag-sub">Ver hasta 1 mes ▸</div></div>
+                <div class="event-tag-card" onclick="abrirHistorialCategoria('TSUNAMI')"><i class="fas fa-water text-blue"></i><h4>TSUNAMIS</h4><div class="state text-green" id="statusTsunami">0 REGISTROS (1M)</div><div class="event-tag-sub">Ver hasta 1 mes ▸</div></div>
+                <div class="event-tag-card" onclick="abrirHistorialCategoria('ONDAS / VAGUADAS')"><i class="fas fa-cloud-showers-heavy text-blue"></i><h4>ONDAS / VAGUADAS</h4><div class="state text-green" id="statusOndas">0 REGISTROS (1M)</div><div class="event-tag-sub">Ver hasta 1 mes ▸</div></div>
+                <div class="event-tag-card" onclick="abrirHistorialCategoria('INUNDACIÓN')"><i class="fas fa-house-flood-water text-blue"></i><h4>INUNDACIONES</h4><div class="state text-green" id="statusInundacion">0 REGISTROS (1M)</div><div class="event-tag-sub">Ver hasta 1 mes ▸</div></div>
+                <div class="event-tag-card" onclick="abrirHistorialCategoria('DESLIZAMIENTO')"><i class="fas fa-hill-rockslide text-yellow"></i><h4>DESLIZAMIENTOS</h4><div class="state text-green" id="statusDeslizamiento">0 REGISTROS (1M)</div><div class="event-tag-sub">Ver hasta 1 mes ▸</div></div>
+                <div class="event-tag-card" onclick="abrirHistorialCategoria('INCENDIO')"><i class="fas fa-fire text-red"></i><h4>INCENDIOS</h4><div class="state text-green" id="statusIncendio">0 REGISTROS (1M)</div><div class="event-tag-sub">Ver hasta 1 mes ▸</div></div>
+                <div class="event-tag-card" onclick="abrirHistorialCategoria('CLIMA / EL NIÑO')"><i class="fas fa-temperature-high text-yellow"></i><h4>CLIMA / EL NIÑO</h4><div class="state text-yellow" id="statusNino">VIGILANCIA</div><div class="event-tag-sub">Ver hasta 1 mes ▸</div></div>
+                <div class="event-tag-card" onclick="abrirHistorialCategoria('VOLCÁN')"><i class="fas fa-volcano text-red"></i><h4>VOLCANES</h4><div class="state text-green" id="statusVolcan">0 REGISTROS (1M)</div><div class="event-tag-sub">Ver hasta 1 mes ▸</div></div>
                 <div class="event-tag-card" onclick="cambiarVista('sen')"><i class="fas fa-bolt text-yellow"></i><h4>SUBESTACIONES SEN</h4><div class="state text-green" id="statusSen">100% OPERATIVO</div><div class="event-tag-sub">Ver SEN ▸</div></div>
             </section>
 
             <div class="panel-box">
                 <div class="panel-header">
-                    <span><i class="fas fa-volume-up text-blue"></i> LOCUCIÓN SECUENCIAL UTEE</span>
+                    <span><i class="fas fa-volume-up text-blue"></i> LOCUCIÓN DE ALERTAS ACTUALES</span>
                     <span id="estadoVozMovil" style="font-size:0.68rem;color:var(--accent-green);font-weight:800;">EN ESPERA</span>
                 </div>
                 <div id="mottoVozMovil" style="font-size:0.76rem;color:#cbd5e1;">"Segundos para actuar... Vidas para salvar."</div>
@@ -354,7 +360,7 @@
                 <div class="panel-box">
                     <div class="panel-header">
                         <span><i class="fas fa-globe-americas text-blue"></i> GEOINT MÓVIL</span>
-                        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;" id="barraAccionesMapaMovil">
+                        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                             <span style="font-size:0.68rem;color:var(--accent-green);" id="mapStatus">● VENEZUELA</span>
                             <button type="button" class="btn-mini" onclick="verInternacionalesEnMapa()">Ver Int.</button>
                             <button type="button" class="btn-mini" onclick="centrarMapaVenezuela()">Venezuela</button>
@@ -365,7 +371,7 @@
                     <div id="avisoMapaRestringidoMovil">
                         <div style="font-size:1.3rem;">🔒</div>
                         <div style="font-size:0.82rem;font-weight:800;color:#ffab00;">VISUALIZACIÓN DE MAPA RESERVADA</div>
-                        <div style="font-size:0.72rem;color:#94a3b8;">Habilitado para Creadora, Comandante y Sala Situacional.</div>
+                        <div style="font-size:0.72rem;color:#94a3b8;">Habilitado para Creadora, Comandante, Segundo Comandante y Sala Situacional.</div>
                     </div>
                 </div>
             </section>
@@ -388,7 +394,7 @@
         <!-- REPORTE -->
         <div id="viewReporte" class="view-section">
             <div class="panel-box">
-                <div class="panel-header"><span><i class="fas fa-file-medical text-blue"></i> EMITIR REPORTE EN SALA</span></div>
+                <div class="panel-header"><span><i class="fas fa-file-medical text-blue"></i> EMITIR REPORTE ACTUAL EN SALA</span></div>
                 <div id="cintilloJurisdiccionMovil" style="display:none;background:#0a223d;border:1px solid #00a8ff;color:#bae6fd;padding:8px 10px;border-radius:7px;font-size:0.72rem;font-weight:700;margin-bottom:10px;"></div>
 
                 <label style="font-size:0.68rem;color:#38bdf8;font-weight:800;">ÁMBITO</label>
@@ -428,6 +434,15 @@
                 <label style="font-size:0.68rem;color:var(--text-muted);">MAGNITUD / ALERTA</label>
                 <input type="text" id="repMagnitud" class="form-control" placeholder="Ej. M 4.5 / Alerta Amarilla">
 
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <input type="number" id="repLesionados" class="form-control" value="0" min="0" placeholder="Lesionados">
+                    <input type="number" id="repFallecidos" class="form-control" value="0" min="0" placeholder="Fallecidos">
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <input type="number" id="repDamnificados" class="form-control" value="0" min="0" placeholder="Damnificados">
+                    <input type="number" id="repInfra" class="form-control" value="0" min="0" placeholder="Infraestructuras">
+                </div>
+
                 <button type="button" class="btn-mini" style="width:100%;margin-bottom:10px;padding:9px;" onclick="obtenerGpsReporteMovil()">
                     <i class="fas fa-location-crosshairs"></i> Usar Coordenadas GPS Actuales
                 </button>
@@ -446,23 +461,23 @@
         <div id="viewCompendio" class="view-section">
             <div class="panel-box">
                 <div class="panel-header">
-                    <span><i class="fas fa-book text-blue"></i> COMPENDIO DE EVENTOS REGISTRADOS</span>
+                    <span><i class="fas fa-book text-blue"></i> COMPENDIO DE EVENTOS (REGISTRADOS)</span>
                     <input type="text" id="buscarCompendioMovil" class="form-control" style="max-width:210px;margin-bottom:0;min-height:36px;font-size:0.8rem;" placeholder="Buscar lugar o evento..." oninput="renderizarCompendioMovil()">
                 </div>
                 <div id="listaCompendioMovil"></div>
             </div>
         </div>
 
-        <!-- REDSALUD / SEN / INVENTARIO / CORTES / FAMILIA / SESIONES -->
-        <div id="viewSanitaria" class="view-section"><div class="panel-box"><div class="panel-header"><span>REDSALUD</span></div><div id="contenidoSanitariaMovil">Enlace sanitario activo.</div></div></div>
-        <div id="viewSen" class="view-section"><div class="panel-box"><div class="panel-header"><span>SUBESTACIONES SEN</span></div><div id="contenidoSenMovil">Sistema Eléctrico Nacional en monitoreo.</div></div></div>
-        <div id="viewInventario" class="view-section"><div class="panel-box"><div class="panel-header"><span>INVENTARIO Y AYUDAS</span></div><div id="contenidoInventarioMovil">Control de suministros UTEE.</div></div></div>
+        <!-- MÓDULOS SECUNDARIOS -->
+        <div id="viewSanitaria" class="view-section"><div class="panel-box"><div class="panel-header"><span>REDSALUD</span></div><div id="contenidoSanitariaMovil">Red sanitaria en monitoreo.</div></div></div>
+        <div id="viewSen" class="view-section"><div class="panel-box"><div class="panel-header"><span>SUBESTACIONES SEN</span></div><div id="contenidoSenMovil">Sistema Eléctrico Nacional operativo.</div></div></div>
+        <div id="viewInventario" class="view-section"><div class="panel-box"><div class="panel-header"><span>INVENTARIO Y AYUDAS</span></div><div id="contenidoInventarioMovil">Suministros UTEE en control.</div></div></div>
         <div id="viewProgramados" class="view-section"><div class="panel-box"><div class="panel-header"><span>CORTES 06:00 / 21:00</span></div><div id="contenidoProgramadosMovil">Partes programados de guardia.</div></div></div>
         <div id="viewFamilia" class="view-section"><div class="panel-box"><div class="panel-header"><span>CANJE Y FAMILIA SEGURA</span></div><div id="contenidoFamiliaMovil">Registro y reunificación familiar.</div></div></div>
         <div id="viewSesiones" class="view-section"><div class="panel-box"><div class="panel-header"><span>SESIONES Y REDI</span></div><div id="contenidoSesionesMovil">Auditoría de accesos operativos.</div></div></div>
     </main>
 
-    <!-- MODAL DETALLE POR CATEGORÍA -->
+    <!-- MODAL DETALLE POR CATEGORÍA O IMPACTO -->
     <div id="modal-historial-movil" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.82);z-index:2147483500;padding:14px;align-items:center;justify-content:center;">
         <div style="background:#0b1220;border:1px solid #1e293b;border-radius:10px;width:100%;max-width:540px;max-height:82vh;display:flex;flex-direction:column;overflow:hidden;">
             <div style="padding:12px 14px;border-bottom:1px solid #1e293b;display:flex;justify-content:space-between;align-items:center;">
@@ -533,13 +548,17 @@
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
-    (function motorMovilLigeroUTEE() {
+    (function motorMovilSincronizadoUTEE() {
         const CLAVE_SESION = "utee_sesion_activa_v4";
         const CLAVE_DISP = "utee_id_dispositivo_v1";
         const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
-        const CLAVE_HUELLAS_ALERTA = "utee_mov_huellas_alerta_v1";
-        const CLAVE_HUELLAS_TG = "utee_mov_huellas_tg_v1";
+        const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+        const CLAVE_MODELO = "utee_modelo_central_v1";
+        const CLAVE_HUELLAS_ALERTA = "utee_mov_huellas_alerta_v2";
+        const CLAVE_HUELLAS_TG = "utee_mov_huellas_tg_v2";
+        const CLAVE_HUELLAS_VOZ = "utee_mov_huellas_voz_v2";
         const VENTANA_ACTUAL_MS = 15 * 60 * 1000;
+        const UN_MES_MS = 30 * 24 * 60 * 60 * 1000;
 
         const ICONOS_MAPA = {
             "SISMO":            { fa: "fa-wave-square",         color: "#ffab00", bg: "#422006", label: "Sismo" },
@@ -599,6 +618,8 @@
         let ambitoFiltro = "TODOS";
         let ordenRecientes = true;
         let eventosCache = [];
+        let incidentesImpacto = [];
+        let cargaInicialTerminada = false;
         const colaVoz = [];
         let hablandoVoz = false;
 
@@ -607,12 +628,13 @@
             catch (_) { return new Set(); }
         }
         function guardarSet(clave, setObj) {
-            try { localStorage.setItem(clave, JSON.stringify(Array.from(setObj).slice(-700))); }
+            try { localStorage.setItem(clave, JSON.stringify(Array.from(setObj).slice(-800))); }
             catch (_) {}
         }
 
         const huellasAlerta = leerSet(CLAVE_HUELLAS_ALERTA);
         const huellasTg = leerSet(CLAVE_HUELLAS_TG);
+        const huellasVoz = leerSet(CLAVE_HUELLAS_VOZ);
 
         function obtenerIdDisp() {
             let id = localStorage.getItem(CLAVE_DISP);
@@ -643,12 +665,32 @@
             return (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) ? [la, lo] : null;
         }
 
+        function parsearTimestampReal(ev) {
+            const candidatos = [ev?.timestampMs, ev?.ts, ev?.timeMs, ev?.time];
+            for (const c of candidatos) {
+                if (typeof c === "number" && Number.isFinite(c) && c > 946684800000) return c;
+                if (typeof c === "string" && c.trim()) {
+                    const num = Number(c.trim());
+                    if (Number.isFinite(num) && num > 946684800000) return num;
+                    const p = Date.parse(c.trim());
+                    if (Number.isFinite(p) && p > 946684800000) return p;
+                }
+            }
+            if (typeof ev?.fechaISO === "string" && /^\d{4}-\d{2}-\d{2}$/.test(ev.fechaISO.trim())) {
+                const h = (typeof ev.hora === "string" && /^\d{2}:\d{2}/.test(ev.hora.trim())) ? ev.hora.trim().slice(0, 5) : "12:00";
+                const p = Date.parse(`${ev.fechaISO.trim()}T${h}:00-04:00`);
+                if (Number.isFinite(p) && p > 946684800000) return p;
+            }
+            return 0;
+        }
+
         function normalizarEvento(ev) {
             if (!ev || typeof ev !== "object") return null;
             const par = extraerCoords(ev.coordenadas) || extraerCoords(ev.ubicacion);
             if (!par) return null;
-            const ts = Number(ev.timestampMs || 0);
-            if (!Number.isFinite(ts) || ts < 946684800000) return null;
+            const ts = parsearTimestampReal(ev);
+            if (!ts) return null;
+
             const cat = canonCat(ev.categoria, ev.titulo);
             const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(String(ev.ubicacion || "")) && !/^internacional/i.test(String(ev.ubicacion || "")));
             const dt = new Date(ts);
@@ -670,30 +712,60 @@
             };
         }
 
-        function cargarEventosLocales() {
+        function cargarDatosSincronizadosDePC() {
+            const lista = [];
+            [CLAVE_VIGENTES, CLAVE_COMPENDIO].forEach(k => {
+                try {
+                    const raw = JSON.parse(localStorage.getItem(k) || "[]");
+                    if (Array.isArray(raw)) raw.forEach(r => { const n = normalizarEvento(r); if (n) lista.push(n); });
+                } catch (_) {}
+            });
+            lista.sort((a, b) => b.timestampMs - a.timestampMs);
+            const vistos = new Set();
+            eventosCache = [];
+            for (const item of lista) {
+                const firma = `${item.categoria}|${item.lat.toFixed(1)},${item.lon.toFixed(1)}|${Math.floor(item.timestampMs / 900000)}`;
+                if (vistos.has(firma)) continue;
+                vistos.add(firma);
+                eventosCache.push(item);
+            }
+
             try {
-                const raw = JSON.parse(localStorage.getItem(CLAVE_VIGENTES) || "[]");
-                if (Array.isArray(raw)) {
-                    eventosCache = raw.map(normalizarEvento).filter(Boolean);
+                const mod = JSON.parse(localStorage.getItem(CLAVE_MODELO) || "null");
+                incidentesImpacto = Array.isArray(mod?.incidentes) ? mod.incidentes : [];
+            } catch (_) { incidentesImpacto = []; }
+        }
+
+        async function sincronizarConBackendYCompendio() {
+            if (window.location.protocol === "file:") return;
+            try {
+                const r = await fetch("/api/repliegue/compendio-eventos");
+                if (r.ok) {
+                    const d = await r.json().catch(() => ({}));
+                    if (Array.isArray(d?.eventos) && d.eventos.length) {
+                        const fusion = [...d.eventos, ...eventosCache].map(normalizarEvento).filter(Boolean);
+                        fusion.sort((a, b) => b.timestampMs - a.timestampMs);
+                        const vistos = new Set();
+                        const limpios = [];
+                        for (const it of fusion) {
+                            const f = `${it.categoria}|${it.lat.toFixed(1)},${it.lon.toFixed(1)}|${Math.floor(it.timestampMs / 900000)}`;
+                            if (!vistos.has(f)) { vistos.add(f); limpios.push(it); }
+                        }
+                        eventosCache = limpios.slice(0, 380);
+                        try { localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(eventosCache)); } catch (_) {}
+                    }
                 }
-            } catch (_) { eventosCache = []; }
+            } catch (_) {}
         }
 
-        function guardarEventoSeguro(ev) {
-            const norm = normalizarEvento(ev);
-            if (!norm) return null;
-            const idx = eventosCache.findIndex(x => x.id === norm.id);
-            if (idx >= 0) eventosCache[idx] = norm;
-            else eventosCache.unshift(norm);
-            eventosCache.sort((a, b) => b.timestampMs - a.timestampMs);
-            eventosCache = eventosCache.slice(0, 260);
-            try { localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(eventosCache)); } catch (_) {}
-            return norm;
+        function construirHuellaActual(norm) {
+            const bloque15m = Math.floor(norm.timestampMs / VENTANA_ACTUAL_MS);
+            return `${norm.categoria}|${norm.lat.toFixed(2)},${norm.lon.toFixed(2)}|${bloque15m}`;
         }
 
-        // Cola de voz secuencial sin interferencias
+        // Locución secuencial estricta: nunca habla de eventos pasados ni repite lo ya dicho
         function siguienteVoz() {
-            if (hablandoVoz || !colaVoz.length) {
+            if (hablandoVoz || !colaVoz.length || !sesionActiva) {
                 if (!colaVoz.length) {
                     const st = document.getElementById("estadoVozMovil");
                     if (st) { st.textContent = "EN ESPERA"; st.style.color = "var(--accent-green)"; }
@@ -705,9 +777,10 @@
             const frase = colaVoz.shift();
             const st = document.getElementById("estadoVozMovil");
             const mt = document.getElementById("mottoVozMovil");
-            if (st) { st.textContent = colaVoz.length ? `● NARRANDO (+${colaVoz.length})` : "● NARRANDO"; st.style.color = "var(--accent-yellow)"; }
+            if (st) { st.textContent = "● NARRANDO"; st.style.color = "var(--accent-yellow)"; }
             if (mt) mt.textContent = `"${frase}"`;
 
+            try { window.speechSynthesis.cancel(); } catch (_) {}
             const u = new SpeechSynthesisUtterance(frase);
             u.lang = "es-ES";
             u.rate = 1.0;
@@ -716,31 +789,31 @@
                 if (cerrado) return;
                 cerrado = true;
                 hablandoVoz = false;
-                setTimeout(siguienteVoz, 350);
+                setTimeout(siguienteVoz, 400);
             };
             u.onend = fin;
             u.onerror = fin;
-            setTimeout(fin, Math.max(3200, frase.length * 85 + 2000));
+            setTimeout(fin, Math.max(3000, frase.length * 85 + 1800));
             window.speechSynthesis.speak(u);
         }
 
-        window.enColarLocucionMovil = function(texto) {
-            const limp = String(texto || "").trim();
-            if (!limp || !sesionActiva) return;
-            colaVoz.push(limp);
+        function encolarVozUnica(huella, frase) {
+            if (!sesionActiva || !cargaInicialTerminada) return;
+            if (!frase || huellasVoz.has(huella)) return;
+            huellasVoz.add(huella);
+            guardarSet(CLAVE_HUELLAS_VOZ, huellasVoz);
+            colaVoz.length = 0;
+            colaVoz.push(frase);
             siguienteVoz();
-        };
+        }
 
-        // Enviar a Telegram solo si no se ha enviado la misma firma en los últimos 30 min
-        async function enviarTelegramSinRepetir(mensaje, esManual = false) {
-            if (window.location.protocol === "file:" || !mensaje) return;
-            const firma = mensaje.replace(/Hora:\s*[^\n]+/gi, "").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 180);
-            const bloque = Math.floor(Date.now() / (30 * 60 * 1000));
-            const clave = `${firma}|${bloque}`;
-            if (!esManual && huellasTg.has(clave)) return;
+        // Telegram sin repetir: nunca reenvía una alerta ya enviada en el mismo bloque
+        async function enviarTelegramUnico(huella, mensaje) {
+            if (window.location.protocol === "file:" || !mensaje || !sesionActiva || !cargaInicialTerminada) return;
+            const clave = `tg|${huella}`;
+            if (huellasTg.has(clave)) return;
             huellasTg.add(clave);
             guardarSet(CLAVE_HUELLAS_TG, huellasTg);
-
             try {
                 await fetch("/api/alerta-telegram", {
                     method: "POST",
@@ -750,25 +823,40 @@
             } catch (_) {}
         }
 
-        // Procesar evento: solo alerta si es ACTUAL (<= 15 min) o manual; los pasados se registran sin alertar
+        // Registra TODOS los eventos (actuales y pasados), pero SOLO alerta si ocurrieron en los últimos 15 min
         window.procesarEventoEntranteMovil = async function(rawEv, esManual = false) {
-            const norm = guardarEventoSeguro(rawEv);
+            const norm = normalizarEvento(rawEv);
             if (!norm) return;
 
+            const idx = eventosCache.findIndex(x => x.id === norm.id);
+            if (idx >= 0) eventosCache[idx] = norm;
+            else eventosCache.unshift(norm);
+            eventosCache.sort((a, b) => b.timestampMs - a.timestampMs);
+            eventosCache = eventosCache.slice(0, 380);
+            try { localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(eventosCache)); } catch (_) {}
+
             const antiguedadMs = Date.now() - norm.timestampMs;
-            const huella = `${norm.categoria}|${norm.lat.toFixed(2)},${norm.lon.toFixed(2)}|${Math.floor(norm.timestampMs / VENTANA_ACTUAL_MS)}`;
-            const esActual = esManual || (antiguedadMs >= 0 && antiguedadMs <= VENTANA_ACTUAL_MS && !huellasAlerta.has(huella));
+            const dentroDeVentanaActual = (antiguedadMs >= -60000 && antiguedadMs <= VENTANA_ACTUAL_MS);
+            const huella = construirHuellaActual(norm);
+            const yaAlertado = huellasAlerta.has(huella);
 
-            pintarMapaMovil();
-            renderizarTodoMovil();
+            // Marcar como ya visto cualquier evento que no sea actual o que ya existía antes de terminar la carga inicial
+            if (!cargaInicialTerminada || !dentroDeVentanaActual) {
+                huellasAlerta.add(huella);
+                guardarSet(CLAVE_HUELLAS_ALERTA, huellasAlerta);
+                return;
+            }
 
-            if (!esActual || !sesionActiva) return;
+            if (yaAlertado && !esManual) return;
 
             huellasAlerta.add(huella);
             guardarSet(CLAVE_HUELLAS_ALERTA, huellasAlerta);
 
-            const loc = `Reporte ${norm.ambito}, ${ICONOS_MAPA[norm.categoria]?.label || norm.categoria} en ${norm.ubicacion}, ${norm.magnitud}. Segundos para actuar... Vidas para salvar.`;
-            window.enColarLocucionMovil(loc);
+            pintarMapaMovil();
+            renderizarTodoMovil();
+
+            const frase = `Alerta actual: ${norm.ambito}, ${ICONOS_MAPA[norm.categoria]?.label || norm.categoria} en ${norm.ubicacion}, ${norm.magnitud}. Segundos para actuar... Vidas para salvar.`;
+            encolarVozUnica(huella, frase);
 
             const guardiaTxt = `${sesionActiva.jerarquia} • ${sesionActiva.nombres} ${sesionActiva.apellidos} (${sesionActiva.redi})`;
             const msgTg = [
@@ -780,10 +868,9 @@
                 `Fuente: ${norm.fuente}`,
                 `Hora: ${norm.fechaHoraStr}`
             ].join("\n");
-            await enviarTelegramSinRepetir(msgTg, esManual);
+            await enviarTelegramUnico(huella, msgTg);
         };
 
-        // Mapa con iconos Font Awesome iguales a los botones y ficha de 8 datos sin borde blanco
         function crearIconoFa(cat, esNac) {
             const cfg = ICONOS_MAPA[cat] || ICONOS_MAPA["SISMO"];
             return L.divIcon({
@@ -797,8 +884,7 @@
 
         function construirFicha8Datos(ev) {
             const cfg = ICONOS_MAPA[ev.categoria] || ICONOS_MAPA["SISMO"];
-            const esNac = ev.ambito === "Nacional";
-            const colAmb = esNac ? "#00e676" : "#38bdf8";
+            const colAmb = ev.ambito === "Nacional" ? "#00e676" : "#38bdf8";
             const esc = s => String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
             return `<div style="min-width:215px;max-width:265px;background:#0a1222;color:#e2e8f0;font-size:0.68rem;padding:3px;line-height:1.35;">` +
                 `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e3a5f;padding-bottom:4px;margin-bottom:5px;">` +
@@ -831,7 +917,7 @@
             const ocupados = new Set();
             let pintados = 0;
             for (const ev of eventosCache) {
-                if (pintados >= 70) break;
+                if (pintados >= 75) break;
                 const k = `${ev.lat.toFixed(2)},${ev.lon.toFixed(2)}`;
                 if (ocupados.has(k)) continue;
                 ocupados.add(k);
@@ -883,40 +969,44 @@
         };
 
         function renderizarTodoMovil() {
-            const filtrados = eventosCache.filter(ev => {
-                if (ambitoFiltro === "TODOS") return true;
-                return ev.ambito === ambitoFiltro;
-            });
-            const ordenados = ordenRecientes ? filtrados : [...filtrados].reverse();
-
             const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-            const nSismo = eventosCache.filter(e => e.categoria === "SISMO").length;
-            const nTerrem = eventosCache.filter(e => e.categoria === "TERREMOTO").length;
-            const nInund = eventosCache.filter(e => e.categoria === "INUNDACIÓN").length;
-            const nInc = eventosCache.filter(e => e.categoria === "INCENDIO").length;
-            const nTsun = eventosCache.filter(e => e.categoria === "TSUNAMI").length;
-            const nOnd = eventosCache.filter(e => e.categoria === "ONDAS / VAGUADAS").length;
-            const nDes = eventosCache.filter(e => e.categoria === "DESLIZAMIENTO").length;
-            const nVol = eventosCache.filter(e => e.categoria === "VOLCÁN").length;
 
-            setTxt("kpiSismos", String(nSismo));
-            setTxt("kpiTerremotos", String(nTerrem));
-            setTxt("kpiInundaciones", String(nInund));
-            setTxt("kpiIncendios", String(nInc));
-            setTxt("statusSismo", `${nSismo} REG.`);
-            setTxt("statusTerremoto", `${nTerrem} REG.`);
-            setTxt("statusTsunami", `${nTsun} REG.`);
-            setTxt("statusOndas", `${nOnd} REG.`);
-            setTxt("statusInundacion", `${nInund} REG.`);
-            setTxt("statusDeslizamiento", `${nDes} REG.`);
-            setTxt("statusIncendio", `${nInc} REG.`);
-            setTxt("statusVolcan", `${nVol} REG.`);
-            setTxt("contadorEventosFeed", String(ordenados.length));
+            // 1. Totales exactos de los 4 KPIs de impacto iguales a PC
+            const totImp = incidentesImpacto.reduce((acc, inc) => {
+                acc.les += Number(inc?.lesionados || 0);
+                acc.fal += Number(inc?.fallecidos || 0);
+                acc.dam += Number(inc?.damnificados || 0);
+                acc.inf += Number(inc?.infraestructuras || 0);
+                return acc;
+            }, { les: 0, fal: 0, dam: 0, inf: 0 });
+            setTxt("kpiLesionados", String(totImp.les));
+            setTxt("kpiFallecidos", String(totImp.fal));
+            setTxt("kpiDamnificados", String(totImp.dam));
+            setTxt("kpiInfra", String(totImp.inf));
+
+            // 2. Conteos de eventos (1M) sincronizados con PC
+            const vigentes1M = eventosCache.filter(e => (Date.now() - e.timestampMs) <= UN_MES_MS);
+            const porCat = (c) => vigentes1M.filter(e => e.categoria === c).length;
+            const fmtCat = (n) => `${n} ${n === 1 ? "REGISTRO (1M)" : "REGISTROS (1M)"}`;
+
+            setTxt("statusSismo", fmtCat(porCat("SISMO")));
+            setTxt("statusTerremoto", fmtCat(porCat("TERREMOTO")));
+            setTxt("statusTsunami", fmtCat(porCat("TSUNAMI")));
+            setTxt("statusOndas", fmtCat(porCat("ONDAS / VAGUADAS")));
+            setTxt("statusInundacion", fmtCat(porCat("INUNDACIÓN")));
+            setTxt("statusDeslizamiento", fmtCat(porCat("DESLIZAMIENTO")));
+            setTxt("statusIncendio", fmtCat(porCat("INCENDIO")));
+            setTxt("statusVolcan", fmtCat(porCat("VOLCÁN")));
             setTxt("pillCompendio", String(eventosCache.length));
+
+            // 3. Bitácora filtrada por ámbito y orden
+            const filtrados = eventosCache.filter(ev => ambitoFiltro === "TODOS" || ev.ambito === ambitoFiltro);
+            const ordenados = ordenRecientes ? filtrados : [...filtrados].reverse();
+            setTxt("contadorEventosFeed", String(ordenados.length));
 
             const cont = document.getElementById("listaEventosMovil");
             if (cont) {
-                const lotes = ordenados.slice(0, 45);
+                const lotes = ordenados.slice(0, 50);
                 const esc = s => String(s || "").replace(/</g, "&lt;");
                 cont.innerHTML = lotes.length ? lotes.map((ev, i) => {
                     const col = ev.ambito === "Nacional" ? "#00e676" : "#38bdf8";
@@ -927,7 +1017,7 @@
                         `</div>` +
                         `<div style="font-size:0.69rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(ev.ubicacion)} • <span style="color:#fde047;">${esc(ev.magnitud)}</span></div>` +
                     `</div>`;
-                }).join("") : `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">Sin eventos registrados en este filtro.</div>`;
+                }).join("") : `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">Sin eventos en este filtro.</div>`;
             }
 
             renderizarCompendioMovil();
@@ -963,40 +1053,52 @@
             renderizarTodoMovil();
         };
 
+        window.abrirHistorialImpacto = function(rubro) {
+            const modal = document.getElementById("modal-historial-movil");
+            const tit = document.getElementById("tituloModalMovil");
+            const cue = document.getElementById("cuerpoModalMovil");
+            if (!modal || !tit || !cue) return;
+            const mapCampo = { LESIONADOS: "lesionados", FALLECIDOS: "fallecidos", DAMNIFICADOS: "damnificados", INFRAESTRUCTURAS: "infraestructuras" };
+            const campo = mapCampo[rubro] || "lesionados";
+            tit.textContent = `${rubro} — Registros Operativos`;
+            const items = incidentesImpacto.filter(inc => Number(inc?.[campo] || 0) > 0);
+            const esc = s => String(s || "").replace(/</g, "&lt;");
+            cue.innerHTML = items.length ? items.map(inc =>
+                `<div class="utee-ev-row">` +
+                    `<div style="font-size:0.75rem;font-weight:700;color:#fff;">${esc(inc.tipo || "Reporte")} • ${rubro}: ${Number(inc[campo] || 0)}</div>` +
+                    `<div style="font-size:0.69rem;color:#94a3b8;margin-top:2px;">📍 ${esc(inc.ubicacion || "Venezuela")} • ${esc(inc.fecha_hora || "")}</div>` +
+                `</div>`
+            ).join("") : `<div style="color:#94a3b8;font-size:0.78rem;">No hay registros de <b>${rubro}</b> todavía.</div>`;
+            modal.style.display = "flex";
+        };
+
         window.abrirHistorialCategoria = function(cat) {
             const modal = document.getElementById("modal-historial-movil");
             const tit = document.getElementById("tituloModalMovil");
             const cue = document.getElementById("cuerpoModalMovil");
             if (!modal || !tit || !cue) return;
-            tit.textContent = `${ICONOS_MAPA[cat]?.label || cat} — Registros`;
-            const items = eventosCache.filter(e => e.categoria === cat).slice(0, 40);
+            tit.textContent = `${ICONOS_MAPA[cat]?.label || cat} — Registros (1M)`;
+            const items = eventosCache.filter(e => e.categoria === cat && (Date.now() - e.timestampMs) <= UN_MES_MS).slice(0, 45);
             const esc = s => String(s || "").replace(/</g, "&lt;");
             cue.innerHTML = items.length ? items.map(ev =>
                 `<div class="utee-ev-row" onclick='document.getElementById("modal-historial-movil").style.display="none";window.volarAEventoMovil(${JSON.stringify(ev).replace(/'/g, "&#39;")})'>` +
                     `<div style="font-size:0.75rem;font-weight:700;color:#fff;">${esc(ev.titulo)}</div>` +
-                    `<div style="font-size:0.69rem;color:#94a3b8;">📍 ${esc(ev.ubicacion)} • ${esc(ev.fechaHoraStr)}</div>` +
+                    `<div style="font-size:0.69rem;color:#94a3b8;margin-top:2px;">📍 ${esc(ev.ubicacion)} • ${esc(ev.fechaHoraStr)}</div>` +
                 `</div>`
-            ).join("") : `<div style="color:#94a3b8;font-size:0.78rem;">No hay registros en esta categoría.</div>`;
+            ).join("") : `<div style="color:#94a3b8;font-size:0.78rem;">No hay registros en este período.</div>`;
             modal.style.display = "flex";
         };
 
         window.toggleMenuMovil = function() {
-            const sb = document.getElementById("sidebarMovil");
-            if (sb) sb.classList.toggle("abierto");
+            document.getElementById("sidebarMovil")?.classList.toggle("abierto");
         };
 
         window.cambiarVista = function(vista) {
             document.querySelectorAll(".view-section").forEach(s => s.classList.remove("active-view"));
             const destino = {
-                dashboard: "viewDashboard",
-                reporte: "viewReporte",
-                compendio: "viewCompendio",
-                sanitaria: "viewSanitaria",
-                sen: "viewSen",
-                inventario: "viewInventario",
-                programados: "viewProgramados",
-                familia: "viewFamilia",
-                sesiones: "viewSesiones"
+                dashboard: "viewDashboard", reporte: "viewReporte", compendio: "viewCompendio",
+                sanitaria: "viewSanitaria", sen: "viewSen", inventario: "viewInventario",
+                programados: "viewProgramados", familia: "viewFamilia", sesiones: "viewSesiones"
             }[vista] || "viewDashboard";
             document.getElementById(destino)?.classList.add("active-view");
             document.getElementById("sidebarMovil")?.classList.remove("abierto");
@@ -1028,14 +1130,12 @@
             }
         };
 
-        // Selectores de jurisdicción REDI en reporte móvil
         function poblarEstadosMovil() {
             const sel = document.getElementById("repEstado");
             if (!sel) return;
             const rediCfg = ESTADOS_REDI[sesionActiva?.usuario] || null;
             const permitidos = rediCfg ? rediCfg.estados : Object.keys(MUNICIPIOS_BASE);
             sel.innerHTML = '<option value="">Seleccione Estado...</option>' + permitidos.map(e => `<option value="${e}">${e}</option>`).join("");
-
             const cint = document.getElementById("cintilloJurisdiccionMovil");
             const selAmb = document.getElementById("repAmbitoMovil");
             if (rediCfg) {
@@ -1065,7 +1165,7 @@
         };
 
         window.obtenerGpsReporteMovil = function() {
-            if (!navigator.geolocation) return alert("GPS no disponible en este dispositivo.");
+            if (!navigator.geolocation) return alert("GPS no disponible.");
             navigator.geolocation.getCurrentPosition(p => {
                 const iLa = document.getElementById("repLat"), iLo = document.getElementById("repLon");
                 if (iLa) iLa.value = p.coords.latitude.toFixed(4);
@@ -1083,6 +1183,10 @@
             const mag = document.getElementById("repMagnitud")?.value.trim() || "Alerta Operativa";
             const lat = Number(document.getElementById("repLat")?.value);
             const lon = Number(document.getElementById("repLon")?.value);
+            const les = parseInt(document.getElementById("repLesionados")?.value, 10) || 0;
+            const fal = parseInt(document.getElementById("repFallecidos")?.value, 10) || 0;
+            const dam = parseInt(document.getElementById("repDamnificados")?.value, 10) || 0;
+            const inf = parseInt(document.getElementById("repInfra")?.value, 10) || 0;
 
             const rediCfg = ESTADOS_REDI[sesionActiva?.usuario] || null;
             if (!esInt && rediCfg && est && !rediCfg.estados.map(s => s.toLowerCase()).includes(est.toLowerCase())) {
@@ -1095,6 +1199,20 @@
             const ubi = esInt
                 ? `Internacional • ${[pais, loc].filter(Boolean).join(" • ") || "Exterior"}`
                 : `Venezuela • ${[est, mun, loc].filter(Boolean).join(" • ") || "Nacional"}`;
+
+            if (les > 0 || fal > 0 || dam > 0 || inf > 0) {
+                incidentesImpacto.unshift({
+                    id: "inc_mov_" + Date.now(),
+                    tipo, ubicacion: ubi,
+                    lesionados: les, fallecidos: fal, damnificados: dam, infraestructuras: inf,
+                    fecha_hora: new Date().toLocaleString("es-VE", { hour12: false })
+                });
+                try {
+                    const mod = JSON.parse(localStorage.getItem(CLAVE_MODELO) || "{}") || {};
+                    mod.incidentes = incidentesImpacto;
+                    localStorage.setItem(CLAVE_MODELO, JSON.stringify(mod));
+                } catch (_) {}
+            }
 
             await window.procesarEventoEntranteMovil({
                 idUnico: "manual_mov_" + Date.now(),
@@ -1111,14 +1229,11 @@
             window.irBarraMovil("mapa");
         };
 
-        // Login con GPS obligatorio dentro de la región REDI
         window.ajustarLoginPorPerfilMovil = function() {
             const u = document.getElementById("loginUteeUsuario")?.value || "";
-            const esMando = ["creadora", "comandante"].includes(u);
-            if (!esMando) {
+            if (!["creadora", "comandante"].includes(u)) {
                 ["loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"].forEach(id => {
-                    const el = document.getElementById(id);
-                    if (el) el.value = "";
+                    const el = document.getElementById(id); if (el) el.value = "";
                 });
             }
         };
@@ -1240,13 +1355,13 @@
             document.getElementById("pantalla-bloqueo-sesion-utee").style.display = "flex";
         };
 
-        // Consulta ligera de fuentes externas (solo alerta los eventos actuales <= 15 min)
-        async function consultarFuentesLigeras() {
+        // Registra eventos históricos/pasados sin alertar; solo alerta si el evento ocurrió en los últimos 15 min
+        async function consultarFuentesSinAlertarPasados() {
             try {
                 const r = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson");
                 if (r.ok) {
                     const d = await r.json();
-                    for (const f of (d.features || []).slice(0, 20)) {
+                    for (const f of (d.features || []).slice(0, 25)) {
                         const c = f.geometry?.coordinates || [];
                         const lon = Number(c[0]), lat = Number(c[1]), prof = Number(c[2] ?? 10);
                         const mag = Number(f.properties?.mag || 0);
@@ -1280,12 +1395,13 @@
                             ...(d2.volcanes_discovery || []), ...(d2.eventos_gdacs || []),
                             ...(d2.eventos_eonet || []), ...(d2.alertas_hidro_ve || [])
                         ];
-                        for (const x of lotes.slice(0, 20)) {
-                            if (x && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lon))) {
+                        for (const x of lotes.slice(0, 25)) {
+                            const tsX = parsearTimestampReal(x);
+                            if (x && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lon)) && tsX > 0) {
                                 await window.procesarEventoEntranteMovil({
                                     ...x,
                                     coordenadas: `${Number(x.lat).toFixed(4)}, ${Number(x.lon).toFixed(4)}`,
-                                    timestampMs: Number(x.timestampMs || x.ts || Date.now())
+                                    timestampMs: tsX
                                 }, false);
                             }
                         }
@@ -1320,8 +1436,8 @@
             }
         }, 1000);
 
-        window.addEventListener("DOMContentLoaded", () => {
-            cargarEventosLocales();
+        window.addEventListener("DOMContentLoaded", async () => {
+            cargarDatosSincronizadosDePC();
             try {
                 const prev = JSON.parse(sessionStorage.getItem(CLAVE_SESION) || "null");
                 if (prev?.usuario) {
@@ -1336,8 +1452,21 @@
             aplicarPermisosMovil();
             inicializarMapa();
             renderizarTodoMovil();
-            setTimeout(consultarFuentesLigeras, 1500);
-            setInterval(consultarFuentesLigeras, 60000);
+
+            await sincronizarConBackendYCompendio();
+            await consultarFuentesSinAlertarPasados();
+            renderizarTodoMovil();
+            pintarMapaMovil();
+
+            // Marcar todo lo cargado al inicio como ya visto para que no vuelva a alertar
+            eventosCache.forEach(ev => huellasAlerta.add(construirHuellaActual(ev)));
+            guardarSet(CLAVE_HUELLAS_ALERTA, huellasAlerta);
+            cargaInicialTerminada = true;
+
+            setInterval(async () => {
+                await sincronizarConBackendYCompendio();
+                await consultarFuentesSinAlertarPasados();
+            }, 60000);
         });
     })();
     </script>
