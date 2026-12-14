@@ -611,20 +611,36 @@
                 </div>
             </section>
 
-            <section class="map-centered-section">
-                <div class="map-centered-wrapper">
-                    <div class="panel-box">
-                        <div class="panel-header">
-                            <span><i class="fas fa-globe-americas text-blue"></i> GEOINT • MAPA TÁCTICO CENTRADO EN VENEZUELA (NAC 6H / INT 2MIN)</span>
-                            <div style="display:flex; gap:8px; align-items:center;">
-                                <span style="font-size: 0.7rem; color: var(--accent-green);" id="mapStatus">● VENEZUELA EN VIVO</span>
-                                <button type="button" class="btn-mini" onclick="volverMapaAVenezuela()"><i class="fas fa-crosshairs"></i> Centrar Venezuela</button>
-                            </div>
-                        </div>
-                        <div id="map"></div>
-                    </div>
+<section class="map-centered-section">
+    <div style="display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(320px, 380px); gap: 16px; align-items: start;">
+        <div class="panel-box">
+            <div class="panel-header">
+                <span><i class="fas fa-globe-americas text-blue"></i> GEOINT • MAPA TÁCTICO CENTRADO EN VENEZUELA (NAC 6H / INT 2MIN)</span>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <span style="font-size: 0.7rem; color: var(--accent-green);" id="mapStatus">● VENEZUELA EN VIVO</span>
+                    <button type="button" class="btn-mini" onclick="volverMapaAVenezuela()"><i class="fas fa-crosshairs"></i> Centrar Venezuela</button>
                 </div>
-            </section>
+            </div>
+            <div id="map"></div>
+        </div>
+
+        <div class="panel-box">
+            <div class="panel-header">
+                <span><i class="fab fa-x-twitter text-blue"></i> MONITOREO X (TWITTER)</span>
+                <span style="font-size: 0.68rem; color: var(--accent-blue);">LATERAL PC</span>
+            </div>
+            <div style="max-height: 420px; overflow-y: auto; border-radius: 8px; background: #070d1a; border: 1px solid var(--border-color); padding: 8px;">
+                <a class="twitter-timeline"
+                   data-lang="es"
+                   data-height="390"
+                   data-theme="dark"
+                   href="https://twitter.com/FUNVISIS?ref_src=twsrc%5Etfw">
+                    Cargando publicaciones oficiales de @FUNVISIS...
+                </a>
+            </div>
+        </div>
+    </div>
+</section>
 
             <section class="cronologia-diaria-stack">
                 <div class="calendario-lineal-barra">
@@ -4459,5 +4475,194 @@
 })();
 </script>
 <script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>
+    <script id="uteeColaVozSecuencial">
+(function iniciarColaVozSinInterferenciaUTEE() {
+    if (window._uteeColaVozActiva) return;
+    window._uteeColaVozActiva = true;
+
+    const colaLocuciones = [];
+    let procesandoCola = false;
+    let timerSiguiente = null;
+
+    function limpiarEstadoVisualHabla() {
+        try {
+            if (typeof detenerAnimacionAvatar === "function") detenerAnimacionAvatar();
+        } catch (_) {}
+        const st = document.getElementById("estadoVozAvatar");
+        if (st) {
+            st.innerText = colaLocuciones.length > 0 ? `EN COLA (${colaLocuciones.length})` : "EN ESPERA";
+            st.style.color = colaLocuciones.length > 0 ? "var(--accent-blue)" : "var(--accent-green)";
+        }
+    }
+
+    function actualizarIndicadorCola() {
+        const st = document.getElementById("estadoVozAvatar");
+        if (!st) return;
+        if (procesandoCola) {
+            st.innerText = colaLocuciones.length > 0
+                ? `● NARRANDO (+${colaLocuciones.length} EN COLA)`
+                : "● NARRANDO";
+            st.style.color = "var(--accent-yellow)";
+        } else {
+            st.innerText = "EN ESPERA";
+            st.style.color = "var(--accent-green)";
+        }
+    }
+
+    function hablarUnaLocucionSecuencial(item) {
+        if (!("speechSynthesis" in window)) {
+            procesandoCola = false;
+            actualizarIndicadorCola();
+            setTimeout(procesarColaVoz, 200);
+            return;
+        }
+
+        const motto = document.getElementById("avatarMotto");
+        if (motto && item.textoVisible) {
+            motto.innerText = '"' + item.textoVisible + '"';
+        }
+
+        const segmentos = Array.isArray(item.segmentos) && item.segmentos.length
+            ? item.segmentos.filter(s => s && s.texto && s.texto.trim())
+            : [{ texto: item.textoVisible || "", lang: "es-ES" }];
+
+        if (!segmentos.length) {
+            procesandoCola = false;
+            actualizarIndicadorCola();
+            setTimeout(procesarColaVoz, 150);
+            return;
+        }
+
+        try {
+            if (typeof actualizarCacheVoces === "function") actualizarCacheVoces();
+        } catch (_) {}
+
+        let idx = 0;
+
+        const hablarSiguienteSegmento = () => {
+            if (idx >= segmentos.length) {
+                try {
+                    if (typeof intervaloLabiosRespaldo !== "undefined" && intervaloLabiosRespaldo) {
+                        clearInterval(intervaloLabiosRespaldo);
+                        intervaloLabiosRespaldo = null;
+                    }
+                    if (typeof objetivoApertura !== "undefined") objetivoApertura = 0;
+                    if (typeof hablandoAvatar !== "undefined") hablandoAvatar = false;
+                } catch (_) {}
+
+                procesandoCola = false;
+                actualizarIndicadorCola();
+                timerSiguiente = setTimeout(procesarColaVoz, 350);
+                return;
+            }
+
+            const seg = segmentos[idx++];
+            const enun = new SpeechSynthesisUtterance(seg.texto);
+
+            let vozElegida = null;
+            try {
+                if (typeof seleccionarVozPorIdioma === "function") {
+                    vozElegida = seleccionarVozPorIdioma(seg.lang || "es-ES");
+                }
+            } catch (_) {}
+
+            enun.lang = vozElegida ? vozElegida.lang : (seg.lang || "es-ES");
+            if (vozElegida) enun.voice = vozElegida;
+            enun.rate = (seg.lang || "").toLowerCase().startsWith("en") ? 0.95 : 1.0;
+            enun.pitch = 0.92;
+
+            enun.onstart = () => {
+                procesandoCola = true;
+                actualizarIndicadorCola();
+                try {
+                    if (typeof hablandoAvatar !== "undefined") hablandoAvatar = true;
+                    if (typeof intervaloLabiosRespaldo !== "undefined") {
+                        if (intervaloLabiosRespaldo) clearInterval(intervaloLabiosRespaldo);
+                        intervaloLabiosRespaldo = setInterval(() => {
+                            if (typeof hablandoAvatar !== "undefined" && hablandoAvatar && typeof objetivoApertura !== "undefined") {
+                                objetivoApertura = Math.random() * 11 + 2;
+                            }
+                        }, 110);
+                    }
+                } catch (_) {}
+            };
+
+            enun.onboundary = (ev) => {
+                if (ev && ev.name === "word" && typeof objetivoApertura !== "undefined") {
+                    objetivoApertura = 13;
+                    setTimeout(() => {
+                        if (typeof objetivoApertura !== "undefined") objetivoApertura = 3;
+                    }, 90);
+                }
+            };
+
+            let terminado = false;
+            const finalizarSegmento = () => {
+                if (terminado) return;
+                terminado = true;
+                hablarSiguienteSegmento();
+            };
+
+            enun.onend = finalizarSegmento;
+            enun.onerror = finalizarSegmento;
+
+            // Respaldo de seguridad por si el motor de voz del navegador omite onend
+            const duracionEstimadaMs = Math.max(2500, seg.texto.length * 85 + 2000);
+            setTimeout(finalizarSegmento, duracionEstimadaMs);
+
+            window.speechSynthesis.speak(enun);
+        };
+
+        hablarSiguienteSegmento();
+    }
+
+    function procesarColaVoz() {
+        if (procesandoCola || !colaLocuciones.length) {
+            limpiarEstadoVisualHabla();
+            return;
+        }
+        procesandoCola = true;
+        actualizarIndicadorCola();
+        const siguiente = colaLocuciones.shift();
+        hablarUnaLocucionSecuencial(siguiente);
+    }
+
+    // Interceptar pronunciarSegmentos para que NUNCA cancele lo que ya está sonando ni lo que está en cola
+    window.pronunciarSegmentos = function(segmentos = []) {
+        const validos = (Array.isArray(segmentos) ? segmentos : []).filter(s => s && s.texto && s.texto.trim());
+        if (!validos.length) return;
+        const textoUnido = validos.map(s => s.texto.trim()).join(" ");
+        colaLocuciones.push({ textoVisible: textoUnido, segmentos: validos });
+        actualizarIndicadorCola();
+        procesarColaVoz();
+    };
+
+    // Interceptar hacerHablarAvatar para encolar cada alerta entrante sin cortar la anterior
+    if (typeof window.hacerHablarAvatar === "function") {
+        hacerHablarAvatar = window.hacerHablarAvatar = function(mensaje, datos = {}) {
+            let textoVisible = "";
+            let segmentos = [];
+
+            if (typeof mensaje === "string" && mensaje.trim().length > 0) {
+                const lema = typeof LEMA_UTEE !== "undefined" ? LEMA_UTEE : "Segundos para actuar... Vidas para salvar.";
+                const limpio = typeof limpiarTextoParaVoz === "function"
+                    ? limpiarTextoParaVoz(mensaje.trim().endsWith(lema) ? mensaje.trim() : mensaje.trim() + " " + lema, "es")
+                    : mensaje.trim();
+                textoVisible = limpio;
+                segmentos = [{ texto: limpio, lang: "es-ES" }];
+            } else if (typeof construirLocucionAlerta === "function") {
+                const armado = construirLocucionAlerta(datos || {});
+                textoVisible = armado.textoVisible;
+                segmentos = armado.segmentos;
+            }
+
+            if (!textoVisible) return;
+            colaLocuciones.push({ textoVisible, segmentos });
+            actualizarIndicadorCola();
+            procesarColaVoz();
+        };
+    }
+})();
+</script>
 </body>
 </html>
