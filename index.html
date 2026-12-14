@@ -5571,5 +5571,270 @@
         color: #ffffff !important;
     }
 </style>
+    <style id="uteeRelevoGuardiaEstilos">
+    #barraRelevoSalaUtee {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    #barraRelevoSalaUtee.activo {
+        display: inline-flex;
+    }
+    .utee-pill-relevo-0900 {
+        font-size: 0.67rem;
+        font-weight: 800;
+        color: #fde047;
+        background: rgba(250, 204, 21, 0.12);
+        border: 1px solid rgba(250, 204, 21, 0.4);
+        padding: 4px 8px;
+        border-radius: 6px;
+        white-space: nowrap;
+    }
+    #btnRelevoGuardiaManualUtee {
+        background: rgba(255, 171, 0, 0.16) !important;
+        color: #fde047 !important;
+        border: 1px solid rgba(255, 171, 0, 0.55) !important;
+        padding: 5px 10px !important;
+        border-radius: 6px !important;
+        font-size: 0.71rem !important;
+        font-weight: 800 !important;
+        cursor: pointer !important;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+    }
+    #btnRelevoGuardiaManualUtee:hover {
+        background: rgba(255, 171, 0, 0.3) !important;
+        color: #ffffff !important;
+    }
+    #bannerRelevoLoginUtee {
+        display: none;
+        background: rgba(255, 171, 0, 0.14);
+        border: 1px solid #ffab00;
+        color: #fef08a;
+        border-radius: 8px;
+        padding: 9px 11px;
+        margin-bottom: 11px;
+        font-size: 0.73rem;
+        font-weight: 700;
+        line-height: 1.35;
+        text-align: center;
+    }
+</style>
+
+<script id="uteeRelevoGuardia0900">
+(function activarRelevoGuardia0900UTEE() {
+    if (window._uteeRelevoGuardia0900Activo) return;
+    window._uteeRelevoGuardia0900Activo = true;
+
+    const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
+    const CLAVE_AVISO_0855 = "utee_relevo_aviso_0855_v1";
+    const CLAVE_CORTE_0900 = "utee_relevo_ejecutado_0900_v1";
+    const CLAVE_INICIO_SESION_MS = "utee_sesion_inicio_ms_v1";
+
+    function leerSesionActual() {
+        try { return JSON.parse(sessionStorage.getItem(CLAVE_SESION_TAB) || "null"); }
+        catch (_) { return null; }
+    }
+
+    function esSesionSalaSituacional(ses) {
+        if (!ses) return false;
+        const u = String(ses.usuario || "").toLowerCase();
+        const r = String(ses.rolReal || "").toLowerCase();
+        return u === "sala_situacional" || r === "sala_situacional";
+    }
+
+    function obtenerHoraFechaVE() {
+        const partes = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Caracas",
+            year: "numeric", month: "2-digit", day: "2-digit",
+            hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+        }).formatToParts(new Date());
+        const m = Object.fromEntries(partes.map(p => [p.type, p.value]));
+        return {
+            fechaISO: `${m.year}-${m.month}-${m.day}`,
+            hora: Number(m.hour === "24" ? 0 : m.hour),
+            minuto: Number(m.minute),
+            horaTexto: `${String(m.hour === "24" ? "00" : m.hour).padStart(2, "0")}:${m.minute}`
+        };
+    }
+
+    function asegurarElementosUIRelevo() {
+        const authBar = document.querySelector(".auth-bar");
+        if (authBar && !document.getElementById("barraRelevoSalaUtee")) {
+            const barra = document.createElement("div");
+            barra.id = "barraRelevoSalaUtee";
+            barra.innerHTML =
+                `<span class="utee-pill-relevo-0900" id="pillEstadoRelevoUtee"><i class="fas fa-clock"></i> Relevo 09:00 HLV</span>` +
+                `<button type="button" id="btnRelevoGuardiaManualUtee" title="Cerrar turno saliente y registrar guardia entrante">` +
+                    `<i class="fas fa-user-clock"></i> Relevo de Guardia` +
+                `</button>`;
+            const btnSalir = authBar.querySelector("button");
+            if (btnSalir) authBar.insertBefore(barra, btnSalir);
+            else authBar.appendChild(barra);
+
+            document.getElementById("btnRelevoGuardiaManualUtee").addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                if (!confirm("¿Ejecutar Relevo de Guardia ahora? Se cerrará la sesión del efectivo saliente para registrar al efectivo entrante.")) return;
+                ejecutarCierrePorRelevo("RELEVO MANUAL DE GUARDIA — Registre los datos del efectivo entrante de Sala Situacional.");
+            }, true);
+        }
+
+        const overlay = document.getElementById("pantalla-bloqueo-sesion-utee");
+        const cajaInterna = overlay?.firstElementChild;
+        if (cajaInterna && !document.getElementById("bannerRelevoLoginUtee")) {
+            const banner = document.createElement("div");
+            banner.id = "bannerRelevoLoginUtee";
+            const formGrid = cajaInterna.children[1];
+            if (formGrid) cajaInterna.insertBefore(banner, formGrid);
+            else cajaInterna.prepend(banner);
+        }
+    }
+
+    function sincronizarGuardiaConReportes() {
+        asegurarElementosUIRelevo();
+        const ses = leerSesionActual();
+        const barra = document.getElementById("barraRelevoSalaUtee");
+        const esSala = esSesionSalaSituacional(ses);
+
+        if (barra) barra.classList.toggle("activo", esSala);
+
+        if (ses && typeof perfilSesion === "object" && perfilSesion) {
+            perfilSesion.nombres = ses.nombres || perfilSesion.nombres;
+            perfilSesion.apellidos = ses.apellidos || perfilSesion.apellidos;
+            perfilSesion.jerarquia = ses.jerarquia || perfilSesion.jerarquia;
+            perfilSesion.cedula = ses.cedula || perfilSesion.cedula || "";
+        }
+    }
+
+    function mostrarAvisoPreventivo0855() {
+        if (document.getElementById("avisoFlotanteRelevo0855")) return;
+        const div = document.createElement("div");
+        div.id = "avisoFlotanteRelevo0855";
+        div.style.cssText = "position:fixed;top:18px;right:18px;z-index:2147482000;max-width:360px;background:#1c1917;border:2px solid #ffab00;color:#fef08a;padding:13px 15px;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,0.85);font-size:0.78rem;line-height:1.4;";
+        div.innerHTML =
+            `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;">` +
+                `<strong style="color:#ffab00;"><i class="fas fa-bell"></i> AVISO PREVENTIVO DE RELEVO (08:55 HLV)</strong>` +
+                `<button type="button" onclick="this.parentElement.parentElement.remove()" style="background:transparent;border:none;color:#fde047;cursor:pointer;font-weight:900;">✕</button>` +
+            `</div>` +
+            `<div style="color:#f8fafc;">En <b>5 minutos (09:00 HLV)</b> se efectuará el cierre automático de turno en Sala Situacional para el registro del efectivo entrante.</div>`;
+        document.body.appendChild(div);
+        setTimeout(() => { div.remove(); }, 240000);
+
+        if (typeof window.hacerHablarAvatar === "function") {
+            try {
+                window.hacerHablarAvatar("Atención Sala Situacional. Aviso preventivo: en cinco minutos, a las nueve horas, corresponde relevo de guardia.");
+            } catch (_) {}
+        }
+    }
+
+    function ejecutarCierrePorRelevo(mensajeBanner) {
+        asegurarElementosUIRelevo();
+        const sesAnterior = leerSesionActual();
+        const salienteTxt = sesAnterior
+            ? `Saliente: ${sesAnterior.jerarquia || ""} ${sesAnterior.nombres || ""} ${sesAnterior.apellidos || ""}`.trim()
+            : "";
+
+        sessionStorage.removeItem(CLAVE_SESION_TAB);
+        sessionStorage.removeItem(CLAVE_INICIO_SESION_MS);
+
+        document.getElementById("avisoFlotanteRelevo0855")?.remove();
+
+        const selUsu = document.getElementById("loginUteeUsuario");
+        if (selUsu) selUsu.value = "sala_situacional";
+
+        ["loginUteeClave", "loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = "";
+        });
+
+        const err = document.getElementById("loginUteeError");
+        if (err) err.textContent = "";
+
+        const banner = document.getElementById("bannerRelevoLoginUtee");
+        if (banner) {
+            banner.innerHTML = `🔄 <b>${mensajeBanner}</b>` + (salienteTxt ? `<br><span style="color:#cbd5e1;font-weight:600;">(${salienteTxt})</span>` : "");
+            banner.style.display = "block";
+        }
+
+        const overlay = document.getElementById("pantalla-bloqueo-sesion-utee");
+        if (overlay) overlay.style.display = "flex";
+
+        const barra = document.getElementById("barraRelevoSalaUtee");
+        if (barra) barra.classList.remove("activo");
+    }
+
+    // Registrar instante de ingreso y ocultar banner cuando entra el efectivo entrante
+    const _setItemSession = sessionStorage.setItem.bind(sessionStorage);
+    sessionStorage.setItem = function(k, v) {
+        const r = _setItemSession(k, v);
+        if (k === CLAVE_SESION_TAB) {
+            _setItemSession(CLAVE_INICIO_SESION_MS, String(Date.now()));
+            const banner = document.getElementById("bannerRelevoLoginUtee");
+            if (banner) banner.style.display = "none";
+            setTimeout(sincronizarGuardiaConReportes, 80);
+        }
+        return r;
+    };
+
+    // Asegurar que la línea "Guardia:" en los reportes para Telegram lleve siempre al efectivo de guardia actual
+    const _fetchBaseRelevo = window.fetch.bind(window);
+    window.fetch = async function(url, opts = {}) {
+        if (typeof url === "string" && url.includes("/api/alerta-telegram") && opts?.body) {
+            try {
+                const ses = leerSesionActual();
+                if (ses && ses.nombres) {
+                    const cuerpo = JSON.parse(opts.body);
+                    const etiquetaGuardia = `${ses.jerarquia || "Guardia"} • ${ses.nombres} ${ses.apellidos || ""}${ses.cedula ? " (C.I. " + ses.cedula + ")" : ""}`.trim();
+                    const reemplazarGuardia = (txt) => String(txt || "").replace(/(\|\s*Guardia:\s*)([^\n]+)/i, `$1${etiquetaGuardia}`);
+                    if (cuerpo.mensaje) cuerpo.mensaje = reemplazarGuardia(cuerpo.mensaje);
+                    if (cuerpo.mensaje_markdown) cuerpo.mensaje_markdown = reemplazarGuardia(cuerpo.mensaje_markdown);
+                    opts = { ...opts, body: JSON.stringify(cuerpo) };
+                }
+            } catch (_) {}
+        }
+        return _fetchBaseRelevo(url, opts);
+    };
+
+    function vigilarRelojRelevo0900() {
+        sincronizarGuardiaConReportes();
+        const ses = leerSesionActual();
+        if (!esSesionSalaSituacional(ses)) return;
+
+        const { fechaISO, hora, minuto } = obtenerHoraFechaVE();
+        const pill = document.getElementById("pillEstadoRelevoUtee");
+
+        // 1. Aviso preventivo 08:55 a 08:59 HLV
+        if (hora === 8 && minuto >= 55) {
+            if (pill) pill.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Relevo en ${60 - minuto} min (09:00 HLV)`;
+            if (localStorage.getItem(CLAVE_AVISO_0855) !== fechaISO) {
+                try { localStorage.setItem(CLAVE_AVISO_0855, fechaISO); } catch (_) {}
+                mostrarAvisoPreventivo0855();
+            }
+            return;
+        }
+
+        if (pill) pill.innerHTML = `<i class="fas fa-clock"></i> Relevo 09:00 HLV`;
+
+        // 2. Corte automático de guardia a las 09:00 HLV
+        if (hora >= 9) {
+            const yaEjecutadoHoy = localStorage.getItem(CLAVE_CORTE_0900) === fechaISO;
+            const inicioMs = Number(sessionStorage.getItem(CLAVE_INICIO_SESION_MS) || 0);
+            const hoy0900Ms = Date.parse(`${fechaISO}T09:00:00-04:00`) || 0;
+            const entroAntesDeLasNueve = inicioMs > 0 && hoy0900Ms > 0 && inicioMs < hoy0900Ms;
+
+            if ((hora === 9 && minuto === 0 && !yaEjecutadoHoy) || entroAntesDeLasNueve) {
+                try { localStorage.setItem(CLAVE_CORTE_0900, fechaISO); } catch (_) {}
+                ejecutarCierrePorRelevo("RELEVO OFICIAL DE GUARDIA (09:00 HLV) — Ingrese grado, cédula, nombres, apellidos y clave del efectivo entrante.");
+            }
+        }
+    }
+
+    setTimeout(vigilarRelojRelevo0900, 500);
+    setInterval(vigilarRelojRelevo0900, 10000);
+})();
+</script>
     </body>
 </html>
