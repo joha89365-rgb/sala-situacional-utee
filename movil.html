@@ -1764,14 +1764,16 @@
     setInterval(traerEventosRecientesAhora, 35000);
 })();
 </script>
-    <script id="uteeBitacoraDescendenteConEvento1FijoMovil">
-(function activarBitacoraDescendenteConEvento1Fijo() {
-    if (window._uteeBitacoraDescendenteV1) return;
-    window._uteeBitacoraDescendenteV1 = true;
+    <script id="uteeBitacoraDescendenteSinFijosMovil">
+(function activarBitacoraDescendentePuraMovil() {
+    if (window._uteeBitacoraDescendentePuraV1) return;
+    window._uteeBitacoraDescendentePuraV1 = true;
 
     const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
     const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
     const CLAVE_EVENTO_1_FIJO = "utee_mov_evento_nacional_1_fijo_v1";
+
+    try { localStorage.removeItem(CLAVE_EVENTO_1_FIJO); } catch (_) {}
 
     function leerLista(clave) {
         try {
@@ -1816,39 +1818,49 @@
         return /\bvenezuela\b/i.test(ubi) && !/^internacional/i.test(ubi);
     }
 
-    function leerEvento1Fijo() {
-        try {
-            const raw = JSON.parse(localStorage.getItem(CLAVE_EVENTO_1_FIJO) || "null");
-            if (raw && typeof raw === "object" && esNacionalEv(raw)) return raw;
-        } catch (_) {}
-        return null;
-    }
+    function pintarBitacoraSoloDescendente() {
+        const cont = document.getElementById("listaEventosMovil");
+        if (!cont) return;
 
-    function guardarEvento1Fijo(ev) {
-        if (!ev || !esNacionalEv(ev)) return;
-        try { localStorage.setItem(CLAVE_EVENTO_1_FIJO, JSON.stringify(ev)); } catch (_) {}
-    }
+        const combinados = [...leerLista(CLAVE_VIGENTES), ...leerLista(CLAVE_COMPENDIO)];
+        const vistos = new Set();
+        const unicos = [];
 
-    // Permite fijar explícitamente qué evento nacional permanece anclado como #1
-    window.fijarEventoNacionalNumero1 = function(ev) {
-        if (!ev || !esNacionalEv(ev)) return;
-        guardarEvento1Fijo(ev);
-        pintarBitacoraOrdenadaConUnoFijo();
-    };
-
-    function construirFilasHtml(itemsConIndice) {
-        const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-        return itemsConIndice.map(({ ev, numero, esAnclado1 }) => {
+        for (const ev of combinados) {
+            if (!ev || typeof ev !== "object") continue;
             const ts = obtenerTs(ev);
-            const dt = ts > 946684800000 ? new Date(ts) : new Date();
-            const horaFmt = ev.fechaHoraStr || (dt.toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV");
+            const firma = String(ev.idUnico || ev.id || `${ev.categoria || ""}|${ev.titulo || ""}|${ev.ubicacion || ""}|${ts}`);
+            if (vistos.has(firma)) continue;
+            vistos.add(firma);
+            unicos.push({ ...ev, _tsOrden: ts });
+        }
+
+        // Orden estrictamente descendente por fecha y hora registrada
+        unicos.sort((a, b) => b._tsOrden - a._tsOrden);
+
+        const soloNac = document.getElementById("btnFiltroNac")?.classList.contains("activo");
+        const soloInt = document.getElementById("btnFiltroInt")?.classList.contains("activo");
+
+        const filtrados = unicos.filter(e => {
+            if (soloNac) return esNacionalEv(e);
+            if (soloInt) return !esNacionalEv(e);
+            return true;
+        });
+
+        const cnt = document.getElementById("contadorEventosFeed");
+        if (cnt) cnt.textContent = String(filtrados.length);
+
+        if (!filtrados.length) {
+            cont.innerHTML = `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">Sin eventos en este filtro.</div>`;
+            return;
+        }
+
+        const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+        cont.innerHTML = filtrados.slice(0, 50).map((ev, i) => {
+            const ts = ev._tsOrden || Date.now();
+            const horaFmt = ev.fechaHoraStr || (new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV");
             const esNac = esNacionalEv(ev);
-            const col = esAnclado1 ? "#fde047" : (esNac ? "#00e676" : "#38bdf8");
-            const bordo = esAnclado1 ? "1px solid rgba(253, 224, 71, 0.55)" : "none";
-            const fondo = esAnclado1 ? "#131c31" : "#0b1324";
-            const etiquetaFijo = esAnclado1
-                ? ` <span style="background:rgba(253,224,71,0.18);color:#fde047;border:1px solid rgba(253,224,71,0.45);padding:1px 6px;border-radius:999px;font-size:0.6rem;font-weight:800;">FIJO #1</span>`
-                : "";
+            const col = esNac ? "#00e676" : "#38bdf8";
 
             const payloadObj = {
                 id: ev.id || ev.idUnico || `ev_${ts}`,
@@ -1867,9 +1879,9 @@
                 fechaHoraStr: horaFmt
             };
 
-            return `<div class="utee-ev-row" style="border-left:3px solid ${col};border-top:${bordo};border-right:${bordo};border-bottom:${bordo};background:${fondo};" onclick='window.volarAEventoMovil && window.volarAEventoMovil(${JSON.stringify(payloadObj).replace(/'/g, "&#39;")})'>` +
+            return `<div class="utee-ev-row" style="border-left:3px solid ${col};" onclick='window.volarAEventoMovil && window.volarAEventoMovil(${JSON.stringify(payloadObj).replace(/'/g, "&#39;")})'>` +
                 `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.74rem;font-weight:700;color:#f8fafc;">` +
-                    `<span><b>${numero}.</b> <span style="color:${esNac ? "#00e676" : "#38bdf8"};">(${esNac ? "NACIONAL" : "INTERNACIONAL"})</span> ${esc(payloadObj.titulo)}${etiquetaFijo}</span>` +
+                    `<span><b>${i + 1}.</b> <span style="color:${col};">(${esNac ? "NACIONAL" : "INTERNACIONAL"})</span> ${esc(payloadObj.titulo)}</span>` +
                     `<span style="color:#7dd3fc;font-size:0.65rem;white-space:nowrap;">${esc(horaFmt)}</span>` +
                 `</div>` +
                 `<div style="font-size:0.69rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(payloadObj.ubicacion)} • <span style="color:#fde047;">${esc(payloadObj.magnitud)}</span></div>` +
@@ -1877,97 +1889,18 @@
         }).join("");
     }
 
-    function pintarBitacoraOrdenadaConUnoFijo() {
-        const cont = document.getElementById("listaEventosMovil");
-        if (!cont) return;
-
-        const combinados = [...leerLista(CLAVE_VIGENTES), ...leerLista(CLAVE_COMPENDIO)];
-        const vistos = new Set();
-        const unicos = [];
-        for (const ev of combinados) {
-            if (!ev || typeof ev !== "object") continue;
-            const ts = obtenerTs(ev);
-            const firma = String(ev.idUnico || ev.id || `${ev.categoria || ""}|${ev.titulo || ""}|${ev.ubicacion || ""}|${ts}`);
-            if (vistos.has(firma)) continue;
-            vistos.add(firma);
-            unicos.push({ ...ev, _tsOrden: ts });
-        }
-
-        // Ordenar estrictamente de forma descendente según fecha y hora registrada
-        unicos.sort((a, b) => b._tsOrden - a._tsOrden);
-
-        // Determinar el evento nacional que permanece fijo en la posición #1
-        let fijado = leerEvento1Fijo();
-        let evento1 = null;
-
-        if (fijado) {
-            const fTs = obtenerTs(fijado);
-            evento1 = unicos.find(e =>
-                (fijado.id && (e.id === fijado.id || e.idUnico === fijado.id)) ||
-                (String(e.titulo || "") === String(fijado.titulo || "") && String(e.ubicacion || "") === String(fijado.ubicacion || "") && (!fTs || Math.abs(e._tsOrden - fTs) < 120000))
-            ) || (esNacionalEv(fijado) ? { ...fijado, _tsOrden: fTs || Date.now() } : null);
-        }
-
-        if (!evento1) {
-            evento1 = unicos.find(e => esNacionalEv(e)) || null;
-            if (evento1) guardarEvento1Fijo(evento1);
-        }
-
-        const restoDesc = unicos.filter(e => {
-            if (!evento1) return true;
-            if (evento1.id && e.id && e.id === evento1.id) return false;
-            return !(String(e.titulo || "") === String(evento1.titulo || "") && String(e.ubicacion || "") === String(evento1.ubicacion || "") && e._tsOrden === evento1._tsOrden);
-        });
-
-        const btnTodos = document.getElementById("btnFiltroTodos");
-        const btnNac = document.getElementById("btnFiltroNac");
-        const btnInt = document.getElementById("btnFiltroInt");
-        const soloNac = btnNac?.classList.contains("activo");
-        const soloInt = btnInt?.classList.contains("activo");
-
-        const restoFiltrado = restoDesc.filter(e => {
-            if (soloNac) return esNacionalEv(e);
-            if (soloInt) return !esNacionalEv(e);
-            return true;
-        });
-
-        const mostrarEvento1 = evento1 && (!soloInt || esNacionalEv(evento1)) && (!soloNac || esNacionalEv(evento1));
-        const filas = [];
-        let contadorNum = 1;
-
-        if (mostrarEvento1) {
-            filas.push({ ev: evento1, numero: contadorNum++, esAnclado1: true });
-        }
-
-        restoFiltrado.slice(0, 50).forEach(ev => {
-            filas.push({ ev, numero: contadorNum++, esAnclado1: false });
-        });
-
-        const totalConteo = restoFiltrado.length + (mostrarEvento1 ? 1 : 0);
-        const cnt = document.getElementById("contadorEventosFeed");
-        if (cnt) cnt.textContent = String(totalConteo);
-
-        if (!filas.length) {
-            cont.innerHTML = `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">Sin eventos en este filtro.</div>`;
-            return;
-        }
-
-        cont.innerHTML = construirFilasHtml(filas);
-    }
-
-    // Reforzar el botón de orden del móvil para que siempre respete el orden descendente con el #1 fijo
     const btnOrden = document.getElementById("btnOrdenCronoMovil");
     if (btnOrden) {
         btnOrden.textContent = "⬇ Descendente";
         btnOrden.onclick = (e) => {
             e.preventDefault();
             e.stopImmediatePropagation();
-            pintarBitacoraOrdenadaConUnoFijo();
+            pintarBitacoraSoloDescendente();
         };
     }
 
-    setTimeout(pintarBitacoraOrdenadaConUnoFijo, 600);
-    setInterval(pintarBitacoraOrdenadaConUnoFijo, 4000);
+    setTimeout(pintarBitacoraSoloDescendente, 600);
+    setInterval(pintarBitacoraSoloDescendente, 4000);
 })();
 </script>
 </body>
