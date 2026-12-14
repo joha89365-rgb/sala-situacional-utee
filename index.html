@@ -5836,5 +5836,475 @@
     setInterval(vigilarRelojRelevo0900, 10000);
 })();
 </script>
-    </body>
+    <!-- ======================================================================= -->
+<!-- MÓDULO 1 (SECUENCIA): MAPA DE REPLIEGUE SEPARADO + PRIORIDADES DE MANDO -->
+<!-- ======================================================================= -->
+<style id="uteeMapaRepliegueEstilos">
+    body.utee-modo-mapa-repliegue .utee-pin-fa,
+    body.utee-modo-mapa-repliegue .marcador-evento-map,
+    body.utee-modo-mapa-repliegue .utee-pin-auto,
+    body.utee-modo-mapa-repliegue .utee-pin-foco {
+        display: none !important;
+        pointer-events: none !important;
+    }
+    .utee-switch-modo-mapa {
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+        flex-wrap: wrap;
+    }
+    .btn-modo-mapa-utee {
+        background: rgba(15, 23, 42, 0.9);
+        color: #94a3b8;
+        border: 1px solid #1e3a5f;
+        padding: 4px 9px;
+        border-radius: 6px;
+        font-size: 0.68rem;
+        font-weight: 800;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        transition: all 0.18s ease;
+    }
+    .btn-modo-mapa-utee.activo-eventos {
+        background: rgba(0, 168, 255, 0.22);
+        color: #ffffff;
+        border: 1px solid #00a8ff;
+        box-shadow: 0 0 8px rgba(0, 168, 255, 0.28);
+    }
+    .btn-modo-mapa-utee.activo-repliegue {
+        background: rgba(255, 171, 0, 0.22);
+        color: #fde047;
+        border: 1px solid #ffab00;
+        box-shadow: 0 0 8px rgba(255, 171, 0, 0.3);
+    }
+</style>
+
+<script src="/api/repliegue/script.js"></script>
+<script id="uteeIntegracionMapaRepliegueSeparado">
+(function conectarMapaRepliegueConPrioridadesUTEE() {
+    if (window._uteeMapaReplieguePrioridadesListo) return;
+    window._uteeMapaReplieguePrioridadesListo = true;
+
+    const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
+    let modoRepliegueActivo = false;
+
+    function obtenerRolRealSesion() {
+        try {
+            const ses = JSON.parse(sessionStorage.getItem(CLAVE_SESION_TAB) || "null");
+            if (ses && ses.rolReal) return String(ses.rolReal).toLowerCase();
+            if (ses && ses.usuario) {
+                const u = String(ses.usuario).toLowerCase();
+                if (u === "creadora" || u === "creador") return "creador";
+                if (u.startsWith("redi_")) return "redi";
+                return u;
+            }
+        } catch (_) {}
+        return "invitado";
+    }
+
+    function permisosRepliegueActuales() {
+        const rol = obtenerRolRealSesion();
+        return {
+            rol,
+            puedeNomina: rol === "creador",
+            puedeOrdenarYFinalizar: rol === "creador" || rol === "comandante",
+            // Creadora, Comandante, Segundo Comandante (solo ver) y Sala Situacional (solo ver)
+            puedeVerMapaRepliegue: ["creador", "comandante", "segundo_comandante", "sala_situacional"].includes(rol)
+        };
+    }
+
+    function obtenerInstanciaMapa() {
+        try { if (typeof map !== "undefined" && map && typeof map.eachLayer === "function") return map; } catch (_) {}
+        return window.mapaUTEE || window.map || null;
+    }
+
+    function esCapaDeRepliegue(layer) {
+        if (!layer) return false;
+        if (layer._esRepliegue || layer.options?.esRepliegue) return true;
+        if (typeof L !== "undefined" && (layer instanceof L.Circle || (layer instanceof L.Polygon && !(layer instanceof L.Rectangle)))) {
+            return true;
+        }
+        const htmlIcono = String(layer.options?.icon?.options?.html || "");
+        const claseIcono = String(layer.options?.icon?.options?.className || "");
+        let txtPopup = "";
+        try {
+            const c = layer.getPopup?.()?.getContent?.();
+            txtPopup = typeof c === "string" ? c : (c?.outerHTML || "");
+        } catch (_) {}
+        return /repliegue|punto\s+de\s+encuentro|unidad\s*:?\s*#?\d+|distancia\s+al\s+punto|efectivo|cuadrilla|pe-pin|ruta/i.test(
+            `${htmlIcono} ${claseIcono} ${txtPopup}`
+        );
+    }
+
+    function esCapaEventoDesastre(layer) {
+        if (!layer || typeof L === "undefined") return false;
+        if (layer instanceof L.TileLayer) return false;
+        if (esCapaDeRepliegue(layer)) return false;
+        return layer instanceof L.Marker;
+    }
+
+    function aplicarPrioridadesBotonesRepliegue() {
+        const perm = permisosRepliegueActuales();
+
+        if (!perm.puedeVerMapaRepliegue && modoRepliegueActivo) {
+            modoRepliegueActivo = false;
+        }
+
+        const boxSwitch = document.getElementById("switchModoMapaRepliegueBox");
+        if (boxSwitch) {
+            boxSwitch.style.display = perm.puedeVerMapaRepliegue ? "inline-flex" : "none";
+        }
+
+        document.querySelectorAll("button").forEach((b) => {
+            if (b.id === "btnRelevoGuardiaManualUtee") return;
+            const txt = (b.textContent || "").trim();
+            if (!txt || txt.length > 65) return;
+
+            if (/n[oó]mina\s+repliegue/i.test(txt)) {
+                b.style.display = perm.puedeNomina ? "" : "none";
+            } else if (/ordenar\s+repliegue|finalizar\s+repliegue/i.test(txt)) {
+                b.style.display = perm.puedeOrdenarYFinalizar ? "" : "none";
+            } else if (/mapa\s+repliegue/i.test(txt)) {
+                b.style.display = perm.puedeVerMapaRepliegue ? "" : "none";
+            } else if (/mapa\s+eventos/i.test(txt) && b.id !== "btnSwitchMapaEventosUtee") {
+                b.style.display = perm.puedeVerMapaRepliegue ? "" : "none";
+            }
+        });
+    }
+
+    function sincronizarCapasSegunModo() {
+        aplicarPrioridadesBotonesRepliegue();
+        const perm = permisosRepliegueActuales();
+        const m = obtenerInstanciaMapa();
+        const mostrarRepliegue = Boolean(modoRepliegueActivo && perm.puedeVerMapaRepliegue);
+
+        document.body.classList.toggle("utee-modo-mapa-repliegue", mostrarRepliegue);
+
+        const bEv = document.getElementById("btnSwitchMapaEventosUtee");
+        const bRp = document.getElementById("btnSwitchMapaRepliegueUtee");
+        if (bEv) bEv.classList.toggle("activo-eventos", !mostrarRepliegue);
+        if (bRp) bRp.classList.toggle("activo-repliegue", mostrarRepliegue);
+
+        const st = document.getElementById("mapStatus");
+        if (st) {
+            if (mostrarRepliegue) {
+                st.innerText = perm.rol === "segundo_comandante"
+                    ? "● MAPA DE REPLIEGUE (SUPERVISIÓN • SOLO LECTURA)"
+                    : "● MAPA TÁCTICO DE REPLIEGUE (PUNTO DE ENCUENTRO Y UNIDADES)";
+                st.style.color = "var(--accent-yellow)";
+            } else if (/REPLIEGUE/i.test(st.innerText || "")) {
+                st.innerText = "● VENEZUELA EN VIVO";
+                st.style.color = "var(--accent-green)";
+            }
+        }
+
+        if (!m) return;
+        m.eachLayer((layer) => {
+            if (typeof L !== "undefined" && layer instanceof L.TileLayer) return;
+            const el = layer.getElement ? layer.getElement() : (layer._path || null);
+            if (!el) return;
+
+            if (esCapaDeRepliegue(layer)) {
+                el.style.display = mostrarRepliegue ? "" : "none";
+            } else if (esCapaEventoDesastre(layer)) {
+                el.style.display = mostrarRepliegue ? "none" : "";
+            }
+        });
+
+        if (mostrarRepliegue) {
+            try { m.closePopup(); } catch (_) {}
+        }
+    }
+
+    window.activarModoMapaUTEE = function(modo) {
+        const perm = permisosRepliegueActuales();
+        if (modo === "repliegue" && !perm.puedeVerMapaRepliegue) {
+            return alert("⛔ Acceso restringido: El Mapa de Repliegue está reservado para Nivel Central y Sala Situacional.");
+        }
+        modoRepliegueActivo = (modo === "repliegue");
+        sincronizarCapasSegunModo();
+    };
+
+    function insertarSelectorEnCabeceraMapa() {
+        const btnCentrar = document.querySelector('button[onclick*="volverMapaAVenezuela"]');
+        const barraDerecha = btnCentrar?.parentElement;
+        if (!barraDerecha || document.getElementById("switchModoMapaRepliegueBox")) return;
+
+        const yaTieneBotonScript = Array.from(document.querySelectorAll("button")).some(
+            b => /mapa\s+repliegue/i.test(b.textContent || "") && b.id !== "btnSwitchMapaRepliegueUtee"
+        );
+        if (!yaTieneBotonScript) {
+            const box = document.createElement("div");
+            box.id = "switchModoMapaRepliegueBox";
+            box.className = "utee-switch-modo-mapa";
+            box.innerHTML =
+                `<button type="button" id="btnSwitchMapaEventosUtee" class="btn-modo-mapa-utee activo-eventos" onclick="window.activarModoMapaUTEE('eventos')">` +
+                    `<i class="fas fa-satellite"></i> Mapa Eventos` +
+                `</button>` +
+                `<button type="button" id="btnSwitchMapaRepliegueUtee" class="btn-modo-mapa-utee" onclick="window.activarModoMapaUTEE('repliegue')">` +
+                    `<i class="fas fa-shield-halved"></i> Mapa Repliegue` +
+                `</button>`;
+            barraDerecha.insertBefore(box, barraDerecha.firstChild);
+        }
+        aplicarPrioridadesBotonesRepliegue();
+    }
+
+    document.addEventListener("click", (e) => {
+        const btn = e.target.closest?.("button");
+        if (btn) {
+            const txt = (btn.textContent || "").trim();
+            const perm = permisosRepliegueActuales();
+
+            if (/n[oó]mina\s+repliegue/i.test(txt) && !perm.puedeNomina) {
+                e.preventDefault(); e.stopImmediatePropagation();
+                return alert("⛔ Exclusivo para la Creadora del Sistema.");
+            }
+            if (/ordenar\s+repliegue|finalizar\s+repliegue/i.test(txt) && !perm.puedeOrdenarYFinalizar) {
+                e.preventDefault(); e.stopImmediatePropagation();
+                return alert("⛔ Exclusivo para Comandante y Creadora del Sistema.");
+            }
+            if (/mapa\s+repliegue/i.test(txt)) {
+                if (!perm.puedeVerMapaRepliegue) {
+                    e.preventDefault(); e.stopImmediatePropagation();
+                    return alert("⛔ Vista reservada para Nivel Central y Sala Situacional.");
+                }
+                modoRepliegueActivo = true;
+                setTimeout(sincronizarCapasSegunModo, 100);
+            } else if (/mapa\s+eventos|ver\s+internacionales|centrar\s+venezuela/i.test(txt)) {
+                modoRepliegueActivo = false;
+                setTimeout(sincronizarCapasSegunModo, 100);
+            }
+        }
+        if (e.target.closest?.(".utee-ev-row, .registro-dia-card")) {
+            modoRepliegueActivo = false;
+            setTimeout(sincronizarCapasSegunModo, 80);
+        }
+    }, true);
+
+    window.addEventListener("load", () => {
+        setTimeout(() => {
+            const cargoScriptApi = Array.from(document.querySelectorAll("button")).some(
+                b => /repliegue/i.test(b.textContent || "") && !/switch/i.test(b.id || "")
+            );
+            if (!cargoScriptApi && window.location.protocol !== "file:") {
+                const sBackup = document.createElement("script");
+                sBackup.src = "/repliegue_tactico.js";
+                sBackup.onerror = () => {};
+                document.body.appendChild(sBackup);
+            }
+        }, 1200);
+    });
+
+    setInterval(() => {
+        insertarSelectorEnCabeceraMapa();
+        sincronizarCapasSegunModo();
+    }, 1200);
+})();
+</script>
+
+<!-- ======================================================================= -->
+<!-- MÓDULO 2 (SECUENCIA): BLINDAJE TERRITORIAL ANTI-SABOTAJE PARA LAS REDI  -->
+<!-- ======================================================================= -->
+<script id="uteeBlindajeTerritorialRediAntiSabotaje">
+(function activarBlindajeTerritorialRediUTEE() {
+    if (window._uteeBlindajeRediActivo) return;
+    window._uteeBlindajeRediActivo = true;
+
+    const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
+
+    const JURISDICCION_REDI = {
+        redi_capital: {
+            nombre: "REDI Capital",
+            estados: ["Distrito Capital", "Miranda", "La Guaira"],
+            bbox: { minLat: 9.85, maxLat: 10.75, minLon: -67.35, maxLon: -65.40 }
+        },
+        redi_central: {
+            nombre: "REDI Central",
+            estados: ["Aragua", "Carabobo", "Cojedes", "Yaracuy"],
+            bbox: { minLat: 8.70, maxLat: 10.85, minLon: -69.25, maxLon: -66.95 }
+        },
+        redi_llanos: {
+            nombre: "REDI Los Llanos",
+            estados: ["Apure", "Barinas", "Guárico", "Portuguesa"],
+            bbox: { minLat: 6.05, maxLat: 10.05, minLon: -71.35, maxLon: -64.75 }
+        },
+        redi_occidental: {
+            nombre: "REDI Occidental",
+            estados: ["Falcón", "Lara", "Zulia"],
+            bbox: { minLat: 8.35, maxLat: 12.30, minLon: -73.40, maxLon: -68.20 }
+        },
+        redi_andes: {
+            nombre: "REDI Los Andes",
+            estados: ["Mérida", "Táchira", "Trujillo"],
+            bbox: { minLat: 7.00, maxLat: 9.85, minLon: -72.60, maxLon: -70.00 }
+        },
+        redi_oriental: {
+            nombre: "REDI Oriental",
+            estados: ["Anzoátegui", "Monagas", "Sucre"],
+            bbox: { minLat: 7.65, maxLat: 10.85, minLon: -65.75, maxLon: -61.75 }
+        },
+        redi_guayana: {
+            nombre: "REDI Guayana",
+            estados: ["Amazonas", "Bolívar", "Delta Amacuro"],
+            bbox: { minLat: 0.60, maxLat: 10.05, minLon: -68.00, maxLon: -59.50 }
+        },
+        redi_maritima: {
+            nombre: "REDI Marítima e Insular",
+            estados: ["Nueva Esparta", "Dependencias Federales"],
+            bbox: { minLat: 10.65, maxLat: 12.50, minLon: -68.00, maxLon: -61.80 }
+        }
+    };
+
+    function leerSesion() {
+        try { return JSON.parse(sessionStorage.getItem(CLAVE_SESION_TAB) || "null"); }
+        catch (_) { return null; }
+    }
+
+    function obtenerClaveRediActual() {
+        const ses = leerSesion();
+        if (!ses) return null;
+        const u = String(ses.usuario || "").toLowerCase().trim();
+        if (JURISDICCION_REDI[u]) return u;
+        if (String(ses.rolReal || "").toLowerCase() === "redi") {
+            const nom = String(ses.redi || "").toLowerCase();
+            return Object.keys(JURISDICCION_REDI).find(k => JURISDICCION_REDI[k].nombre.toLowerCase() === nom) || null;
+        }
+        return null;
+    }
+
+    function estaDentroDeGeocercaRedi(claveRedi, lat, lon) {
+        const cfg = JURISDICCION_REDI[claveRedi];
+        if (!cfg || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+        const b = cfg.bbox;
+        return lat >= b.minLat && lat <= b.maxLat && lon >= b.minLon && lon <= b.maxLon;
+    }
+
+    // 1. GPS obligatorio y geocerca regional estricta en el login de cada REDI
+    const _fetchBaseRedi = window.fetch.bind(window);
+    window.fetch = async function(url, opts = {}) {
+        if (typeof url === "string" && url.includes("/api/repliegue/sesiones/login") && opts?.body) {
+            try {
+                const payload = JSON.parse(opts.body);
+                const usu = String(payload.usuario || "").toLowerCase().trim();
+                if (JURISDICCION_REDI[usu]) {
+                    const cfg = JURISDICCION_REDI[usu];
+                    const lat = payload.lat !== null && payload.lat !== undefined ? Number(payload.lat) : NaN;
+                    const lon = payload.lng !== null && payload.lng !== undefined ? Number(payload.lng) : NaN;
+
+                    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+                        return new Response(JSON.stringify({
+                            ok: false,
+                            detail: `Acceso bloqueado: Para ingresar a ${cfg.nombre} es OBLIGATORIO activar la ubicación GPS del dispositivo.`
+                        }), { status: 403, headers: { "Content-Type": "application/json" } });
+                    }
+
+                    if (!estaDentroDeGeocercaRedi(usu, lat, lon)) {
+                        return new Response(JSON.stringify({
+                            ok: false,
+                            detail: `Bloqueo Anti-Sabotaje: Su ubicación GPS actual (${lat.toFixed(3)}, ${lon.toFixed(3)}) no corresponde a la jurisdicción territorial de ${cfg.nombre}.`
+                        }), { status: 403, headers: { "Content-Type": "application/json" } });
+                    }
+                }
+            } catch (_) {}
+        }
+        return _fetchBaseRedi(url, opts);
+    };
+
+    // 2. Anular formularios secundarios antiguos que permitían cambiar manualmente de REDI
+    window.abrirModalAccesoClave = function() {
+        const btnSalir = document.querySelector(".auth-bar button:not(#btnRelevoGuardiaManualUtee)");
+        if (btnSalir) btnSalir.click();
+    };
+    window.confirmarAccesoModal = function() {
+        alert("⛔ Utilice únicamente el Control Oficial de Acceso por Perfil, Clave Regional y GPS.");
+    };
+    window.registrarInicioSesionManual = function() {
+        alert("⛔ El cambio de perfil o REDI solo está permitido cerrando sesión y validando credencial + GPS.");
+    };
+    document.getElementById("modal-acceso-clave")?.remove();
+
+    // 3. Encerrar selectores de estados y vistas de reportes exclusivamente a los estados de su REDI
+    function filtrarSelectoresPorJurisdiccionRedi() {
+        const claveRedi = obtenerClaveRediActual();
+        const selRepEstado = document.getElementById("repEstado");
+        const selFiltroSen = document.getElementById("filtroEstadoSen");
+
+        if (!claveRedi) {
+            if (selRepEstado) {
+                Array.from(selRepEstado.options).forEach(opt => { opt.hidden = false; opt.disabled = false; });
+            }
+            const cintillo = document.getElementById("cintilloJurisdiccionRediRep");
+            if (cintillo) cintillo.style.display = "none";
+            return;
+        }
+
+        const cfg = JURISDICCION_REDI[claveRedi];
+        const permitidosLow = cfg.estados.map(e => e.toLowerCase());
+
+        if (selRepEstado) {
+            Array.from(selRepEstado.options).forEach(opt => {
+                if (!opt.value) return;
+                const autorizado = permitidosLow.includes(opt.value.trim().toLowerCase());
+                opt.hidden = !autorizado;
+                opt.disabled = !autorizado;
+            });
+            if (selRepEstado.value && !permitidosLow.includes(selRepEstado.value.trim().toLowerCase())) {
+                selRepEstado.value = "";
+                if (typeof window.seleccionarEstadoAccion === "function") window.seleccionarEstadoAccion();
+            }
+
+            let cintillo = document.getElementById("cintilloJurisdiccionRediRep");
+            if (!cintillo && selRepEstado.parentElement?.parentElement) {
+                cintillo = document.createElement("div");
+                cintillo.id = "cintilloJurisdiccionRediRep";
+                cintillo.style.cssText = "grid-column:1 / -1;background:#0a223d;border:1px solid #00a8ff;color:#bae6fd;padding:7px 10px;border-radius:6px;font-size:0.72rem;font-weight:700;margin-bottom:6px;";
+                selRepEstado.parentElement.parentElement.prepend(cintillo);
+            }
+            if (cintillo) {
+                cintillo.style.display = "block";
+                cintillo.innerHTML = `🛡️ <b>JURISDICCIÓN BLOQUEADA (${cfg.nombre.toUpperCase()}):</b> Solo puede cargar reportes en: <b>${cfg.estados.join(", ")}</b>.`;
+            }
+        }
+
+        if (selFiltroSen) {
+            Array.from(selFiltroSen.options).forEach(opt => {
+                if (!opt.value || opt.value === "TODOS") return;
+                const autorizado = permitidosLow.includes(opt.value.trim().toLowerCase());
+                opt.hidden = !autorizado;
+                opt.disabled = !autorizado;
+            });
+        }
+
+        ["menuInv", "menuProg", "menuAud"].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = "none";
+        });
+        const liArch = document.getElementById("navArchivarMes")?.parentElement;
+        if (liArch) liArch.style.display = "none";
+    }
+
+    // 4. Impedir emisión de cualquier reporte fuera de los estados de la REDI activa
+    if (typeof window.emitirReporteTactico === "function") {
+        const _emitirOrig = window.emitirReporteTactico;
+        window.emitirReporteTactico = async function() {
+            const claveRedi = obtenerClaveRediActual();
+            if (claveRedi) {
+                const cfg = JURISDICCION_REDI[claveRedi];
+                const estSel = (document.getElementById("repEstado")?.value || "").trim();
+                const permitidosLow = cfg.estados.map(e => e.toLowerCase());
+                if (!estSel || !permitidosLow.includes(estSel.toLowerCase())) {
+                    return alert(`⛔ Bloqueo Anti-Sabotaje: Su sesión (${cfg.nombre}) solo está autorizada para emitir reportes dentro de: ${cfg.estados.join(", ")}.`);
+                }
+            }
+            return _emitirOrig.apply(this, arguments);
+        };
+    }
+
+    setTimeout(filtrarSelectoresPorJurisdiccionRedi, 400);
+    setInterval(filtrarSelectoresPorJurisdiccionRedi, 1500);
+})();
+</script>
+</body>
 </html>
