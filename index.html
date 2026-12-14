@@ -5059,625 +5059,27 @@
     } catch (_) {}
 })();
 </script>
-    <script id="uteeReparacionIntegralDashboard">
-(function repararIntegralmenteSalaPcUTEE() {
-    if (window._uteeReparacionIntegralActiva) return;
-    window._uteeReparacionIntegralActiva = true;
+    <script id="uteeMotorUnicoMapaIconosYMenu">
+(function iniciarMotorUnicoUTEE() {
+    if (window._uteeMotorUnicoActivo) return;
+    window._uteeMotorUnicoActivo = true;
 
-    const COORDS_RAPIDAS = {
-        "caracas": [10.4806, -66.9036], "miranda": [10.3445, -67.0433], "la guaira": [10.6000, -66.9330],
-        "aragua": [10.2469, -67.5958], "palo negro": [10.1750, -67.5520], "carabobo": [10.1620, -68.0077],
-        "yaracuy": [10.3399, -68.7425], "lara": [10.0700, -69.3200], "falcón": [11.4000, -69.6700],
-        "zulia": [10.6545, -71.6406], "táchira": [7.7700, -72.2200], "mérida": [8.5897, -71.1561],
-        "trujillo": [9.3200, -70.6000], "barinas": [8.6200, -70.2000], "portuguesa": [9.0400, -69.7400],
-        "cojedes": [9.6612, -68.5827], "guárico": [8.9242, -67.4293], "apure": [7.8878, -67.4724],
-        "anzoátegui": [10.1363, -64.6862], "monagas": [9.7500, -63.1800], "sucre": [10.4539, -64.1825],
-        "güiria": [10.5800, -62.3000], "carúpano": [10.6700, -63.2500], "nueva esparta": [10.9577, -63.8491],
-        "bolívar": [8.1222, -63.5497], "amazonas": [5.6639, -67.6236], "delta amacuro": [9.0600, -62.0500],
-        "colombia": [4.5709, -74.2973], "ecuador": [-1.8312, -78.1834], "perú": [-9.1900, -75.0152],
-        "chile": [-33.4489, -70.6693], "méxico": [19.4326, -99.1332], "japan": [36.2048, 138.2529],
-        "indonesia": [-2.5489, 118.0149], "alaska": [61.2181, -149.9003], "california": [36.7783, -119.4179]
+    // 1. MISMOS ICONOS Y COLORES EXACTOS DE LOS BOTONES DE EVENTOS DEL DASHBOARD
+    const ICONOS_BOTONES_UTEE = {
+        "SISMO":            { fa: "fa-wave-square",         color: "#ffab00", bg: "#422006", label: "Sismo" },
+        "TERREMOTO":        { fa: "fa-house-damage",        color: "#ff1744", bg: "#450a0a", label: "Terremoto" },
+        "TSUNAMI":          { fa: "fa-water",               color: "#00a8ff", bg: "#082f49", label: "Tsunami" },
+        "ONDAS / VAGUADAS": { fa: "fa-cloud-showers-heavy", color: "#00a8ff", bg: "#0c4a6e", label: "Ondas / Vaguadas" },
+        "INUNDACIÓN":       { fa: "fa-house-flood-water",   color: "#00a8ff", bg: "#1e3a8a", label: "Inundación" },
+        "DESLIZAMIENTO":    { fa: "fa-hill-rockslide",      color: "#ffab00", bg: "#451a03", label: "Deslizamiento" },
+        "INCENDIO":         { fa: "fa-fire",                color: "#ff1744", bg: "#431407", label: "Incendio" },
+        "CLIMA / EL NIÑO":  { fa: "fa-temperature-high",    color: "#ffab00", bg: "#3f2b05", label: "Clima / El Niño" },
+        "VOLCÁN":           { fa: "fa-volcano",             color: "#ff1744", bg: "#450a0a", label: "Volcán" }
     };
 
-    let marcadorActivoEvento = null;
-
-    function obtenerMapaInstancia() {
-        try { if (typeof map !== "undefined" && map && typeof map.setView === "function") return map; } catch (_) {}
-        return window.mapaUTEE || window.map || null;
-    }
-
-    function extraerCoords(txt) {
-        const m = String(txt || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
-        if (!m) return null;
-        const la = Number(m[1]), lo = Number(m[2]);
-        return (Math.abs(la) <= 90 && Math.abs(lo) <= 180) ? [la, lo] : null;
-    }
-
-    function armarFichaPuntualEvento(ev = {}, lat = NaN, lon = NaN) {
-        const par = extraerCoords(ev.coordenadas) || extraerCoords(ev.ubicacion);
-        const la = Number.isFinite(lat) ? lat : (par ? par[0] : 0);
-        const lo = Number.isFinite(lon) ? lon : (par ? par[1] : 0);
-        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
-        const ambTxt = esNac ? "(NACIONAL)" : "(INTERNACIONAL)";
-        const colAmb = esNac ? "#00e676" : "#38bdf8";
-
-        const cat = typeof window.canonizarCategoriaEvento === "function"
-            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
-            : String(ev.categoria || "SISMO").toUpperCase();
-        const mag = String(ev.magnitud || "").trim() || (ev.titulo && /\bM\s*\d/i.test(ev.titulo) ? ev.titulo.match(/\bM\s*\d+(?:[.,]\d+)?/i)[0] : "Registro activo");
-        const tipoMag = `${cat} — ${mag}`;
-
-        let niv = String(ev.nivel || "").toUpperCase();
-        if (!/ROJA|NARANJA|AMARILLA|VERDE/.test(niv)) {
-            niv = /terremoto|tsunami|roja/i.test(`${cat} ${mag} ${ev.titulo || ""}`) ? "ROJA" : (/naranja|volc/i.test(`${cat} ${mag}`) ? "NARANJA" : "AMARILLA");
-        }
-        const alMapa = {
-            ROJA: { etq: "ALERTA ROJA", bg: "#450a0a", bd: "#ef4444", fg: "#fecaca" },
-            NARANJA: { etq: "ALERTA NARANJA", bg: "#431407", bd: "#f97316", fg: "#fed7aa" },
-            AMARILLA: { etq: "ALERTA AMARILLA", bg: "#422006", bd: "#eab308", fg: "#fef08a" },
-            VERDE: { etq: "ALERTA VERDE", bg: "#052e16", bd: "#22c55e", fg: "#bbf7d0" }
-        }[niv] || { etq: "ALERTA AMARILLA", bg: "#422006", bd: "#eab308", fg: "#fef08a" };
-
-        const ubi = String(ev.ubicacion || "Sin ubicación especificada").replace(/^📍\s*/, "").trim();
-        const prof = String(ev.profundidad || "").trim() || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km" : "0 km (Superficial)");
-        const fnt = String(ev.fuente || "").trim() || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET / GDACS");
-        const tsNum = Number(ev.timestampMs || 0);
-        const horaStr = tsNum > 946684800000
-            ? new Date(tsNum).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV"
-            : ([ev.fechaISO, ev.hora].filter(Boolean).join(" ") || new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV");
-
-        const esc = (s) => String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-        return `<div class="utee-ficha-evento-v1" data-ficha-puntual="ok">` +
-            `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid #1e3a5f;">` +
-                `<span style="font-weight:900;color:${colAmb};">${ambTxt}</span>` +
-                `<span style="background:${alMapa.bg};border:1px solid ${alMapa.bd};color:${alMapa.fg};padding:2px 7px;border-radius:10px;font-size:0.64rem;font-weight:800;">${alMapa.etq}</span>` +
-            `</div>` +
-            `<div style="font-size:0.78rem;font-weight:800;color:#fff;margin-bottom:5px;">${esc(tipoMag)}</div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Ámbito:</span><span class="utee-ficha-val" style="color:${colAmb};">${ambTxt}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Evento / Magnitud:</span><span class="utee-ficha-val">${esc(tipoMag)}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Alerta:</span><span class="utee-ficha-val" style="color:${alMapa.fg};">${alMapa.etq}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Ubicación:</span><span class="utee-ficha-val">${esc(ubi)}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Coordenadas:</span><span class="utee-ficha-val" style="font-family:monospace;">${la.toFixed(4)}, ${lo.toFixed(4)}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Profundidad:</span><span class="utee-ficha-val">${esc(prof)}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Fuente:</span><span class="utee-ficha-val" style="color:#fde047;">${esc(fnt)}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Hora:</span><span class="utee-ficha-val">${esc(horaStr)}</span></div>` +
-        `</div>`;
-    }
-
-    window.cambiarVista = function(vista) {
-        const mapa = {
-            dashboard: ["viewDashboard", "navDash"],
-            inventario: ["viewInventario", "navInv"],
-            sanitaria: ["viewSanitaria", "navSan"],
-            sen: ["viewSen", "navSen"],
-            programados: ["viewProgramados", "navProg"],
-            familia: ["viewFamilia", "navFam"],
-            ia: ["viewIa", "navIa"],
-            reporte: ["viewReporte", "navRep"],
-            sesiones: ["viewSesiones", "navSes"],
-            compendio: ["viewCompendio", "navCompendio"]
-        };
-        const destino = mapa[vista] || mapa.dashboard;
-        document.querySelectorAll(".view-section").forEach(el => {
-            el.classList.remove("active-view");
-            el.style.display = "none";
-        });
-        document.querySelectorAll(".nav-item").forEach(el => el.classList.remove("active"));
-
-        const secActiva = document.getElementById(destino[0]);
-        const navActiva = document.getElementById(destino[1]);
-        if (secActiva) {
-            secActiva.classList.add("active-view");
-            secActiva.style.display = "block";
-        }
-        if (navActiva) navActiva.classList.add("active");
-
-        const kpiBarra = document.getElementById("kpiBarraFija");
-        if (kpiBarra) kpiBarra.style.display = (destino[0] === "viewDashboard") ? "grid" : "none";
-
-        const m = obtenerMapaInstancia();
-        if (destino[0] === "viewDashboard" && m) {
-            setTimeout(() => { try { m.invalidateSize(); } catch (_) {} }, 180);
-        }
-    };
-
-    window.abrirHistorialEvento = function(categoria) {
-        const modal = document.getElementById("modal-historial-evento");
-        const titulo = document.getElementById("titulo-historial-evento");
-        const cont = document.getElementById("contenido-historial-evento");
-        if (!modal || !titulo || !cont) return;
-
-        const catBuscada = typeof window.canonizarCategoriaEvento === "function"
-            ? window.canonizarCategoriaEvento(categoria)
-            : String(categoria || "").toUpperCase();
-        const info = (typeof window.ESTILO_EVENTOS === "object" && window.ESTILO_EVENTOS[catBuscada])
-            ? window.ESTILO_EVENTOS[catBuscada]
-            : { label: categoria || catBuscada, color: "#38bdf8" };
-
-        titulo.textContent = `📋 ${info.label} — Registros del Último Mes`;
-
-        const leer = (k) => {
-            try { const a = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(a) ? a : []; }
-            catch (_) { return []; }
-        };
-        const limiteMs = 30 * 24 * 60 * 60 * 1000;
-        const ahora = Date.now();
-        const filtrados = [...leer("utee_eventos_vigentes_v1"), ...leer("utee_compendio_historico_permanente_v2")]
-            .filter(e => {
-                if (!e || typeof e !== "object") return false;
-                const ts = Number(e.timestampMs || ahora);
-                if ((ahora - ts) > limiteMs) return false;
-                const cEv = typeof window.canonizarCategoriaEvento === "function"
-                    ? window.canonizarCategoriaEvento(e.categoria || e.titulo || "")
-                    : String(e.categoria || "").toUpperCase();
-                return cEv === catBuscada;
-            });
-
-        if (!filtrados.length) {
-            cont.innerHTML = `<div style="color:#94a3b8;font-size:0.84rem;">No hay registros de <b>${info.label}</b> en el período de 1 mes.</div>`;
-        } else {
-            cont.innerHTML = filtrados.slice(0, 60).map((e) => {
-                const hora = e.timestampMs ? new Date(Number(e.timestampMs)).toLocaleString("es-VE", { hour12: false }) : "";
-                return `<div class="utee-ev-row" style="border-left:3px solid ${info.color};" ` +
-                    `data-titulo="${String(e.titulo || info.label).replace(/"/g, "&quot;")}" ` +
-                    `data-ubicacion="${String(e.ubicacion || "").replace(/"/g, "&quot;")}" ` +
-                    `data-categoria="${String(catBuscada).replace(/"/g, "&quot;")}" ` +
-                    `data-ambito="${String(e.ambito || "").replace(/"/g, "&quot;")}" ` +
-                    `data-coords="${String(e.coordenadas || "").replace(/"/g, "&quot;")}" ` +
-                    `data-magnitud="${String(e.magnitud || "").replace(/"/g, "&quot;")}" ` +
-                    `data-profundidad="${String(e.profundidad || "").replace(/"/g, "&quot;")}" ` +
-                    `data-fuente="${String(e.fuente || "").replace(/"/g, "&quot;")}" ` +
-                    `data-ts="${Number(e.timestampMs || 0)}">` +
-                    `<div style="display:flex;justify-content:space-between;gap:8px;font-size:0.78rem;font-weight:700;color:#f8fafc;">` +
-                        `<span>${e.titulo || info.label}</span><span style="color:#94a3b8;font-size:0.7rem;">${hora}</span>` +
-                    `</div>` +
-                    `<div style="font-size:0.74rem;color:#cbd5e1;margin-top:3px;">📍 ${e.ubicacion || "Sin ubicación"}</div>` +
-                `</div>`;
-            }).join("");
-        }
-
-        modal.style.zIndex = "10050";
-        modal.style.display = "flex";
-    };
-
-    async function llevarEventoAlMapaYMostrarFicha(ev) {
-        window.cambiarVista("dashboard");
-        document.getElementById("modal-historial-evento")?.style && (document.getElementById("modal-historial-evento").style.display = "none");
-
-        const m = obtenerMapaInstancia();
-        const mapEl = document.getElementById("map");
-        if (!m || !mapEl || typeof L === "undefined") return;
-        mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
-
-        let coords = extraerCoords(ev.coordenadas) || extraerCoords(ev.ubicacion);
-        const textoLow = `${ev.ubicacion || ""} ${ev.titulo || ""}`.toLowerCase();
-        if (!coords) {
-            for (const [k, par] of Object.entries(COORDS_RAPIDAS)) {
-                if (textoLow.includes(k)) { coords = par; break; }
-            }
-        }
-        if (!coords) {
-            const consulta = String(ev.ubicacion || ev.titulo || "")
-                .replace(/^(Internacional|Nacional|Venezuela)\s*[•|:-]?\s*/gi, "")
-                .replace(/\b\d+\s*km\s+al\s+[A-Za-z-]+\s+de\s+/gi, "")
-                .trim();
-            if (consulta.length >= 3) {
-                try {
-                    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(consulta)}`);
-                    if (r.ok) {
-                        const arr = await r.json();
-                        if (arr?.[0]) coords = [Number(arr[0].lat), Number(arr[0].lon)];
-                    }
-                } catch (_) {}
-            }
-        }
-        if (!coords) {
-            return alert("Este registro no tiene coordenadas ni localidad geocodificable para ubicar en el mapa.");
-        }
-
-        const [lat, lon] = coords;
-        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
-        const cat = typeof window.canonizarCategoriaEvento === "function"
-            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
-            : "SISMO";
-        const est = (typeof window.ESTILO_EVENTOS === "object" && window.ESTILO_EVENTOS[cat])
-            ? window.ESTILO_EVENTOS[cat]
-            : { simbolo: "●", color: "#00a8ff" };
-
-        if (marcadorActivoEvento) {
-            try { m.removeLayer(marcadorActivoEvento); } catch (_) {}
-            marcadorActivoEvento = null;
-        }
-
-        const icono = L.divIcon({
-            className: "utee-pin-fijo",
-            html: `<div style="width:30px;height:30px;border-radius:50%;background:${est.color};border:2px solid #ffffff;color:#fff;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 14px ${est.color};">${est.simbolo}</div>`,
-            iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -15]
-        });
-
-        const fichaHtml = armarFichaPuntualEvento({ ...ev, coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}` }, lat, lon);
-        marcadorActivoEvento = L.marker([lat, lon], { icon: icono }).addTo(m);
-        marcadorActivoEvento._uteeEvento = ev;
-        marcadorActivoEvento.bindPopup(fichaHtml, { autoPan: false, maxWidth: 320 });
-
-        window._uteeVueloOk = true;
-        try {
-            m.invalidateSize();
-            m.flyTo([lat, lon], esNac ? 8 : 5, { duration: 0.85 });
-        } catch (_) {}
-        setTimeout(() => {
-            window._uteeVueloOk = false;
-            try { marcadorActivoEvento?.openPopup(); } catch (_) {}
-        }, 900);
-    }
-
-    document.addEventListener("click", (e) => {
-        const fila = e.target.closest?.(".utee-ev-row");
-        if (!fila || e.target.closest?.("button, a")) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        e.stopPropagation();
-
-        llevarEventoAlMapaYMostrarFicha({
-            titulo: fila.dataset.titulo || "",
-            ubicacion: fila.dataset.ubicacion || "",
-            categoria: fila.dataset.categoria || "",
-            ambito: fila.dataset.ambito || "",
-            coordenadas: fila.dataset.coords || "",
-            magnitud: fila.dataset.magnitud || "",
-            profundidad: fila.dataset.profundidad || "",
-            nivel: fila.dataset.nivel || "",
-            fuente: fila.dataset.fuente || "",
-            timestampMs: Number(fila.dataset.ts || 0),
-            fechaISO: fila.dataset.fecha || "",
-            hora: fila.dataset.hora || ""
-        });
-    }, true);
-})();
-</script>
-    <script id="uteeReparacionMenuLateralIzquierdo">
-(function repararMenuLateralIzquierdoUTEE() {
-    if (window._uteeMenuLateralReparado) return;
-    window._uteeMenuLateralReparado = true;
-
-    const MAPA_ID_A_VISTA = {
-        navDash: "dashboard",
-        navInv: "inventario",
-        navSan: "sanitaria",
-        navSen: "sen",
-        navProg: "programados",
-        navFam: "familia",
-        navIa: "ia",
-        navRep: "reporte",
-        navSes: "sesiones",
-        navCompendio: "compendio"
-    };
-
-    function resolverVistaDesdeElemento(el) {
-        if (!el) return null;
-        if (el.id && MAPA_ID_A_VISTA[el.id]) return MAPA_ID_A_VISTA[el.id];
-        const hijoConId = el.querySelector?.("[id]");
-        if (hijoConId && MAPA_ID_A_VISTA[hijoConId.id]) return MAPA_ID_A_VISTA[hijoConId.id];
-        const attrOnclick = el.getAttribute?.("onclick") || hijoConId?.getAttribute?.("onclick") || "";
-        const match = attrOnclick.match(/cambiarVista\(\s*['"]([^'"]+)['"]\s*\)/);
-        return match ? match[1] : null;
-    }
-
-    document.addEventListener("click", (e) => {
-        const itemMenu = e.target.closest?.(".nav-menu li, .nav-menu a.nav-item");
-        if (!itemMenu) return;
-        const destinoLink = itemMenu.matches?.("a.nav-item") ? itemMenu : itemMenu.querySelector?.("a.nav-item");
-        if (destinoLink && ["navArchivarMes"].includes(destinoLink.id)) return;
-
-        const vista = resolverVistaDesdeElemento(destinoLink || itemMenu);
-        if (!vista) return;
-
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        e.stopPropagation();
-
-        if (typeof window.cambiarVista === "function") {
-            window.cambiarVista(vista);
-        }
-    }, true);
-})();
-</script>
-    <script id="uteeSolucionDefinitivaVistasYGeolocalizacion">
-(function solucionarVistasYGeolocalizacionUTEE() {
-    if (window._uteeSolucionDefinitivaActiva) return;
-    window._uteeSolucionDefinitivaActiva = true;
-
-    const COORDENADAS_GEO = {
-        // Estados y ciudades de Venezuela
+    const DICCIONARIO_GEO = {
         "distrito capital": [10.4806, -66.9036], "caracas": [10.4806, -66.9036],
-        "miranda": [10.3445, -67.0433], "los teques": [10.3445, -67.0433], "petare": [10.4765, -66.8130], "guarenas": [10.4689, -66.6078], "guatire": [10.4762, -66.5422],
-        "la guaira": [10.6000, -66.9330], "vargas": [10.5990, -66.9320], "maiquetía": [10.6080, -66.9560], "catia la mar": [10.6030, -67.0280], "naiguatá": [10.6180, -66.7350],
-        "aragua": [10.2469, -67.5958], "maracay": [10.2469, -67.5958], "palo negro": [10.1750, -67.5520], "turmero": [10.2333, -67.4744], "la victoria": [10.2214, -67.3267], "cagua": [10.1869, -67.4583],
-        "carabobo": [10.1620, -68.0077], "valencia": [10.1620, -68.0077], "puerto cabello": [10.4730, -68.0125], "naguanagua": [10.2640, -68.0110], "guacara": [10.2330, -67.8770],
-        "yaracuy": [10.3399, -68.7425], "san felipe": [10.3399, -68.7425], "yaritagua": [10.0810, -69.1240],
-        "lara": [10.0739, -69.3228], "barquisimeto": [10.0739, -69.3228], "cabudare": [10.0320, -69.2570], "carora": [10.1740, -70.0760],
-        "falcón": [11.4045, -69.6734], "falcon": [11.4045, -69.6734], "coro": [11.4045, -69.6734], "punto fijo": [11.6956, -70.1936], "tucacas": [10.7930, -68.3220],
-        "zulia": [10.6545, -71.6406], "maracaibo": [10.6545, -71.6406], "cabimas": [10.3910, -71.4400], "ciudad ojeda": [10.1950, -71.3160], "bachaquero": [9.9600, -71.1200],
-        "táchira": [7.7769, -72.2250], "tachira": [7.7769, -72.2250], "san cristóbal": [7.7769, -72.2250], "rubio": [7.7020, -72.3620], "la fría": [8.2150, -72.2480],
-        "mérida": [8.5897, -71.1561], "merida": [8.5897, -71.1561], "el vigía": [8.6150, -71.6520], "ejido": [8.5520, -71.2380],
-        "trujillo": [9.3658, -70.4369], "valera": [9.3178, -70.6036], "boconó": [9.2510, -70.2560],
-        "barinas": [8.6226, -70.2075], "socopó": [8.2180, -70.8030],
-        "portuguesa": [9.0418, -69.7421], "guanare": [9.0418, -69.7421], "acarigua": [9.5545, -69.1956],
-        "cojedes": [9.6612, -68.5827], "san carlos": [9.6612, -68.5827], "tinaquillo": [9.9180, -68.3020],
-        "guárico": [8.9242, -67.4293], "guarico": [8.9242, -67.4293], "san juan de los morros": [9.9115, -67.3538], "calabozo": [8.9242, -67.4293], "valle de la pascua": [9.2160, -66.0070],
-        "apure": [7.8878, -67.4724], "san fernando": [7.8878, -67.4724], "guasdualito": [7.2430, -70.7310],
-        "anzoátegui": [10.1363, -64.6862], "anzoategui": [10.1363, -64.6862], "barcelona": [10.1363, -64.6862], "puerto la cruz": [10.2140, -64.6328], "el tigre": [8.8875, -64.2454],
-        "monagas": [9.7500, -63.1800], "maturín": [9.7500, -63.1800], "maturin": [9.7500, -63.1800],
-        "sucre": [10.4539, -64.1825], "cumaná": [10.4539, -64.1825], "cumana": [10.4539, -64.1825], "carúpano": [10.6678, -63.2489], "güiria": [10.5750, -62.2970],
-        "nueva esparta": [10.9577, -63.8491], "porlamar": [10.9577, -63.8491], "la asunción": [11.0330, -63.8630],
-        "bolívar": [8.1222, -63.5497], "bolivar": [8.1222, -63.5497], "ciudad bolívar": [8.1222, -63.5497], "ciudad guayana": [8.3114, -62.7116], "puerto ordaz": [8.2970, -62.7160],
-        "amazonas": [5.6639, -67.6236], "puerto ayacucho": [5.6639, -67.6236],
-        "delta amacuro": [9.0622, -62.0510], "tucupita": [9.0622, -62.0510],
-        "redi capital": [10.4806, -66.9036], "redi central": [10.1750, -67.5520], "redi los llanos": [8.9242, -67.4293],
-        "redi occidental": [10.6545, -71.6406], "redi los andes": [8.5897, -71.1561], "redi oriental": [10.2140, -64.6328],
-        "redi guayana": [8.3114, -62.7116], "redi marítima": [10.9577, -63.8491], "redi maritima": [10.9577, -63.8491],
-        "venezuela": [7.8000, -66.5000],
-
-        // Referencias internacionales frecuentes
-        "colombia": [4.5709, -74.2973], "bucaramanga": [7.1193, -73.1227], "cúcuta": [7.8939, -72.5078],
-        "trinidad": [10.6549, -61.5019], "brasil": [-14.2350, -51.9253], "ecuador": [-1.8312, -78.1834],
-        "perú": [-9.1900, -75.0152], "peru": [-9.1900, -75.0152], "chile": [-33.4489, -70.6693],
-        "méxico": [19.4326, -99.1332], "mexico": [19.4326, -99.1332], "guatemala": [14.6349, -90.5069],
-        "japón": [36.2048, 138.2529], "japan": [36.2048, 138.2529], "indonesia": [-2.5489, 118.0149],
-        "filipinas": [12.8797, 121.7740], "philippines": [12.8797, 121.7740], "china": [35.8617, 104.1954],
-        "rusia": [61.5240, 105.3188], "russia": [61.5240, 105.3188], "alaska": [61.2181, -149.9003],
-        "california": [36.7783, -119.4179], "italia": [41.8719, 12.5674], "turquía": [38.9637, 35.2433]
-    };
-
-    let pinSeleccionadoDefinitivo = null;
-
-    function obtenerMapaDefinitivo() {
-        try { if (typeof map !== "undefined" && map && typeof map.setView === "function") return map; } catch (_) {}
-        return window.mapaUTEE || window.map || null;
-    }
-
-    function extraerParNumerico(txt) {
-        const m = String(txt || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
-        if (!m) return null;
-        const la = Number(m[1]), lo = Number(m[2]);
-        if (!Number.isFinite(la) || !Number.isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return null;
-        if (Math.abs(la) < 0.0001 && Math.abs(lo) < 0.0001) return null;
-        return [la, lo];
-    }
-
-    async function obtenerCoordenadasGarantizadas(ev = {}) {
-        if (Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lon)) && (Number(ev.lat) !== 0 || Number(ev.lon) !== 0)) {
-            return [Number(ev.lat), Number(ev.lon)];
-        }
-        const par = extraerParNumerico(ev.coordenadas) || extraerParNumerico(ev.ubicacion) || extraerParNumerico(ev.titulo);
-        if (par) return par;
-
-        const texto = `${ev.ubicacion || ""} ${ev.titulo || ""} ${ev.categoria || ""}`.toLowerCase();
-        for (const [clave, coords] of Object.entries(COORDENADAS_GEO)) {
-            if (texto.includes(clave)) return coords;
-        }
-
-        const consulta = String(ev.ubicacion || ev.titulo || "")
-            .replace(/^(Internacional|Nacional|Venezuela)\s*[•|:-]?\s*/gi, "")
-            .replace(/\b\d+(?:\.\d+)?\s*km\s+(?:al\s+[A-Za-z-]+\s+de|of)\s+/gi, "")
-            .trim();
-
-        if (consulta.length >= 3) {
-            try {
-                const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(consulta)}`);
-                if (resp.ok) {
-                    const datos = await resp.json();
-                    if (Array.isArray(datos) && datos[0]) {
-                        const la = Number(datos[0].lat), lo = Number(datos[0].lon);
-                        if (Number.isFinite(la) && Number.isFinite(lo)) return [la, lo];
-                    }
-                }
-            } catch (_) {}
-        }
-
-        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(texto);
-        return esNac ? [7.8000, -66.5000] : [10.4806, -66.9036];
-    }
-
-    function construirFichaPuntual(ev = {}, lat = 7.8, lon = -66.5) {
-        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
-        const ambEtq = esNac ? "(NACIONAL)" : "(INTERNACIONAL)";
-        const ambColor = esNac ? "#00e676" : "#38bdf8";
-
-        const cat = typeof window.canonizarCategoriaEvento === "function"
-            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
-            : String(ev.categoria || "SISMO").toUpperCase();
-        const mag = String(ev.magnitud || "").trim() || (ev.titulo && /\bM\s*\d/i.test(ev.titulo) ? ev.titulo.match(/\bM\s*\d+(?:[.,]\d+)?/i)[0] : "Monitoreo activo");
-        const tipoMag = `${cat} — ${mag}`;
-
-        let niv = String(ev.nivel || "").toUpperCase();
-        if (!/ROJA|NARANJA|AMARILLA|VERDE/.test(niv)) {
-            niv = /terremoto|tsunami|roja/i.test(`${cat} ${mag} ${ev.titulo || ""}`) ? "ROJA" : (/naranja|volc/i.test(`${cat} ${mag}`) ? "NARANJA" : "AMARILLA");
-        }
-        const alCfg = {
-            ROJA: { txt: "ALERTA ROJA", bg: "#450a0a", bd: "#ef4444", fg: "#fecaca" },
-            NARANJA: { txt: "ALERTA NARANJA", bg: "#431407", bd: "#f97316", fg: "#fed7aa" },
-            AMARILLA: { txt: "ALERTA AMARILLA", bg: "#422006", bd: "#eab308", fg: "#fef08a" },
-            VERDE: { txt: "ALERTA VERDE", bg: "#052e16", bd: "#22c55e", fg: "#bbf7d0" }
-        }[niv] || { txt: "ALERTA AMARILLA", bg: "#422006", bd: "#eab308", fg: "#fef08a" };
-
-        const ubi = String(ev.ubicacion || "Sin ubicación").replace(/^📍\s*/, "").trim();
-        const prof = String(ev.profundidad || "").trim() || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km" : "0 km (Superficial)");
-        const fnt = String(ev.fuente || "").trim() || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET / GDACS");
-        const tsNum = Number(ev.timestampMs || 0);
-        const horaTxt = tsNum > 946684800000
-            ? new Date(tsNum).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV"
-            : ([ev.fechaISO, ev.hora].filter(Boolean).join(" ") || new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV");
-
-        const esc = (s) => String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-        return `<div class="utee-ficha-evento-v1" data-ficha-puntual="v3">` +
-            `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;padding-bottom:4px;border-bottom:1px solid #1e3a5f;">` +
-                `<span style="font-weight:900;color:${ambColor};">${ambEtq}</span>` +
-                `<span style="background:${alCfg.bg};border:1px solid ${alCfg.bd};color:${alCfg.fg};padding:2px 7px;border-radius:10px;font-size:0.64rem;font-weight:800;">${alCfg.txt}</span>` +
-            `</div>` +
-            `<div style="font-size:0.78rem;font-weight:800;color:#fff;margin-bottom:5px;">${esc(tipoMag)}</div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Ámbito:</span><span class="utee-ficha-val" style="color:${ambColor};">${ambEtq}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Evento / Magnitud:</span><span class="utee-ficha-val">${esc(tipoMag)}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Tipo de Alerta:</span><span class="utee-ficha-val" style="color:${alCfg.fg};">${alCfg.txt}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Ubicación:</span><span class="utee-ficha-val">${esc(ubi)}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Coordenadas:</span><span class="utee-ficha-val" style="font-family:monospace;">${lat.toFixed(4)}, ${lon.toFixed(4)}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Profundidad:</span><span class="utee-ficha-val">${esc(prof)}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Fuente:</span><span class="utee-ficha-val" style="color:#fde047;">${esc(fnt)}</span></div>` +
-            `<div class="utee-ficha-fila"><span class="utee-ficha-etq">Hora:</span><span class="utee-ficha-val">${esc(horaTxt)}</span></div>` +
-        `</div>`;
-    }
-
-    function refrescarDatosDeVista(vista) {
-        try {
-            if (vista === "sanitaria" && typeof renderizarSalud === "function") renderizarSalud();
-            if (vista === "sen" && typeof renderizarSen === "function") renderizarSen();
-            if (vista === "inventario" && typeof renderizarInventario === "function") renderizarInventario();
-            if (vista === "familia" && typeof renderizarFamiliaSegura === "function") renderizarFamiliaSegura();
-            if (vista === "sesiones" && typeof renderizarBitacoraSesiones === "function") renderizarBitacoraSesiones();
-        } catch (_) {}
-    }
-
-    window.cambiarVista = function(vista) {
-        const mapa = {
-            dashboard: ["viewDashboard", "navDash"],
-            inventario: ["viewInventario", "navInv"],
-            sanitaria: ["viewSanitaria", "navSan"],
-            sen: ["viewSen", "navSen"],
-            programados: ["viewProgramados", "navProg"],
-            familia: ["viewFamilia", "navFam"],
-            ia: ["viewIa", "navIa"],
-            reporte: ["viewReporte", "navRep"],
-            sesiones: ["viewSesiones", "navSes"],
-            compendio: ["viewCompendio", "navCompendio"]
-        };
-        const destino = mapa[vista] || mapa.dashboard;
-
-        document.querySelectorAll(".view-section").forEach(sec => {
-            sec.classList.remove("active-view");
-            sec.style.display = "none";
-        });
-        document.querySelectorAll(".nav-item").forEach(nav => nav.classList.remove("active"));
-
-        const secElegida = document.getElementById(destino[0]);
-        const navElegido = document.getElementById(destino[1]);
-        if (secElegida) {
-            secElegida.classList.add("active-view");
-            secElegida.style.display = "block";
-        }
-        if (navElegido) navElegido.classList.add("active");
-
-        const kpi = document.getElementById("kpiBarraFija");
-        if (kpi) kpi.style.display = (destino[0] === "viewDashboard") ? "grid" : "none";
-
-        refrescarDatosDeVista(vista);
-
-        const m = obtenerMapaInstancia();
-        if (destino[0] === "viewDashboard" && m) {
-            setTimeout(() => { try { m.invalidateSize(); } catch (_) {} }, 180);
-        }
-    };
-
-    async function geolocalizarEnMapa(ev) {
-        window.cambiarVista("dashboard");
-        const modalHist = document.getElementById("modal-historial-evento");
-        if (modalHist) modalHist.style.display = "none";
-
-        const m = obtenerMapaInstancia();
-        const mapEl = document.getElementById("map");
-        if (!m || !mapEl || typeof L === "undefined") return;
-
-        mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
-
-        const [lat, lon] = await obtenerCoordenadasGarantizadas(ev);
-        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
-        const cat = typeof window.canonizarCategoriaEvento === "function"
-            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
-            : "SISMO";
-        const est = (typeof window.ESTILO_EVENTOS === "object" && window.ESTILO_EVENTOS[cat])
-            ? window.ESTILO_EVENTOS[cat]
-            : { simbolo: "●", color: "#00a8ff" };
-
-        if (pinSeleccionadoDefinitivo) {
-            try { m.removeLayer(pinSeleccionadoDefinitivo); } catch (_) {}
-            pinSeleccionadoDefinitivo = null;
-        }
-
-        const ic = L.divIcon({
-            className: "utee-pin-fijo",
-            html: `<div style="width:30px;height:30px;border-radius:50%;background:${est.color};border:2px solid #ffffff;color:#fff;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 14px ${est.color};">${est.simbolo}</div>`,
-            iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -15]
-        });
-
-        pinSeleccionadoDefinitivo = L.marker([lat, lon], { icon: ic }).addTo(m);
-        pinSeleccionadoDefinitivo.bindPopup(construirFichaPuntual({ ...ev, coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}` }, lat, lon), { autoPan: false, maxWidth: 320 });
-
-        window._uteeVueloOk = true;
-        try {
-            m.invalidateSize();
-            m.setView([lat, lon], esNac ? 8 : 5, { animate: true });
-        } catch (_) {}
-        setTimeout(() => {
-            window._uteeVueloOk = false;
-            try { pinSeleccionadoDefinitivo?.openPopup(); } catch (_) {}
-        }, 450);
-    }
-
-    document.addEventListener("click", (e) => {
-        const itemMenu = e.target.closest?.(".nav-menu li, .nav-menu a.nav-item");
-        if (itemMenu) {
-            const link = itemMenu.matches?.("a.nav-item") ? itemMenu : itemMenu.querySelector?.("a.nav-item");
-            if (link && link.id === "navArchivarMes") return;
-            const mapaIds = {
-                navDash: "dashboard", navInv: "inventario", navSan: "sanitaria",
-                navSen: "sen", navProg: "programados", navFam: "familia",
-                navIa: "ia", navRep: "reporte", navSes: "sesiones", navCompendio: "compendio"
-            };
-            const idRef = link?.id || itemMenu.id || "";
-            const attrOc = link?.getAttribute?.("onclick") || itemMenu.getAttribute?.("onclick") || "";
-            const mOc = attrOc.match(/cambiarVista\(\s*['"]([^'"]+)['"]\s*\)/);
-            const vista = mapaIds[idRef] || (mOc ? mOc[1] : null);
-            if (vista) {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                e.stopPropagation();
-                window.cambiarVista(vista);
-                return;
-            }
-        }
-
-        const fila = e.target.closest?.(".utee-ev-row");
-        if (fila && !e.target.closest?.("button, a")) {
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            e.stopPropagation();
-            geolocalizarEnMapa({
-                titulo: fila.dataset.titulo || "",
-                ubicacion: fila.dataset.ubicacion || "",
-                categoria: fila.dataset.categoria || "",
-                ambito: fila.dataset.ambito || "",
-                coordenadas: fila.dataset.coords || "",
-                magnitud: fila.dataset.magnitud || "",
-                profundidad: fila.dataset.profundidad || "",
-                nivel: fila.dataset.nivel || "",
-                fuente: fila.dataset.fuente || "",
-                timestampMs: Number(fila.dataset.ts || 0),
-                fechaISO: fila.dataset.fecha || "",
-                hora: fila.dataset.hora || ""
-            });
-        }
-    }, true);
-})();
-</script>
-    <script id="uteeFixGeolocalizacionBitacoraPuntual">
-(function activarGeolocalizacionPuntualBitacora() {
-    if (window._uteeFixGeoBitacoraActivo) return;
-    window._uteeFixGeoBitacoraActivo = true;
-
-    const COORDS_RESPALDO = {
-        "distrito capital": [10.4806, -66.9036], "caracas": [10.4806, -66.9036],
-        "miranda": [10.3445, -67.0433], "los teques": [10.3445, -67.0433], "guarenas": [10.4689, -66.6078],
+        "miranda": [10.3445, -67.0433], "los teques": [10.3445, -67.0433], "guarenas": [10.4689, -66.6078], "guatire": [10.4762, -66.5422],
         "la guaira": [10.6000, -66.9330], "vargas": [10.5990, -66.9320],
         "aragua": [10.2469, -67.5958], "maracay": [10.2469, -67.5958], "palo negro": [10.1750, -67.5520], "turmero": [10.2333, -67.4744],
         "carabobo": [10.1620, -68.0077], "valencia": [10.1620, -68.0077], "puerto cabello": [10.4730, -68.0125],
@@ -5696,14 +5098,56 @@
         "amazonas": [5.6639, -67.6236], "delta amacuro": [9.0622, -62.0510],
         "redi capital": [10.4806, -66.9036], "redi central": [10.1750, -67.5520], "redi los llanos": [8.9242, -67.4293],
         "redi occidental": [10.6545, -71.6406], "redi los andes": [8.5897, -71.1561], "redi oriental": [10.2140, -64.6328],
-        "redi guayana": [8.3114, -62.7116], "redi marítima": [10.9577, -63.8491], "redi maritima": [10.9577, -63.8491]
+        "redi guayana": [8.3114, -62.7116], "redi marítima": [10.9577, -63.8491], "redi maritima": [10.9577, -63.8491],
+        "colombia": [4.5709, -74.2973], "ecuador": [-1.8312, -78.1834], "peru": [-9.1900, -75.0152], "perú": [-9.1900, -75.0152],
+        "chile": [-33.4489, -70.6693], "argentina": [-34.6037, -58.3816], "brazil": [-14.2350, -51.9253], "brasil": [-14.2350, -51.9253],
+        "mexico": [19.4326, -99.1332], "méxico": [19.4326, -99.1332], "guatemala": [14.6349, -90.5069], "costa rica": [9.7489, -83.7534],
+        "nicaragua": [12.8654, -85.2072], "el salvador": [13.7942, -88.8965], "panama": [8.5380, -80.7821], "cuba": [21.5218, -77.7812],
+        "puerto rico": [18.2208, -66.5901], "dominican": [18.7357, -70.1627], "trinidad": [10.6549, -61.5019],
+        "alaska": [61.2181, -149.9003], "california": [36.7783, -119.4179], "texas": [31.9686, -99.9018], "nevada": [38.8026, -116.4194],
+        "hawaii": [19.8968, -155.5828], "canada": [50.6500, -127.5000], "port mcneill": [50.5880, -127.0850],
+        "japan": [36.2048, 138.2529], "japón": [36.2048, 138.2529], "ryukyu": [26.5000, 128.0000],
+        "indonesia": [-2.5489, 118.0149], "philippines": [12.8797, 121.7740], "filipinas": [12.8797, 121.7740],
+        "taiwan": [23.6978, 120.9605], "china": [35.8617, 104.1954], "russia": [56.0000, 160.5000], "rusia": [56.0000, 160.5000],
+        "kuril": [49.3000, 155.4000], "kamchatka": [56.0000, 160.5000], "solomon": [-8.1000, 156.8000], "gizo": [-8.1030, 156.8419],
+        "papua": [-6.3150, 143.9555], "fiji": [-17.7134, 178.0650], "tonga": [-21.1790, -175.1982], "vanuatu": [-15.3767, 166.9592],
+        "new zealand": [-40.9006, 174.8860], "kermadec": [-29.2700, -177.9200], "mozambique": [-18.6657, 40.5000],
+        "italy": [37.7500, 14.9900], "italia": [37.7500, 14.9900], "greece": [39.0742, 21.8243], "turkey": [38.9637, 35.2433],
+        "iran": [32.4279, 53.6880], "iceland": [64.9631, -19.0208], "reykjanes": [63.8800, -22.4500]
     };
 
-    let pinBitacoraActual = null;
+    let capaEventosGlobalYNacional = null;
+    let pinSeleccionadoMapa = null;
+    let eventosEnVivoRemotos = [];
+    let metaDisparoTemp = null;
+    let timerVistaInternacional = null;
 
-    function obtenerMapaActivo() {
+    function obtenerMapa() {
         try { if (typeof map !== "undefined" && map && typeof map.setView === "function") return map; } catch (_) {}
         return window.mapaUTEE || window.map || null;
+    }
+
+    function obtenerCategoriaCanon(ev = {}) {
+        return typeof window.canonizarCategoriaEvento === "function"
+            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
+            : "SISMO";
+    }
+
+    function crearIconoBotonEvento(categoria, esNacional = true, destacado = false) {
+        const cat = typeof window.canonizarCategoriaEvento === "function" ? window.canonizarCategoriaEvento(categoria) : "SISMO";
+        const cfg = ICONOS_BOTONES_UTEE[cat] || ICONOS_BOTONES_UTEE["SISMO"];
+        const size = destacado ? 36 : 30;
+        const fontSize = destacado ? 15 : 13;
+        const borde = esNacional ? "#ffffff" : "#38bdf8";
+        return L.divIcon({
+            className: "utee-pin-fa",
+            html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${cfg.bg};border:2px solid ${borde};color:${cfg.color};display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px ${cfg.color};">` +
+                      `<i class="fas ${cfg.fa}" style="font-size:${fontSize}px;color:${cfg.color};"></i>` +
+                  `</div>`,
+            iconSize: [size, size],
+            iconAnchor: [size / 2, size / 2],
+            popupAnchor: [0, -(size / 2)]
+        });
     }
 
     function extraerPar(txt) {
@@ -5713,49 +5157,85 @@
         return (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && (la !== 0 || lo !== 0)) ? [la, lo] : null;
     }
 
-    function buscarEventoCompletoEnMemoria(textoFila = "", dataset = {}) {
-        const leer = (k) => { try { return JSON.parse(localStorage.getItem(k) || "[]") || []; } catch (_) { return []; } };
-        const todos = [
-            ...leer("utee_eventos_vigentes_v1"),
-            ...leer("utee_compendio_historico_permanente_v2"),
-            ...leer("utee_eventos_archivados_v1")
-        ];
+    // 2. ASEGURAR QUE TODO EVENTO NUEVO GUARDE COORDENADAS, MAGNITUD, PROFUNDIDAD Y FUENTE
+    if (typeof window.dispararAlarmaYTelegram === "function") {
+        const _origDisp = window.dispararAlarmaYTelegram;
+        window.dispararAlarmaYTelegram = async function(datos) {
+            metaDisparoTemp = datos || null;
+            try {
+                return await _origDisp.apply(this, arguments);
+            } finally {
+                metaDisparoTemp = null;
+                setTimeout(pintarPinesEnMapa, 300);
+            }
+        };
+    }
 
-        const titBuscado = String(dataset.titulo || "").trim().toLowerCase();
-        const ubiBuscada = String(dataset.ubicacion || "").trim().toLowerCase();
-        const textoLimpio = String(textoFila || "").toLowerCase();
+    if (typeof window.guardarEventoVigente === "function") {
+        const _origGuard = window.guardarEventoVigente;
+        guardarEventoVigente = window.guardarEventoVigente = function(ev) {
+            const enriquecido = {
+                ...ev,
+                coordenadas: ev?.coordenadas || metaDisparoTemp?.coordenadas || "",
+                magnitud: ev?.magnitud || metaDisparoTemp?.magnitud || "",
+                profundidad: ev?.profundidad || metaDisparoTemp?.profundidad || "",
+                fuente: ev?.fuente || metaDisparoTemp?.fuente || "",
+                nivel: ev?.nivel || metaDisparoTemp?.nivel || ""
+            };
+            return _origGuard.call(this, enriquecido);
+        };
+    }
 
-        for (const ev of todos) {
-            if (!ev || typeof ev !== "object") continue;
-            const t = String(ev.titulo || "").trim().toLowerCase();
-            const u = String(ev.ubicacion || "").trim().toLowerCase();
-            if (titBuscado && t === titBuscado && (!ubiBuscada || u === ubiBuscada)) return ev;
-            if (t && t.length > 5 && textoLimpio.includes(t) && (!u || textoLimpio.includes(u.slice(0, 18)))) return ev;
+    // Sobreescribir ubicarAlertaEnMapa para usar siempre los iconos Font Awesome y mostrar internacionales 2 min
+    ubicarAlertaEnMapa = window.ubicarAlertaEnMapa = function(lat, lon, titulo, subtitulo, categoria = "SISMO", ambito = "Nacional") {
+        const m = obtenerMapa();
+        const la = Number(lat), lo = Number(lon);
+        if (!m || !Number.isFinite(la) || !Number.isFinite(lo)) return;
+        pintarPinesEnMapa();
+
+        const esInt = /^int/i.test(String(ambito || "")) || /^internacional/i.test(String(subtitulo || ""));
+        if (esInt) {
+            const stMap = document.getElementById("mapStatus");
+            if (stMap) { stMap.innerText = "● EVENTO INTERNACIONAL (2 MIN)"; stMap.style.color = "var(--accent-yellow)"; }
+            try { m.invalidateSize(); m.flyTo([la, lo], 5, { duration: 1.0 }); } catch (_) {}
+            if (timerVistaInternacional) clearTimeout(timerVistaInternacional);
+            timerVistaInternacional = setTimeout(() => {
+                timerVistaInternacional = null;
+                if (typeof window.volverMapaAVenezuela === "function") window.volverMapaAVenezuela();
+            }, 120000);
+        }
+    };
+
+    function resolverCoordsLocal(ev = {}) {
+        if (Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lon)) && (Number(ev.lat) !== 0 || Number(ev.lon) !== 0)) {
+            return [Number(ev.lat), Number(ev.lon)];
+        }
+        const par = extraerPar(ev.coordenadas) || extraerPar(ev.ubicacion) || extraerPar(ev.titulo);
+        if (par) return par;
+
+        const txt = `${ev.ubicacion || ""} ${ev.titulo || ""}`.toLowerCase();
+        for (const r of eventosEnVivoRemotos) {
+            if (r.claveLugar && txt.includes(r.claveLugar)) return [r.lat, r.lon];
+        }
+        for (const [k, coords] of Object.entries(DICCIONARIO_GEO)) {
+            if (txt.includes(k)) return coords;
         }
         return null;
     }
 
-    async function resolverCoordenadasReales(ev = {}, textoRespaldo = "") {
-        if (Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lon)) && (Number(ev.lat) !== 0 || Number(ev.lon) !== 0)) {
-            return [Number(ev.lat), Number(ev.lon)];
-        }
-        const directo = extraerPar(ev.coordenadas) || extraerPar(ev.ubicacion) || extraerPar(ev.titulo) || extraerPar(textoRespaldo);
-        if (directo) return directo;
+    async function resolverCoordsConGeocoder(ev = {}) {
+        const local = resolverCoordsLocal(ev);
+        if (local) return local;
 
-        const combinado = `${ev.ubicacion || ""} ${ev.titulo || ""} ${textoRespaldo}`.toLowerCase();
-        for (const [clave, par] of Object.entries(COORDS_RESPALDO)) {
-            if (combinado.includes(clave)) return par;
-        }
-
-        const lugarConsulta = String(ev.ubicacion || ev.titulo || "")
+        const consulta = String(ev.ubicacion || ev.titulo || "")
             .replace(/^\[?(Internacional|Nacional|Venezuela)\]?\s*[•|:-]?\s*/gi, "")
             .replace(/^📍\s*/, "")
             .replace(/\b\d+(?:\.\d+)?\s*km\s+(?:[NSEW]{1,3}\s+of|al\s+[A-Za-z-]+\s+de)\s+/gi, "")
             .trim();
 
-        if (lugarConsulta.length >= 3) {
+        if (consulta.length >= 3) {
             try {
-                const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(lugarConsulta)}`);
+                const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(consulta)}`);
                 if (r.ok) {
                     const d = await r.json();
                     if (Array.isArray(d) && d[0]) return [Number(d[0].lat), Number(d[0].lon)];
@@ -5765,560 +5245,305 @@
         return null;
     }
 
-    function construirEtiquetaPuntualMapa(ev = {}, lat = 0, lon = 0) {
-        const textoTotal = `${ev.ambito || ""} ${ev.ubicacion || ""} ${ev.titulo || ""}`;
-        const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(textoTotal) && !/^internacional/i.test(String(ev.ubicacion || "")));
+    function construirEtiquetaPuntual(ev = {}, lat = 0, lon = 0) {
+        const cat = obtenerCategoriaCanon(ev);
+        const cfgIcono = ICONOS_BOTONES_UTEE[cat] || ICONOS_BOTONES_UTEE["SISMO"];
+        const textoAmb = `${ev.ambito || ""} ${ev.ubicacion || ""}`;
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(textoAmb) && !/^internacional/i.test(String(ev.ubicacion || "")));
         const ambTxt = esNac ? "(NACIONAL)" : "(INTERNACIONAL)";
         const colAmb = esNac ? "#00e676" : "#38bdf8";
 
-        const cat = typeof window.canonizarCategoriaEvento === "function"
-            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "EVENTO")
-            : String(ev.categoria || "EVENTO").toUpperCase();
-
         const mMag = `${ev.magnitud || ""} ${ev.titulo || ""}`.match(/\bM\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:°C|mm|m³\/s|km\/h)/i);
-        const mag = (ev.magnitud && !/^(ACTIVO|N\/A)$/i.test(String(ev.magnitud).trim()))
-            ? String(ev.magnitud).trim()
-            : (mMag ? mMag[0] : "Monitoreo activo");
+        const mag = (ev.magnitud && !/^(ACTIVO|N\/A)$/i.test(String(ev.magnitud).trim())) ? String(ev.magnitud).trim() : (mMag ? mMag[0] : "Activo");
+        const calcAl = typeof window.determinarAlertaColorInternacional === "function" ? window.determinarAlertaColorInternacional(cat, mag, ev.nivel || "") : "Alerta Amarilla";
+        const niv = /roja/i.test(`${ev.nivel || ""} ${calcAl}`) ? "ROJA" : (/naranja/i.test(`${ev.nivel || ""} ${calcAl}`) ? "NARANJA" : (/verde/i.test(`${ev.nivel || ""} ${calcAl}`) ? "VERDE" : "AMARILLA"));
+        const colNiv = niv === "ROJA" ? "#fecaca" : (niv === "NARANJA" ? "#fed7aa" : (niv === "VERDE" ? "#bbf7d0" : "#fef08a"));
 
-        const encabezado = ev.titulo ? String(ev.titulo).trim() : `${cat} — ${mag}`;
-
-        const calcAlerta = typeof window.determinarAlertaColorInternacional === "function"
-            ? window.determinarAlertaColorInternacional(cat, mag, ev.nivel || "")
-            : "Alerta Amarilla";
-        const claveNivel = /roja/i.test(`${ev.nivel || ""} ${calcAlerta}`) ? "ROJA"
-            : (/naranja/i.test(`${ev.nivel || ""} ${calcAlerta}`) ? "NARANJA"
-            : (/verde/i.test(`${ev.nivel || ""} ${calcAlerta}`) ? "VERDE" : "AMARILLA"));
-
-        const estilosAlerta = {
-            ROJA: { txt: "ALERTA ROJA (Crítica)", bg: "#450a0a", bd: "#ef4444", fg: "#fecaca", ico: "🔴" },
-            NARANJA: { txt: "ALERTA NARANJA (Vigilancia)", bg: "#431407", bd: "#f97316", fg: "#fed7aa", ico: "🟠" },
-            AMARILLA: { txt: "ALERTA AMARILLA (Preventiva)", bg: "#422006", bd: "#eab308", fg: "#fef08a", ico: "🟡" },
-            VERDE: { txt: "ALERTA VERDE (Seguimiento)", bg: "#052e16", bd: "#22c55e", fg: "#bbf7d0", ico: "🟢" }
-        }[claveNivel];
-
-        const ubiLimpia = String(ev.ubicacion || "Ubicación registrada").replace(/^📍\s*/, "").trim();
-        const prof = String(ev.profundidad || "").trim() || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km (Preliminar)" : "Superficial");
-        const fuente = String(ev.fuente || "").trim() || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET / GDACS");
+        const ubi = String(ev.ubicacion || "Sin ubicación").replace(/^📍\s*/, "").trim();
+        const prof = String(ev.profundidad || "").trim() || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km" : "Superficial");
+        const fnt = String(ev.fuente || "").trim() || (esNac ? "FUNVISIS / INAMEH" : "USGS / NASA EONET / GDACS");
         const ts = Number(ev.timestampMs || 0);
         const hora = ts > 946684800000
             ? new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV"
-            : ([ev.fechaISO, ev.hora].filter(Boolean).join(" ") || "Registro reciente");
-
+            : "En monitoreo";
         const esc = s => String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-        return `<div class="utee-ficha-evento-v1" data-ficha-centrada="v2" style="min-width:255px;max-width:310px;font-size:0.72rem;color:#e2e8f0;">` +
-            `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid #1e3a5f;">` +
-                `<span style="font-weight:900;color:${colAmb};">${ambTxt}</span>` +
-                `<span style="background:${estilosAlerta.bg};border:1px solid ${estilosAlerta.bd};color:${estilosAlerta.fg};padding:2px 7px;border-radius:10px;font-size:0.64rem;font-weight:800;">${estilosAlerta.ico} ${claveNivel}</span>` +
+        return `<div style="min-width:250px;max-width:310px;background:#0a1222;color:#e2e8f0;font-size:0.73rem;padding:4px;line-height:1.38;">` +
+            `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e3a5f;padding-bottom:5px;margin-bottom:6px;">` +
+                `<span style="font-weight:900;color:${colAmb};"><i class="fas ${cfgIcono.fa}" style="color:${cfgIcono.color};margin-right:5px;"></i>${ambTxt}</span>` +
+                `<span style="font-weight:800;color:${colNiv};font-size:0.66rem;">ALERTA ${niv}</span>` +
             `</div>` +
-            `<div style="font-size:0.8rem;font-weight:800;color:#ffffff;margin-bottom:7px;line-height:1.25;">${esc(encabezado)}</div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Categoría / Mag.:</span><span style="color:#f8fafc;font-weight:600;text-align:right;">${esc(cat)} • ${esc(mag)}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Nivel de Alerta:</span><span style="color:${estilosAlerta.fg};font-weight:700;text-align:right;">${estilosAlerta.txt}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Ubicación:</span><span style="color:#f8fafc;font-weight:600;text-align:right;">${esc(ubiLimpia)}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Coordenadas:</span><span style="color:#bae6fd;font-family:monospace;font-weight:700;text-align:right;">${lat.toFixed(4)}, ${lon.toFixed(4)}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Profundidad:</span><span style="color:#f8fafc;font-weight:600;text-align:right;">${esc(prof)}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Fuente Oficial:</span><span style="color:#fde047;font-weight:700;text-align:right;">${esc(fuente)}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;"><span style="color:#7dd3fc;font-weight:700;">Fecha / Hora:</span><span style="color:#f8fafc;font-weight:600;text-align:right;">${esc(hora)}</span></div>` +
+            `<div style="font-weight:800;color:#fff;font-size:0.8rem;margin-bottom:6px;">${esc(ev.titulo || `${cfgIcono.label} ${mag}`)}</div>` +
+            `<div><b style="color:#7dd3fc;">Tipo / Magnitud:</b> ${esc(cfgIcono.label)} • ${esc(mag)}</div>` +
+            `<div><b style="color:#7dd3fc;">Ubicación:</b> ${esc(ubi)}</div>` +
+            `<div><b style="color:#7dd3fc;">Coordenadas:</b> <span style="font-family:monospace;">${lat.toFixed(4)}, ${lon.toFixed(4)}</span></div>` +
+            `<div><b style="color:#7dd3fc;">Profundidad:</b> ${esc(prof)}</div>` +
+            `<div><b style="color:#7dd3fc;">Fuente:</b> <span style="color:#fde047;">${esc(fnt)}</span></div>` +
+            `<div><b style="color:#7dd3fc;">Hora:</b> ${esc(hora)}</div>` +
         `</div>`;
     }
 
-    document.addEventListener("click", async (e) => {
-        const fila = e.target.closest?.(".utee-ev-row, .registro-dia-card");
-        if (!fila || e.target.closest?.("button, a, input, select")) return;
-
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        e.stopPropagation();
-
-        const textoFila = (fila.innerText || "").trim();
-        const encontrado = buscarEventoCompletoEnMemoria(textoFila, fila.dataset || {});
-
-        let titExtraido = fila.dataset?.titulo || "";
-        let ubiExtraida = fila.dataset?.ubicacion || "";
-        if (!titExtraido) {
-            const lineas = textoFila.split("\n").map(l => l.trim()).filter(Boolean);
-            titExtraido = (lineas[0] || "").replace(/^\d+\.\s*/, "").replace(/^\[(NACIONAL|INTERNACIONAL)\]\s*/i, "").replace(/\s*\d{1,2}\/\d{1,2}\/\d{4}.*$/, "").trim();
-            ubiExtraida = (lineas.find(l => l.includes("📍")) || lineas[1] || "").replace(/^📍\s*/, "").trim();
-        }
-
-        const evFinal = {
-            ...(encontrado || {}),
-            titulo: encontrado?.titulo || titExtraido || "Evento en monitoreo",
-            ubicacion: encontrado?.ubicacion || ubiExtraida || "Ubicación registrada",
-            categoria: encontrado?.categoria || fila.dataset?.categoria || titExtraido,
-            ambito: encontrado?.ambito || fila.dataset?.ambito || (/\[NACIONAL\]|venezuela/i.test(textoFila) ? "Nacional" : "Internacional"),
-            coordenadas: encontrado?.coordenadas || fila.dataset?.coords || "",
-            magnitud: encontrado?.magnitud || fila.dataset?.magnitud || "",
-            profundidad: encontrado?.profundidad || fila.dataset?.profundidad || "",
-            nivel: encontrado?.nivel || fila.dataset?.nivel || "",
-            fuente: encontrado?.fuente || fila.dataset?.fuente || "",
-            timestampMs: Number(encontrado?.timestampMs || fila.dataset?.ts || 0)
-        };
-
-        const modalHist = document.getElementById("modal-historial-evento");
-        if (modalHist) modalHist.style.display = "none";
-        if (typeof window.cambiarVista === "function") window.cambiarVista("dashboard");
-
-        const m = obtenerMapaActivo();
-        const mapEl = document.getElementById("map");
-        if (!m || !mapEl || typeof L === "undefined") return;
-
-        mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
-
-        const coords = await resolverCoordenadasReales(evFinal, textoFila);
-        if (!coords) {
-            return alert("⚠️ No se encontraron coordenadas para geolocalizar esta ubicación.");
-        }
-
-        const [lat, lon] = coords;
-        const esNac = /^nac/i.test(String(evFinal.ambito || "")) || (/\bvenezuela\b/i.test(evFinal.ubicacion) && !/^internacional/i.test(evFinal.ubicacion));
-        const cat = typeof window.canonizarCategoriaEvento === "function"
-            ? window.canonizarCategoriaEvento(evFinal.categoria || evFinal.titulo)
-            : "SISMO";
-        const est = (typeof window.ESTILO_EVENTOS === "object" && window.ESTILO_EVENTOS[cat])
-            ? window.ESTILO_EVENTOS[cat]
-            : { simbolo: "●", color: "#00a8ff" };
-
-        if (pinBitacoraActual) {
-            try { m.removeLayer(pinBitacoraActual); } catch (_) {}
-            pinBitacoraActual = null;
-        }
-
-        const icono = L.divIcon({
-            className: "utee-pin-fijo",
-            html: `<div style="width:30px;height:30px;border-radius:50%;background:${est.color};border:2px solid ${esNac ? "#ffffff" : "#fde047"};color:#fff;font-weight:900;font-size:13px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 15px ${est.color};">${est.simbolo}</div>`,
-            iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -15]
-        });
-
-        pinBitacoraActual = L.marker([lat, lon], { icon: icono }).addTo(m);
-        pinBitacoraActual._uteeEvento = evFinal;
-        pinBitacoraActual.bindPopup(construirEtiquetaPuntualMapa(evFinal, lat, lon), { autoPan: false, maxWidth: 330 });
-
-        window._uteeVueloOk = true;
-        try {
-            m.invalidateSize();
-            m.flyTo([lat, lon], esNac ? 8 : 5, { duration: 0.9 });
-        } catch (_) {
-            try { m.setView([lat, lon], esNac ? 8 : 5); } catch (_) {}
-        }
-        setTimeout(() => {
-            window._uteeVueloOk = false;
-            try { pinBitacoraActual?.openPopup(); } catch (_) {}
-        }, 950);
-    }, true);
-})();
-</script>
-    <script id="uteePinesAutomaticosEnMapa">
-(function activarPinesAutomaticosYBitacoraMapa() {
-    if (window._uteePinesAutomaticosActivos) return;
-    window._uteePinesAutomaticosActivos = true;
-
-    const COORDS_LUGARES = {
-        "distrito capital": [10.4806, -66.9036], "caracas": [10.4806, -66.9036],
-        "miranda": [10.3445, -67.0433], "los teques": [10.3445, -67.0433], "guarenas": [10.4689, -66.6078], "higuerote": [10.4800, -66.1000],
-        "la guaira": [10.6000, -66.9330], "vargas": [10.5990, -66.9320], "catia la mar": [10.6030, -67.0280],
-        "aragua": [10.2469, -67.5958], "maracay": [10.2469, -67.5958], "palo negro": [10.1750, -67.5520], "turmero": [10.2333, -67.4744],
-        "carabobo": [10.1620, -68.0077], "valencia": [10.1620, -68.0077], "puerto cabello": [10.4730, -68.0125],
-        "yaracuy": [10.3399, -68.7425], "san felipe": [10.3399, -68.7425],
-        "lara": [10.0739, -69.3228], "barquisimeto": [10.0739, -69.3228], "carora": [10.1740, -70.0760],
-        "falcón": [11.4045, -69.6734], "falcon": [11.4045, -69.6734], "coro": [11.4045, -69.6734], "punto fijo": [11.6956, -70.1936],
-        "zulia": [10.6545, -71.6406], "maracaibo": [10.6545, -71.6406], "cabimas": [10.3910, -71.4400],
-        "táchira": [7.7769, -72.2250], "tachira": [7.7769, -72.2250], "san cristóbal": [7.7769, -72.2250],
-        "mérida": [8.5897, -71.1561], "merida": [8.5897, -71.1561], "el vigía": [8.6150, -71.6520],
-        "trujillo": [9.3658, -70.4369], "valera": [9.3178, -70.6036],
-        "barinas": [8.6226, -70.2075], "portuguesa": [9.0418, -69.7421], "guanare": [9.0418, -69.7421], "acarigua": [9.5545, -69.1956],
-        "cojedes": [9.6612, -68.5827], "san carlos": [9.6612, -68.5827],
-        "guárico": [8.9242, -67.4293], "guarico": [8.9242, -67.4293], "san juan de los morros": [9.9115, -67.3538],
-        "apure": [7.8878, -67.4724], "san fernando": [7.8878, -67.4724],
-        "anzoátegui": [10.1363, -64.6862], "anzoategui": [10.1363, -64.6862], "barcelona": [10.1363, -64.6862], "puerto la cruz": [10.2140, -64.6328],
-        "monagas": [9.7500, -63.1800], "maturín": [9.7500, -63.1800], "maturin": [9.7500, -63.1800],
-        "sucre": [10.4539, -64.1825], "cumaná": [10.4539, -64.1825], "cumana": [10.4539, -64.1825], "carúpano": [10.6678, -63.2489], "güiria": [10.5750, -62.2970], "guiria": [10.5750, -62.2970],
-        "nueva esparta": [10.9577, -63.8491], "porlamar": [10.9577, -63.8491], "los roques": [11.8500, -66.7500],
-        "bolívar": [8.1222, -63.5497], "bolivar": [8.1222, -63.5497], "ciudad guayana": [8.3114, -62.7116], "ciudad bolívar": [8.1222, -63.5497],
-        "amazonas": [5.6639, -67.6236], "puerto ayacucho": [5.6639, -67.6236],
-        "delta amacuro": [9.0622, -62.0510], "tucupita": [9.0622, -62.0510],
-        "redi capital": [10.4806, -66.9036], "redi central": [10.1750, -67.5520], "redi los llanos": [8.9242, -67.4293],
-        "redi occidental": [10.6545, -71.6406], "redi los andes": [8.5897, -71.1561], "redi oriental": [10.2140, -64.6328],
-        "redi guayana": [8.3114, -62.7116], "redi marítima": [10.9577, -63.8491], "redi maritima": [10.9577, -63.8491],
-        "colombia": [4.5709, -74.2973], "bucaramanga": [6.8300, -73.1200], "trinidad": [10.6500, -61.5100],
-        "ecuador": [-1.8312, -78.1834], "perú": [-9.1900, -75.0152], "peru": [-9.1900, -75.0152],
-        "chile": [-33.4489, -70.6693], "argentina": [-34.6037, -58.3816], "brasil": [-14.2350, -51.9253],
-        "méxico": [19.4326, -99.1332], "mexico": [19.4326, -99.1332], "guatemala": [14.6349, -90.5069],
-        "puerto rico": [18.2208, -66.5901], "república dominicana": [18.7357, -70.1627], "dominican": [18.7357, -70.1627],
-        "cuba": [21.5218, -77.7812], "alaska": [61.2181, -149.9003], "california": [36.7783, -119.4179],
-        "texas": [31.9686, -99.9018], "hawaii": [19.8968, -155.5828], "canada": [50.6500, -127.5000],
-        "japan": [36.2048, 138.2529], "japón": [36.2048, 138.2529], "ryukyu": [26.5000, 128.0000],
-        "indonesia": [-2.5489, 118.0149], "philippines": [12.8797, 121.7740], "filipinas": [12.8797, 121.7740],
-        "taiwan": [23.6978, 120.9605], "china": [35.8617, 104.1954], "russia": [56.0000, 160.5000], "rusia": [56.0000, 160.5000],
-        "kuril": [49.3000, 155.4000], "kamchatka": [56.0000, 160.5000], "solomon": [-9.6457, 160.1562],
-        "fiji": [-17.7134, 178.0650], "tonga": [-21.1790, -175.1982], "vanuatu": [-15.3767, 166.9592],
-        "new zealand": [-40.9006, 174.8860], "mozambique": [-18.6657, 35.5296], "italy": [37.7500, 14.9900], "italia": [37.7500, 14.9900],
-        "turkey": [38.9637, 35.2433], "greece": [39.0742, 21.8243], "iran": [32.4279, 53.6880]
-    };
-
-    const CLAVE_CACHE_GEO = "utee_geocache_pines_v2";
-    let capaPinesActivos = null;
-    let pinFocoClic = null;
-    let metaUltimoDisparo = null;
-    let usgsCacheRapido = [];
-
-    function obtenerMapaReal() {
-        try { if (typeof map !== "undefined" && map && typeof map.addLayer === "function") return map; } catch (_) {}
-        return window.mapaUTEE || window.map || null;
-    }
-
-    function leerCacheGeo() {
-        try { return JSON.parse(localStorage.getItem(CLAVE_CACHE_GEO) || "{}") || {}; } catch (_) { return {}; }
-    }
-
-    function guardarCacheGeo(clave, lat, lon) {
-        if (!clave || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
-        const c = leerCacheGeo();
-        c[String(clave).toLowerCase().trim().slice(0, 110)] = [Number(lat.toFixed(4)), Number(lon.toFixed(4))];
-        try { localStorage.setItem(CLAVE_CACHE_GEO, JSON.stringify(c)); } catch (_) {}
-    }
-
-    function extraerCoordsTexto(txt) {
-        const m = String(txt || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
-        if (!m) return null;
-        const la = Number(m[1]), lo = Number(m[2]);
-        return (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && (la !== 0 || lo !== 0))
-            ? [la, lo]
-            : null;
-    }
-
-    // 1. Preservar coordenadas, magnitud, profundidad, fuente y nivel cuando entran eventos nuevos
-    if (typeof window.dispararAlarmaYTelegram === "function" && !window.dispararAlarmaYTelegram._hookMetaPin) {
-        const _dispOrig = window.dispararAlarmaYTelegram;
-        window.dispararAlarmaYTelegram = async function(datos) {
-            metaUltimoDisparo = datos ? {
-                coordenadas: datos.coordenadas || "",
-                magnitud: datos.magnitud || "",
-                profundidad: datos.profundidad || "",
-                fuente: datos.fuente || "",
-                nivel: datos.nivel || ""
-            } : null;
-            try {
-                return await _dispOrig.apply(this, arguments);
-            } finally {
-                metaUltimoDisparo = null;
-                setTimeout(dibujarTodosLosEventosEnMapa, 350);
-            }
-        };
-        window.dispararAlarmaYTelegram._hookMetaPin = true;
-    }
-
-    if (typeof window.guardarEventoVigente === "function" && !window.guardarEventoVigente._hookMetaPin) {
-        const _guardOrig = window.guardarEventoVigente;
-        guardarEventoVigente = window.guardarEventoVigente = function(ev) {
-            const completo = {
-                ...ev,
-                coordenadas: ev?.coordenadas || metaUltimoDisparo?.coordenadas || "",
-                magnitud: ev?.magnitud || metaUltimoDisparo?.magnitud || "",
-                profundidad: ev?.profundidad || metaUltimoDisparo?.profundidad || "",
-                fuente: ev?.fuente || metaUltimoDisparo?.fuente || "",
-                nivel: ev?.nivel || metaUltimoDisparo?.nivel || ""
-            };
-            const par = extraerCoordsTexto(completo.coordenadas);
-            if (par && completo.ubicacion) guardarCacheGeo(completo.ubicacion, par[0], par[1]);
-            return _guardOrig.call(this, completo);
-        };
-        window.guardarEventoVigente._hookMetaPin = true;
-    }
-
-    function resolverCoordsSincrono(ev = {}, textoExtra = "") {
-        if (Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lon)) && (Number(ev.lat) !== 0 || Number(ev.lon) !== 0)) {
-            return [Number(ev.lat), Number(ev.lon)];
-        }
-        const dir = extraerCoordsTexto(ev.coordenadas) || extraerCoordsTexto(ev.ubicacion) || extraerCoordsTexto(ev.titulo) || extraerCoordsTexto(textoExtra);
-        if (dir) return dir;
-
-        const cache = leerCacheGeo();
-        const kUbi = String(ev.ubicacion || "").toLowerCase().trim().slice(0, 110);
-        if (kUbi && cache[kUbi]) return cache[kUbi];
-
-        const textoLow = `${ev.ubicacion || ""} ${ev.titulo || ""} ${textoExtra}`.toLowerCase();
-
-        // Cruzar contra USGS en memoria para sismos internacionales sin coordenadas guardadas
-        for (const u of usgsCacheRapido) {
-            if (u.placeLow && textoLow.includes(u.placeLow)) return [u.lat, u.lon];
-        }
-
-        for (const [clave, par] of Object.entries(COORDS_LUGARES)) {
-            if (textoLow.includes(clave)) return par;
-        }
-
-        if (/\bvenezuela\b/i.test(textoLow) && !/^internacional/i.test(String(ev.ubicacion || ""))) {
-            return [7.8000, -66.5000];
-        }
-        return null;
-    }
-
-    async function resolverCoordsConRed(ev = {}, textoExtra = "") {
-        const sinc = resolverCoordsSincrono(ev, textoExtra);
-        if (sinc) return sinc;
-
-        const limpio = String(ev.ubicacion || ev.titulo || "")
-            .replace(/^\[?(Internacional|Nacional|Venezuela)\]?\s*[•|:-]?\s*/gi, "")
-            .replace(/^📍\s*/, "")
-            .replace(/\b\d+(?:\.\d+)?\s*km\s+(?:[NSEW]{1,3}\s+of|al\s+[A-Za-z-]+\s+de)\s+/gi, "")
-            .trim();
-
-        if (limpio.length >= 3) {
-            try {
-                const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(limpio)}`);
-                if (r.ok) {
-                    const d = await r.json();
-                    if (Array.isArray(d) && d[0]) {
-                        const la = Number(d[0].lat), lo = Number(d[0].lon);
-                        if (Number.isFinite(la) && Number.isFinite(lo)) {
-                            guardarCacheGeo(ev.ubicacion || limpio, la, lo);
-                            return [la, lo];
-                        }
-                    }
-                }
-            } catch (_) {}
-        }
-        return null;
-    }
-
-    function armarEtiquetaEvento(ev = {}, lat = 0, lon = 0) {
-        const textoTotal = `${ev.ambito || ""} ${ev.ubicacion || ""} ${ev.titulo || ""}`;
-        const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(textoTotal) && !/^internacional/i.test(String(ev.ubicacion || "")));
-        const ambTxt = esNac ? "(NACIONAL)" : "(INTERNACIONAL)";
-        const colAmb = esNac ? "#00e676" : "#38bdf8";
-
-        const cat = typeof window.canonizarCategoriaEvento === "function"
-            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
-            : String(ev.categoria || "SISMO").toUpperCase();
-
-        const mMag = `${ev.magnitud || ""} ${ev.titulo || ""}`.match(/\bM\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:°C|mm|m³\/s|km\/h)/i);
-        const mag = (ev.magnitud && !/^(ACTIVO|N\/A)$/i.test(String(ev.magnitud).trim()))
-            ? String(ev.magnitud).trim()
-            : (mMag ? mMag[0] : "Monitoreo activo");
-
-        const tituloMostrar = ev.titulo ? String(ev.titulo).trim() : `${cat} — ${mag}`;
-        const calcAl = typeof window.determinarAlertaColorInternacional === "function"
-            ? window.determinarAlertaColorInternacional(cat, mag, ev.nivel || "")
-            : "Alerta Amarilla";
-        const niv = /roja/i.test(`${ev.nivel || ""} ${calcAl}`) ? "ROJA"
-            : (/naranja/i.test(`${ev.nivel || ""} ${calcAl}`) ? "NARANJA"
-            : (/verde/i.test(`${ev.nivel || ""} ${calcAl}`) ? "VERDE" : "AMARILLA"));
-
-        const cfgAl = {
-            ROJA: { txt: "ALERTA ROJA (Crítica)", bg: "#450a0a", bd: "#ef4444", fg: "#fecaca", ico: "🔴" },
-            NARANJA: { txt: "ALERTA NARANJA (Vigilancia)", bg: "#431407", bd: "#f97316", fg: "#fed7aa", ico: "🟠" },
-            AMARILLA: { txt: "ALERTA AMARILLA (Preventiva)", bg: "#422006", bd: "#eab308", fg: "#fef08a", ico: "🟡" },
-            VERDE: { txt: "ALERTA VERDE (Seguimiento)", bg: "#052e16", bd: "#22c55e", fg: "#bbf7d0", ico: "🟢" }
-        }[niv];
-
-        const ubi = String(ev.ubicacion || "Ubicación registrada").replace(/^📍\s*/, "").trim();
-        const prof = String(ev.profundidad || "").trim() || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km (Preliminar)" : "Superficial");
-        const fnt = String(ev.fuente || "").trim() || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET / GDACS");
-        const ts = Number(ev.timestampMs || 0);
-        const hora = ts > 946684800000
-            ? new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV"
-            : ([ev.fechaISO, ev.hora].filter(Boolean).join(" ") || "Registro activo");
-
-        const esc = s => String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-        return `<div class="utee-ficha-evento-v1" style="min-width:255px;max-width:315px;font-size:0.73rem;color:#e2e8f0;background:#0a1222;padding:4px;">` +
-            `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid #1e3a5f;">` +
-                `<span style="font-weight:900;color:${colAmb};">${ambTxt}</span>` +
-                `<span style="background:${cfgAl.bg};border:1px solid ${cfgAl.bd};color:${cfgAl.fg};padding:2px 7px;border-radius:10px;font-size:0.64rem;font-weight:800;">${cfgAl.ico} ${niv}</span>` +
-            `</div>` +
-            `<div style="font-size:0.8rem;font-weight:800;color:#ffffff;margin-bottom:7px;line-height:1.25;">${esc(tituloMostrar)}</div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Evento / Mag.:</span><span style="color:#f8fafc;font-weight:600;text-align:right;">${esc(cat)} • ${esc(mag)}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Tipo de Alerta:</span><span style="color:${cfgAl.fg};font-weight:700;text-align:right;">${cfgAl.txt}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Ubicación:</span><span style="color:#f8fafc;font-weight:600;text-align:right;">${esc(ubi)}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Coordenadas:</span><span style="color:#bae6fd;font-family:monospace;font-weight:700;text-align:right;">${lat.toFixed(4)}, ${lon.toFixed(4)}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Profundidad:</span><span style="color:#f8fafc;font-weight:600;text-align:right;">${esc(prof)}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-bottom:1px solid rgba(148,163,184,0.15);"><span style="color:#7dd3fc;font-weight:700;">Fuente:</span><span style="color:#fde047;font-weight:700;text-align:right;">${esc(fnt)}</span></div>` +
-            `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0;"><span style="color:#7dd3fc;font-weight:700;">Fecha / Hora:</span><span style="color:#f8fafc;font-weight:600;text-align:right;">${esc(hora)}</span></div>` +
-        `</div>`;
-    }
-
-    function leerTodosEventosGuardados() {
+    function obtenerTodosLosEventosParaMapa() {
         const leer = k => { try { const a = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
         return [
+            ...eventosEnVivoRemotos,
             ...leer("utee_eventos_vigentes_v1"),
-            ...leer("utee_compendio_historico_permanente_v2"),
-            ...leer("utee_eventos_archivados_v1")
+            ...leer("utee_compendio_historico_permanente_v2")
         ];
     }
 
-    // 2. Dibujar automáticamente los eventos vigentes sobre el mapa
-    function dibujarTodosLosEventosEnMapa() {
-        const m = obtenerMapaReal();
+    function pintarPinesEnMapa() {
+        const m = obtenerMapa();
         if (!m || typeof L === "undefined") return;
-        if (!capaPinesActivos || !m.hasLayer(capaPinesActivos)) {
-            capaPinesActivos = L.layerGroup().addTo(m);
+        if (!capaEventosGlobalYNacional || !m.hasLayer(capaEventosGlobalYNacional)) {
+            capaEventosGlobalYNacional = L.layerGroup().addTo(m);
         }
-        capaPinesActivos.clearLayers();
+        capaEventosGlobalYNacional.clearLayers();
 
-        const eventos = leerTodosEventosGuardados();
-        const posicionesOcupadas = new Set();
-        let pintados = 0;
+        // Agregar botón "Mapa Mundial" al lado de "Centrar Venezuela" si aún no existe
+        const btnVe = document.querySelector('button[onclick*="volverMapaAVenezuela"]');
+        if (btnVe && !document.getElementById("btnVerMapaMundialUTEE")) {
+            const bMundo = document.createElement("button");
+            bMundo.type = "button";
+            bMundo.id = "btnVerMapaMundialUTEE";
+            bMundo.className = "btn-mini";
+            bMundo.innerHTML = '<i class="fas fa-globe"></i> Ver Internacionales';
+            bMundo.onclick = () => {
+                const mp = obtenerMapa();
+                if (!mp) return;
+                mp.invalidateSize();
+                mp.setView([15.0, -30.0], 2, { animate: true });
+                const st = document.getElementById("mapStatus");
+                if (st) { st.innerText = "● VISTA GLOBAL MULTIAMENAZA"; st.style.color = "#38bdf8"; }
+            };
+            btnVe.parentElement.insertBefore(bMundo, btnVe);
+        }
 
-        for (const ev of eventos) {
-            if (!ev || typeof ev !== "object" || pintados >= 90) continue;
-            const coords = resolverCoordsSincrono(ev);
+        const lista = obtenerTodosLosEventosParaMapa();
+        const usados = new Set();
+        let total = 0;
+
+        for (const ev of lista) {
+            if (!ev || total >= 120) continue;
+            const coords = resolverCoordsLocal(ev);
             if (!coords) continue;
+            const llave = `${coords[0].toFixed(2)},${coords[1].toFixed(2)}`;
+            if (usados.has(llave)) continue;
+            usados.add(llave);
 
-            const clavePos = `${coords[0].toFixed(2)},${coords[1].toFixed(2)}`;
-            if (posicionesOcupadas.has(clavePos)) continue;
-            posicionesOcupadas.add(clavePos);
-
+            const cat = obtenerCategoriaCanon(ev);
             const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(String(ev.ubicacion || "")) && !/^internacional/i.test(String(ev.ubicacion || "")));
-            const cat = typeof window.canonizarCategoriaEvento === "function"
-                ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
-                : "SISMO";
-            const est = (typeof window.ESTILO_EVENTOS === "object" && window.ESTILO_EVENTOS[cat])
-                ? window.ESTILO_EVENTOS[cat]
-                : { simbolo: "●", color: "#00a8ff" };
-
-            const ic = L.divIcon({
-                className: "utee-pin-auto",
-                html: `<div style="width:28px;height:28px;border-radius:50%;background:${est.color};border:2px solid ${esNac ? "#ffffff" : "#fde047"};color:#fff;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px ${est.color};">${est.simbolo}</div>`,
-                iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14]
-            });
-
-            const mk = L.marker(coords, { icon: ic }).addTo(capaPinesActivos);
-            mk.bindPopup(armarEtiquetaEvento(ev, coords[0], coords[1]), { maxWidth: 330 });
-            pintados++;
+            const mk = L.marker(coords, { icon: crearIconoBotonEvento(cat, esNac, false) }).addTo(capaEventosGlobalYNacional);
+            mk.bindPopup(construirEtiquetaPuntual(ev, coords[0], coords[1]), { maxWidth: 325 });
+            total++;
         }
     }
 
-    // Alimentar coordenadas exactas desde USGS y el backend para eventos que ya estaban guardados sin coordenadas
-    async function hidratarCoordenadasDesdeFuentes() {
+    // 3. TRAER EN DIRECTO COORDENADAS INTERNACIONALES (USGS + EONET + BACKEND) PARA QUE SIEMPRE APAREZCAN EN EL MAPA
+    async function sincronizarPinesInternacionalesYNacionales() {
+        const nuevos = [];
         try {
-            const r = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson");
-            if (r.ok) {
-                const d = await r.json();
-                usgsCacheRapido = (d.features || []).map(f => {
+            const rUsgs = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson");
+            if (rUsgs.ok) {
+                const d = await rUsgs.json();
+                (d.features || []).slice(0, 45).forEach(f => {
+                    const c = f.geometry?.coordinates || [];
+                    const lon = Number(c[0]), lat = Number(c[1]), prof = Number(c[2] || 10);
+                    const mag = Number(f.properties?.mag || 0);
                     const place = String(f.properties?.place || "").trim();
-                    const lon = Number(f.geometry?.coordinates?.[0]);
-                    const lat = Number(f.geometry?.coordinates?.[1]);
-                    if (place && Number.isFinite(lat) && Number.isFinite(lon)) {
-                        guardarCacheGeo(place, lat, lon);
-                        guardarCacheGeo("internacional • " + place, lat, lon);
-                    }
-                    return { placeLow: place.toLowerCase(), lat, lon, mag: f.properties?.mag, prof: f.geometry?.coordinates?.[2] };
-                }).filter(u => u.placeLow && Number.isFinite(u.lat) && Number.isFinite(u.lon));
+                    if (!Number.isFinite(lat) || !Number.isFinite(lon) || mag <= 0) return;
+                    const esVe = /\bvenezuela\b/i.test(place);
+                    nuevos.push({
+                        lat, lon,
+                        claveLugar: place.toLowerCase(),
+                        categoria: mag >= 5.0 ? "TERREMOTO" : "SISMO",
+                        ambito: esVe ? "Nacional" : "Internacional",
+                        magnitud: `M ${mag.toFixed(1)}`,
+                        profundidad: `${prof.toFixed(1)} km`,
+                        titulo: `${mag >= 5.0 ? "Terremoto" : "Sismo"} M ${mag.toFixed(1)}`,
+                        ubicacion: `${esVe ? "Venezuela" : "Internacional"} • ${place}`,
+                        coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+                        fuente: "USGS",
+                        timestampMs: Number(f.properties?.time || Date.now())
+                    });
+                });
+            }
+        } catch (_) {}
+
+        try {
+            const rEo = await fetch("https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=25");
+            if (rEo.ok) {
+                const dEo = await rEo.json();
+                const mapCat = { "Severe Storms": "ONDAS / VAGUADAS", "Floods": "INUNDACIÓN", "Landslides": "DESLIZAMIENTO", "Wildfires": "INCENDIO", "Volcanoes": "VOLCÁN" };
+                (dEo.events || []).forEach(ev => {
+                    if (/\b(prescribed\s+fire|rx-)\b/i.test(String(ev.title || ""))) return;
+                    const g = ev.geometry?.[ev.geometry.length - 1]?.coordinates;
+                    if (!Array.isArray(g) || typeof g[0] !== "number") return;
+                    const lon = Number(g[0]), lat = Number(g[1]);
+                    const cat = mapCat[ev.categories?.[0]?.title] || "ONDAS / VAGUADAS";
+                    nuevos.push({
+                        lat, lon,
+                        claveLugar: String(ev.title || "").toLowerCase(),
+                        categoria: cat,
+                        ambito: /\bvenezuela\b/i.test(ev.title || "") ? "Nacional" : "Internacional",
+                        magnitud: "Activo",
+                        profundidad: "Superficial",
+                        titulo: ev.title || cat,
+                        ubicacion: `Internacional • ${ev.title || ""}`,
+                        coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+                        fuente: "NASA EONET",
+                        timestampMs: Date.parse(ev.geometry?.[ev.geometry.length - 1]?.date || "") || Date.now()
+                    });
+                });
             }
         } catch (_) {}
 
         if (window.location.protocol !== "file:") {
             try {
-                const r2 = await fetch("/api/monitoreo-nacional");
-                if (r2.ok) {
-                    const d2 = await r2.json();
-                    const lotes = [
-                        ...(d2.sismos || []), ...(d2.sismos_globalquake || []),
-                        ...(d2.volcanes_discovery || []), ...(d2.eventos_gdacs || []),
-                        ...(d2.eventos_eonet || []), ...(d2.alertas_hidro_ve || [])
-                    ];
-                    lotes.forEach(x => {
-                        if (x && x.ubicacion && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lon))) {
-                            guardarCacheGeo(x.ubicacion, Number(x.lat), Number(x.lon));
+                const rNac = await fetch("/api/monitoreo-nacional");
+                if (rNac.ok) {
+                    const dn = await rNac.json();
+                    [...(dn.sismos || []), ...(dn.sismos_globalquake || []), ...(dn.volcanes_discovery || []), ...(dn.eventos_gdacs || []), ...(dn.alertas_hidro_ve || [])].forEach(x => {
+                        if (x && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lon))) {
+                            nuevos.push({
+                                ...x,
+                                lat: Number(x.lat),
+                                lon: Number(x.lon),
+                                claveLugar: String(x.ubicacion || "").toLowerCase(),
+                                coordenadas: `${Number(x.lat).toFixed(4)}, ${Number(x.lon).toFixed(4)}`
+                            });
                         }
                     });
                 }
             } catch (_) {}
         }
 
-        dibujarTodosLosEventosEnMapa();
+        if (nuevos.length) eventosEnVivoRemotos = nuevos;
+        pintarPinesEnMapa();
     }
 
-    // 3. Capturar clic en la bitácora o en modales desde WINDOW (prioridad máxima sobre listeners viejos)
+    // 4. NAVEGACIÓN LIMPIA: MENÚ IZQUIERDO, BOTONES DE EVENTOS Y CLIC EN BITÁCORA → MAPA
+    const _cambiarVistaLogin = window.cambiarVista;
+    window.cambiarVista = function(vista) {
+        if (typeof _cambiarVistaLogin === "function" && _cambiarVistaLogin !== window.cambiarVista) {
+            try { _cambiarVistaLogin(vista); } catch (_) {}
+        }
+        const mapa = {
+            dashboard: ["viewDashboard", "navDash"], inventario: ["viewInventario", "navInv"],
+            sanitaria: ["viewSanitaria", "navSan"], sen: ["viewSen", "navSen"],
+            programados: ["viewProgramados", "navProg"], familia: ["viewFamilia", "navFam"],
+            ia: ["viewIa", "navIa"], reporte: ["viewReporte", "navRep"],
+            sesiones: ["viewSesiones", "navSes"], compendio: ["viewCompendio", "navCompendio"]
+        };
+        const dest = mapa[vista] || mapa.dashboard;
+        document.querySelectorAll(".view-section").forEach(s => { s.classList.remove("active-view"); s.style.display = "none"; });
+        document.querySelectorAll(".nav-item").forEach(n => n.classList.remove("active"));
+        const sec = document.getElementById(dest[0]);
+        const nav = document.getElementById(dest[1]);
+        if (sec) { sec.classList.add("active-view"); sec.style.display = "block"; }
+        if (nav) nav.classList.add("active");
+
+        if (vista === "sanitaria" && typeof renderizarSalud === "function") renderizarSalud();
+        if (vista === "sen" && typeof renderizarSen === "function") renderizarSen();
+        if (vista === "inventario" && typeof renderizarInventario === "function") renderizarInventario();
+        if (vista === "familia" && typeof renderizarFamiliaSegura === "function") renderizarFamiliaSegura();
+
+        if (dest[0] === "viewDashboard") {
+            setTimeout(() => { obtenerMapa()?.invalidateSize(); pintarPinesEnMapa(); }, 180);
+        }
+    };
+
+    window.abrirHistorialEvento = function(categoria) {
+        const modal = document.getElementById("modal-historial-evento");
+        const titulo = document.getElementById("titulo-historial-evento");
+        const cont = document.getElementById("contenido-historial-evento");
+        if (!modal || !titulo || !cont) return;
+        const cat = typeof window.canonizarCategoriaEvento === "function" ? window.canonizarCategoriaEvento(categoria) : categoria;
+        const cfg = ICONOS_BOTONES_UTEE[cat] || ICONOS_BOTONES_UTEE["SISMO"];
+        titulo.innerHTML = `<i class="fas ${cfg.fa}" style="color:${cfg.color};"></i> ${cfg.label} — Registros Activos`;
+
+        const lista = obtenerTodosLosEventosParaMapa().filter(e => obtenerCategoriaCanon(e) === cat);
+        const vistosM = new Set();
+        const unicos = lista.filter(e => {
+            const k = `${e.titulo}|${e.ubicacion}`;
+            if (vistosM.has(k)) return false;
+            vistosM.add(k);
+            return true;
+        });
+
+        cont.innerHTML = unicos.length ? unicos.slice(0, 60).map(e => {
+            const hora = e.timestampMs ? new Date(Number(e.timestampMs)).toLocaleString("es-VE", { hour12: false }) : "";
+            return `<div class="utee-ev-row" style="border-left:3px solid ${cfg.color};" data-titulo="${String(e.titulo || "").replace(/"/g, "&quot;")}" data-ubicacion="${String(e.ubicacion || "").replace(/"/g, "&quot;")}" data-categoria="${cat}" data-coords="${e.coordenadas || ""}">` +
+                `<div style="display:flex;justify-content:space-between;gap:8px;font-size:0.78rem;font-weight:700;color:#fff;"><span><i class="fas ${cfg.fa}" style="color:${cfg.color};margin-right:6px;"></i>${e.titulo || cfg.label}</span><span style="font-size:0.7rem;color:#94a3b8;">${hora}</span></div>` +
+                `<div style="font-size:0.73rem;color:#cbd5e1;margin-top:3px;">📍 ${e.ubicacion || ""}</div>` +
+            `</div>`;
+        }).join("") : `<div style="color:#94a3b8;font-size:0.84rem;">No hay registros recientes de <b>${cfg.label}</b>.</div>`;
+
+        modal.style.zIndex = "10050";
+        modal.style.display = "flex";
+    };
+
     window.addEventListener("click", async (e) => {
         const fila = e.target.closest?.(".utee-ev-row, .registro-dia-card");
         if (!fila || e.target.closest?.("button, a, input, select")) return;
-
         e.preventDefault();
         e.stopImmediatePropagation();
-        e.stopPropagation();
 
-        const textoFila = (fila.innerText || "").trim();
-        const lineas = textoFila.split("\n").map(l => l.trim()).filter(Boolean);
-        const titLim = fila.dataset?.titulo || (lineas[0] || "").replace(/^\d+\.\s*/, "").replace(/^\[(NACIONAL|INTERNACIONAL)\]\s*/i, "").replace(/\s*\d{1,2}\/\d{1,2}\/\d{4}.*$/, "").trim();
-        const ubiLim = fila.dataset?.ubicacion || (lineas.find(l => l.includes("📍")) || lineas[1] || "").replace(/^📍\s*/, "").trim();
+        const txt = (fila.innerText || "").trim();
+        const lns = txt.split("\n").map(s => s.trim()).filter(Boolean);
+        const tit = fila.dataset?.titulo || (lns[0] || "").replace(/^\d+\.\s*/, "").replace(/^\[(NACIONAL|INTERNACIONAL)\]\s*/i, "").replace(/\s*\d{1,2}\/\d{1,2}\/\d{4}.*$/, "").trim();
+        const ubi = fila.dataset?.ubicacion || (lns.find(l => l.includes("📍")) || lns[1] || "").replace(/^📍\s*/, "").trim();
 
-        const todos = leerTodosEventosGuardados();
-        const matchMem = todos.find(x =>
-            x && String(x.titulo || "").trim().toLowerCase() === titLim.toLowerCase() &&
-            (!ubiLim || String(x.ubicacion || "").trim().toLowerCase() === ubiLim.toLowerCase())
-        ) || todos.find(x => x && titLim.length > 5 && textoFila.toLowerCase().includes(String(x.titulo || "").toLowerCase()));
+        const todos = obtenerTodosLosEventosParaMapa();
+        const encontrado = todos.find(x => x && String(x.titulo || "").toLowerCase() === tit.toLowerCase() && (!ubi || String(x.ubicacion || "").toLowerCase() === ubi.toLowerCase()))
+            || todos.find(x => x && ubi.length > 5 && String(x.ubicacion || "").toLowerCase().includes(ubi.toLowerCase().slice(0, 18)));
 
         const ev = {
-            ...(matchMem || {}),
-            titulo: matchMem?.titulo || titLim || "Evento registrado",
-            ubicacion: matchMem?.ubicacion || ubiLim || "Ubicación registrada",
-            categoria: matchMem?.categoria || fila.dataset?.categoria || titLim,
-            ambito: matchMem?.ambito || fila.dataset?.ambito || (/\[NACIONAL\]|venezuela/i.test(textoFila) ? "Nacional" : "Internacional"),
-            coordenadas: matchMem?.coordenadas || fila.dataset?.coords || "",
-            magnitud: matchMem?.magnitud || fila.dataset?.magnitud || "",
-            profundidad: matchMem?.profundidad || fila.dataset?.profundidad || "",
-            fuente: matchMem?.fuente || fila.dataset?.fuente || "",
-            nivel: matchMem?.nivel || fila.dataset?.nivel || "",
-            timestampMs: Number(matchMem?.timestampMs || fila.dataset?.ts || 0)
+            ...(encontrado || {}),
+            titulo: encontrado?.titulo || tit,
+            ubicacion: encontrado?.ubicacion || ubi,
+            categoria: encontrado?.categoria || fila.dataset?.categoria || tit,
+            ambito: encontrado?.ambito || (/\[NACIONAL\]|venezuela/i.test(txt) ? "Nacional" : "Internacional"),
+            coordenadas: encontrado?.coordenadas || fila.dataset?.coords || ""
         };
 
         const modal = document.getElementById("modal-historial-evento");
         if (modal) modal.style.display = "none";
-        if (typeof window.cambiarVista === "function") window.cambiarVista("dashboard");
+        window.cambiarVista("dashboard");
 
-        const m = obtenerMapaReal();
+        const m = obtenerMapa();
         const mapEl = document.getElementById("map");
-        if (!m || !mapEl || typeof L === "undefined") return;
+        if (!m || !mapEl) return;
         mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
 
-        const coords = await resolverCoordsConRed(ev, textoFila);
-        if (!coords) return alert("No fue posible obtener coordenadas para este lugar.");
+        const coords = await resolverCoordsConGeocoder(ev);
+        if (!coords) return alert("No se encontraron coordenadas para este registro.");
 
-        const [lat, lon] = coords;
+        const cat = obtenerCategoriaCanon(ev);
         const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(ev.ubicacion) && !/^internacional/i.test(ev.ubicacion));
-        const cat = typeof window.canonizarCategoriaEvento === "function" ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo) : "SISMO";
-        const est = (typeof window.ESTILO_EVENTOS === "object" && window.ESTILO_EVENTOS[cat]) ? window.ESTILO_EVENTOS[cat] : { simbolo: "●", color: "#00a8ff" };
 
-        if (pinFocoClic) { try { m.removeLayer(pinFocoClic); } catch (_) {} }
-        const ic = L.divIcon({
-            className: "utee-pin-foco",
-            html: `<div style="width:32px;height:32px;border-radius:50%;background:${est.color};border:3px solid #ffffff;color:#fff;font-weight:900;font-size:14px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px ${est.color};">${est.simbolo}</div>`,
-            iconSize: [32, 32], iconAnchor: [16, 16], popupAnchor: [0, -16]
-        });
+        if (pinSeleccionadoMapa) { try { m.removeLayer(pinSeleccionadoMapa); } catch (_) {} }
+        pinSeleccionadoMapa = L.marker(coords, { icon: crearIconoBotonEvento(cat, esNac, true) }).addTo(m);
+        pinSeleccionadoMapa.bindPopup(construirEtiquetaPuntual(ev, coords[0], coords[1]), { maxWidth: 325 });
 
-        pinFocoClic = L.marker([lat, lon], { icon: ic }).addTo(m);
-        pinFocoClic.bindPopup(armarEtiquetaEvento(ev, lat, lon), { maxWidth: 330 });
-
-        window._uteeVueloOk = true;
-        try {
-            m.invalidateSize();
-            m.flyTo([lat, lon], esNac ? 8 : 5, { duration: 0.85 });
-        } catch (_) {
-            try { m.setView([lat, lon], esNac ? 8 : 5); } catch (_) {}
-        }
-        setTimeout(() => {
-            window._uteeVueloOk = false;
-            try { pinFocoClic?.openPopup(); } catch (_) {}
-        }, 900);
+        m.invalidateSize();
+        m.flyTo(coords, esNac ? 8 : 5, { duration: 0.9 });
+        setTimeout(() => { try { pinSeleccionadoMapa?.openPopup(); } catch (_) {} }, 950);
     }, true);
 
-    // Esperar a que Leaflet inicialice el mapa y pintar todos los marcadores
-    let intentos = 0;
-    const relojInicio = setInterval(() => {
-        intentos++;
-        const m = obtenerMapaReal();
-        if (m) {
-            clearInterval(relojInicio);
-            dibujarTodosLosEventosEnMapa();
-            hidratarCoordenadasDesdeFuentes();
-            setInterval(dibujarTodosLosEventosEnMapa, 25000);
-        } else if (intentos > 30) {
-            clearInterval(relojInicio);
+    let espera = 0;
+    const initTimer = setInterval(() => {
+        espera++;
+        if (obtenerMapa()) {
+            clearInterval(initTimer);
+            pintarPinesEnMapa();
+            sincronizarPinesInternacionalesYNacionales();
+            setInterval(sincronizarPinesInternacionalesYNacionales, 60000);
+        } else if (espera > 30) {
+            clearInterval(initTimer);
         }
     }, 400);
 })();
 </script>
-</body>
+    </body>
 </html>
