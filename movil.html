@@ -2151,7 +2151,111 @@
         return res;
     };
 })();
-</script>   
+</script> 
+    <script>
+(function activarProtocoloInsaragYSeguridadUTEE() {
+  // 1. LIMPIEZA TOTAL DE RASTROS DE SESIÓN ANTERIOR Y BLOQUEO DE AUTOCOMPLETADO
+  try {
+    localStorage.removeItem("utee_usuario");
+    localStorage.removeItem("utee_password");
+    localStorage.removeItem("utee_sesion_guardada");
+  } catch (e) {}
+
+  document.querySelectorAll("form").forEach((f) => f.setAttribute("autocomplete", "off"));
+  document
+    .querySelectorAll('input[type="password"], input[name*="user"], input[name*="ced"], input[id*="login"]')
+    .forEach((inp) => {
+      inp.value = "";
+      inp.setAttribute("autocomplete", inp.type === "password" ? "new-password" : "off");
+      inp.setAttribute("data-lpignore", "true");
+      inp.setAttribute("data-form-type", "other");
+    });
+
+  // 2. INTERCEPTOR DE TOKEN FIRMADO EN LLAMADAS API
+  const fetchOriginal = window.fetch;
+  window.fetch = function (url, opciones = {}) {
+    const token = sessionStorage.getItem("UTEE_SESSION_TOKEN");
+    if (token && typeof url === "string" && url.startsWith("/api/")) {
+      opciones.headers = Object.assign({}, opciones.headers || {}, {
+        "X-UTEE-Token": token,
+      });
+    }
+    return fetchOriginal.call(this, url, opciones);
+  };
+
+  // 3. CONTROL ESTRICTO DE VISIBILIDAD POR ROL (INSARAG / MENOR PRIVILEGIO)
+  window.aplicarPermisosRolUTEE = function (usuario) {
+    if (!usuario) return;
+    const rol = (usuario.rol || "").toLowerCase();
+    const puedeCompendio = ["creadora", "comandante", "segundo_cmdte", "sala_situacional"].includes(rol);
+    const puedeAdmin = ["creadora", "comandante"].includes(rol);
+    const esUsarTerreno = rol === "usar_terreno";
+
+    document.querySelectorAll("[data-modulo-compendio], [data-modulo-estadisticas]").forEach((el) => {
+      el.style.display = puedeCompendio ? "" : "none";
+      if (rol === "sala_situacional") {
+        el.querySelectorAll("button[data-accion-editar], button[data-accion-borrar]").forEach(
+          (b) => (b.style.display = "none")
+        );
+      }
+    });
+
+    document.querySelectorAll("[data-modulo-seguridad]").forEach((el) => {
+      el.style.display = puedeAdmin ? "" : "none";
+    });
+
+    if (esUsarTerreno) {
+      document.body.classList.add("modo-usar-terreno");
+    }
+  };
+
+  // 4. APERTURA AUTOMÁTICA DE ETIQUETA EN MAPA POR 1 MINUTO (60s)
+  const eventosYaAnunciados = new Set();
+  window.mostrarEventoConPopupTemporizado = function (mapaLeaflet, marcador, evento) {
+    if (!mapaLeaflet || !marcador || !evento || !evento.id) return;
+    if (eventosYaAnunciados.has(evento.id)) return;
+    eventosYaAnunciados.add(evento.id);
+
+    if (evento.lat && evento.lon) {
+      mapaLeaflet.flyTo([evento.lat, evento.lon], Math.max(mapaLeaflet.getZoom(), 7), { duration: 1.2 });
+    }
+    marcador.openPopup();
+    setTimeout(() => {
+      try {
+        marcador.closePopup();
+      } catch (e) {}
+    }, 60000);
+  };
+
+  // 5. AUTOLIMPIEZA VISUAL ESCALONADA DEL MAPA (12h Amarilla / 24h Naranja / 72h Roja)
+  window.filtrarEventosVigentesEnMapa = function (listaEventos) {
+    const ahora = Date.now();
+    const ttlHoras = { ROJA: 72, NARANJA: 24, AMARILLA: 12 };
+    return (listaEventos || [])
+      .filter((ev) => {
+        if (!ev.timestamp) return true;
+        const edadHoras = (ahora - ev.timestamp * 1000) / 3600000;
+        const maxH = ttlHoras[(ev.nivel || "AMARILLA").toUpperCase()] || 12;
+        return edadHoras <= maxH;
+      })
+      .slice(0, 30);
+  };
+
+  // 6. SEPARACIÓN ESTRICTA NACIONAL VS INTERNACIONAL PARA REPORTES TELEGRAM
+  window.clasificarEventosParaTelegram = function (todosEventos) {
+    const nacionales = [];
+    const internacionales = [];
+    (todosEventos || []).forEach((ev) => {
+      if ((ev.ambito || "").toLowerCase() === "nacional") {
+        nacionales.push(ev);
+      } else {
+        internacionales.push(ev);
+      }
+    });
+    return { nacionales, internacionales };
+  };
+})();
+</script>
 </body>
 </html>
 
