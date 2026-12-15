@@ -172,10 +172,6 @@
         .view-section { display: none; }
         .view-section.active-view { display: block; }
 
-        .badge-stock { padding: 3px 8px; border-radius: 4px; font-size: 0.65rem; font-weight: bold; }
-        .badge-optimal { background: rgba(0,230,118,0.15); color: var(--accent-green); }
-        .badge-critical { background: rgba(255,23,68,0.18); color: var(--accent-red); }
-
         .leaflet-popup-content-wrapper {
             background: #0a1222 !important;
             color: #e2e8f0 !important;
@@ -292,7 +288,7 @@
         <header class="top-header">
             <div class="header-titles">
                 <h1>SALA SITUACIONAL UTEE • GRAN MARISCAL DE AYACUCHO ANTONIO JOSÉ DE SUCRE</h1>
-                <p id="subtituloTerritorioHeader">Sincronizado con PC • Solo se alertan eventos actuales (&lt;= 15 min)</p>
+                <p id="subtituloTerritorioHeader">Sincronizado con PC • Solo se alertan eventos actuales (<= 15 min)</p>
             </div>
             <div class="auth-bar" id="authBarMovil">
                 <span style="font-size:0.7rem;color:var(--text-muted);">SESIÓN: <strong id="sesionActivaTxt" style="color:#fff;">---</strong></span>
@@ -306,6 +302,7 @@
                 </div>
             </div>
         </header>
+
         <!-- DASHBOARD -->
         <div id="viewDashboard" class="view-section active-view">
             <div class="kpi-header-bar">
@@ -519,13 +516,13 @@
             </select>
 
             <label style="display:block;font-size:0.66rem;color:#7dd3fc;font-weight:700;margin-bottom:4px;">CLAVE DE ACCESO</label>
-            <input type="password" id="loginUteeClave" class="form-control" placeholder="Ingrese su clave..." autocomplete="new-password">
+            <input type="password" id="loginUteeClave" class="form-control" placeholder="Ingrese su clave..." autocomplete="off">
 
             <div style="font-size:0.65rem;color:#ffab00;font-weight:800;margin-bottom:6px;">DATOS DEL RESPONSABLE</div>
-            <input type="text" id="loginUteeJerarquia" class="form-control" placeholder="Grado / Jerarquía" autocomplete="off">
-            <input type="text" id="loginUteeCedula" class="form-control" placeholder="Cédula de identidad" autocomplete="off">
-            <input type="text" id="loginUteeNombres" class="form-control" placeholder="Nombres..." autocomplete="off">
-            <input type="text" id="loginUteeApellidos" class="form-control" placeholder="Apellidos..." autocomplete="off">
+            <input type="text" id="loginUteeJerarquia" class="form-control" placeholder="Grado / Jerarquía">
+            <input type="text" id="loginUteeCedula" class="form-control" placeholder="Cédula de identidad">
+            <input type="text" id="loginUteeNombres" class="form-control" placeholder="Nombres...">
+            <input type="text" id="loginUteeApellidos" class="form-control" placeholder="Apellidos...">
 
             <div id="loginUteeError" style="color:#ff6b6b;font-size:0.74rem;min-height:18px;margin-bottom:8px;font-weight:700;"></div>
             <button type="button" id="btnIngresarSalaUTEE" class="btn-action" onclick="iniciarSesionMovil()">
@@ -548,9 +545,10 @@
             <i class="fas fa-book"></i><span>Compendio</span>
         </button>
     </nav>
+
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script>
-    (function motorMovilUnificadoUTEE() {
+    (function motorMovilSincronizadoUTEE() {
         const CLAVE_SESION = "utee_sesion_activa_v4";
         const CLAVE_DISP = "utee_id_dispositivo_v1";
         const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
@@ -561,13 +559,6 @@
         const CLAVE_HUELLAS_VOZ = "utee_mov_huellas_voz_v2";
         const VENTANA_ACTUAL_MS = 15 * 60 * 1000;
         const UN_MES_MS = 30 * 24 * 60 * 60 * 1000;
-
-        try {
-            localStorage.removeItem("utee_usuario");
-            localStorage.removeItem("utee_password");
-            localStorage.removeItem("utee_sesion_guardada");
-            localStorage.removeItem("utee_mov_evento_nacional_1_fijo_v1");
-        } catch (_) {}
 
         const ICONOS_MAPA = {
             "SISMO":            { fa: "fa-wave-square",         color: "#ffab00", bg: "#422006", label: "Sismo" },
@@ -619,46 +610,6 @@
             "Nueva Esparta": ["Mariño", "Arismendi", "Maneiro"]
         };
 
-        const SUBESTACIONES_BASE_MOVIL = [
-            { nombre: "S/E Guri B (765/400 kV)", sector: "Bolívar • Guayana", estado: "Operativo", detalle: "Troncal Sur • Sin fallas" },
-            { nombre: "S/E San Gerónimo B (765/400 kV)", sector: "Guárico • Llanos / Centro", estado: "Operativo", detalle: "Troncal • Sin fallas" },
-            { nombre: "S/E La Horqueta (765/400/230 kV)", sector: "Aragua • Centro", estado: "Operativo", detalle: "Centro • Sin fallas" },
-            { nombre: "S/E Palo Negro / Maracay (115/34.5 kV)", sector: "Aragua • Centro", estado: "Operativo", detalle: "UTEE Sucre • Sin fallas" },
-            { nombre: "S/E La Arenosa (765/400/230 kV)", sector: "Carabobo • Centro", estado: "Operativo", detalle: "Centro • Sin fallas" },
-            { nombre: "S/E Santa Teresa / Sur (765/400/230 kV)", sector: "Miranda • Capital", estado: "Operativo", detalle: "Gran Caracas • Sin fallas" },
-            { nombre: "S/E El Tablazo (400/230/138 kV)", sector: "Zulia • Occidente", estado: "Operativo", detalle: "Occidente • Sin fallas" },
-            { nombre: "S/E El Vigía / La Fría (230/115 kV)", sector: "Mérida / Táchira • Andes", estado: "Operativo", detalle: "Andes • Sin fallas" },
-            { nombre: "S/E El Tigre / Barbacoa (400/230 kV)", sector: "Anzoátegui • Oriente", estado: "Operativo", detalle: "Oriente • Sin fallas" },
-            { nombre: "S/E Casanay / Cumaná (230/115 kV)", sector: "Sucre • Oriente", estado: "Operativo", detalle: "Sucre • Sin fallas" },
-            { nombre: "S/E Luisa Cáceres / Porlamar (115/34.5 kV)", sector: "Nueva Esparta • Insular", estado: "Operativo", detalle: "Insular • Sin fallas" }
-        ];
-
-        const DICCIONARIO_GEO = {
-            "caracas": [10.4806, -66.9036], "distrito capital": [10.4806, -66.9036],
-            "miranda": [10.3445, -67.0433], "los teques": [10.3445, -67.0433], "guarenas": [10.4689, -66.6078],
-            "la guaira": [10.6000, -66.9330], "vargas": [10.5990, -66.9320],
-            "aragua": [10.2469, -67.5958], "maracay": [10.2469, -67.5958], "palo negro": [10.1750, -67.5520],
-            "carabobo": [10.1620, -68.0077], "valencia": [10.1620, -68.0077], "puerto cabello": [10.4730, -68.0125],
-            "yaracuy": [10.3399, -68.7425], "lara": [10.0739, -69.3228], "barquisimeto": [10.0739, -69.3228],
-            "falcón": [11.4045, -69.6734], "falcon": [11.4045, -69.6734], "coro": [11.4045, -69.6734], "punto fijo": [11.6956, -70.1936],
-            "zulia": [10.6545, -71.6406], "maracaibo": [10.6545, -71.6406],
-            "táchira": [7.7769, -72.2250], "tachira": [7.7769, -72.2250], "san cristóbal": [7.7769, -72.2250],
-            "mérida": [8.5897, -71.1561], "merida": [8.5897, -71.1561], "trujillo": [9.3658, -70.4369],
-            "barinas": [8.6226, -70.2075], "portuguesa": [9.0418, -69.7421], "cojedes": [9.6612, -68.5827],
-            "guárico": [8.9242, -67.4293], "guarico": [8.9242, -67.4293], "apure": [7.8878, -67.4724],
-            "anzoátegui": [10.1363, -64.6862], "anzoategui": [10.1363, -64.6862], "barcelona": [10.1363, -64.6862],
-            "monagas": [9.7500, -63.1800], "maturín": [9.7500, -63.1800],
-            "sucre": [10.4539, -64.1825], "cumaná": [10.4539, -64.1825], "cumana": [10.4539, -64.1825], "carúpano": [10.6678, -63.2489], "güiria": [10.5750, -62.2970],
-            "nueva esparta": [10.9577, -63.8491], "porlamar": [10.9577, -63.8491],
-            "bolívar": [8.1222, -63.5497], "bolivar": [8.1222, -63.5497], "ciudad guayana": [8.3114, -62.7116],
-            "amazonas": [5.6639, -67.6236], "delta amacuro": [9.0622, -62.0510],
-            "venezuela": [7.8000, -66.5000],
-            "colombia": [4.5709, -74.2973], "ecuador": [-1.8312, -78.1834], "perú": [-9.1900, -75.0152], "peru": [-9.1900, -75.0152],
-            "chile": [-33.4489, -70.6693], "méxico": [19.4326, -99.1332], "mexico": [19.4326, -99.1332],
-            "japón": [36.2048, 138.2529], "japan": [36.2048, 138.2529], "indonesia": [-2.5489, 118.0149],
-            "filipinas": [12.8797, 121.7740], "philippines": [12.8797, 121.7740], "alaska": [61.2181, -149.9003]
-        };
-
         let sesionActiva = null;
         let mapaMovil = null;
         let capaPines = null;
@@ -671,7 +622,6 @@
         let cargaInicialTerminada = false;
         const colaVoz = [];
         let hablandoVoz = false;
-        const eventosYaAnunciados = new Set();
 
         function leerSet(clave) {
             try { return new Set(JSON.parse(localStorage.getItem(clave) || "[]") || []); }
@@ -685,18 +635,6 @@
         const huellasAlerta = leerSet(CLAVE_HUELLAS_ALERTA);
         const huellasTg = leerSet(CLAVE_HUELLAS_TG);
         const huellasVoz = leerSet(CLAVE_HUELLAS_VOZ);
-
-        // Interceptor único de fetch con token firmado X-UTEE-Token
-        const _fetchOriginalMovil = window.fetch.bind(window);
-        window.fetch = function(url, opciones = {}) {
-            const urlStr = typeof url === "string" ? url : (url?.url || "");
-            const headers = new Headers(opciones.headers || {});
-            const token = sessionStorage.getItem("UTEE_SESSION_TOKEN");
-            if (token && urlStr.startsWith("/api/")) {
-                headers.set("X-UTEE-Token", token);
-            }
-            return _fetchOriginalMovil(url, { ...opciones, headers });
-        };
 
         function obtenerIdDisp() {
             let id = localStorage.getItem(CLAVE_DISP);
@@ -722,28 +660,13 @@
 
         function extraerCoords(txt) {
             const m = String(txt || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
-            if (m) {
-                const la = Number(m[1]), lo = Number(m[2]);
-                if (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) return [la, lo];
-            }
-            return null;
-        }
-
-        function resolverCoords(ev) {
-            if (Number.isFinite(Number(ev?.lat)) && Number.isFinite(Number(ev?.lon)) && (Number(ev.lat) !== 0 || Number(ev.lon) !== 0)) {
-                return [Number(ev.lat), Number(ev.lon)];
-            }
-            const par = extraerCoords(ev?.coordenadas) || extraerCoords(ev?.ubicacion) || extraerCoords(ev?.titulo);
-            if (par) return par;
-            const low = `${ev?.ubicacion || ""} ${ev?.titulo || ""}`.toLowerCase();
-            for (const [k, coords] of Object.entries(DICCIONARIO_GEO)) {
-                if (low.includes(k)) return coords;
-            }
-            return /\bvenezuela\b/i.test(low) ? [7.8000, -66.5000] : null;
+            if (!m) return null;
+            const la = Number(m[1]), lo = Number(m[2]);
+            return (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) ? [la, lo] : null;
         }
 
         function parsearTimestampReal(ev) {
-            const candidatos = [ev?.timestampMs, ev?.ts, ev?.timeMs, ev?.time, ev?.updated, ev?.date];
+            const candidatos = [ev?.timestampMs, ev?.ts, ev?.timeMs, ev?.time];
             for (const c of candidatos) {
                 if (typeof c === "number" && Number.isFinite(c) && c > 946684800000) return c;
                 if (typeof c === "string" && c.trim()) {
@@ -752,12 +675,6 @@
                     const p = Date.parse(c.trim());
                     if (Number.isFinite(p) && p > 946684800000) return p;
                 }
-            }
-            const fh = String(ev?.fecha_hora || ev?.hora_hlv || "").trim();
-            const mVe = fh.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}:\d{2})(?::(\d{2}))?/);
-            if (mVe) {
-                const p = Date.parse(`${mVe[3]}-${mVe[2].padStart(2, "0")}-${mVe[1].padStart(2, "0")}T${mVe[4].padStart(5, "0")}:${(mVe[5] || "00").padStart(2, "0")}-04:00`);
-                if (Number.isFinite(p) && p > 946684800000) return p;
             }
             if (typeof ev?.fechaISO === "string" && /^\d{4}-\d{2}-\d{2}$/.test(ev.fechaISO.trim())) {
                 const h = (typeof ev.hora === "string" && /^\d{2}:\d{2}/.test(ev.hora.trim())) ? ev.hora.trim().slice(0, 5) : "12:00";
@@ -769,28 +686,27 @@
 
         function normalizarEvento(ev) {
             if (!ev || typeof ev !== "object") return null;
-            const par = resolverCoords(ev);
+            const par = extraerCoords(ev.coordenadas) || extraerCoords(ev.ubicacion);
             if (!par) return null;
             const ts = parsearTimestampReal(ev);
             if (!ts) return null;
 
-            const cat = canonCat(ev.categoria || ev.tipo, ev.titulo);
-            const ubi = String(ev.ubicacion || "Monitoreo en curso").replace(/^📍\s*/, "").trim();
-            const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(ubi) && !/^internacional/i.test(ubi));
+            const cat = canonCat(ev.categoria, ev.titulo);
+            const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(String(ev.ubicacion || "")) && !/^internacional/i.test(String(ev.ubicacion || "")));
             const dt = new Date(ts);
             return {
-                id: String(ev.idUnico || ev.id || `${cat}_${ts}_${par[0].toFixed(2)}_${par[1].toFixed(2)}`),
+                id: String(ev.idUnico || ev.id || `${cat}_${ts}_${par[0].toFixed(2)}`),
                 categoria: cat,
                 ambito: esNac ? "Nacional" : "Internacional",
-                titulo: String(ev.titulo || ev.tipo || ICONOS_MAPA[cat]?.label || cat).trim(),
-                ubicacion: ubi,
+                titulo: String(ev.titulo || ICONOS_MAPA[cat]?.label || cat).trim(),
+                ubicacion: String(ev.ubicacion || (esNac ? "Venezuela" : "Internacional")).replace(/^📍\s*/, "").trim(),
                 coordenadas: `${par[0].toFixed(4)}, ${par[1].toFixed(4)}`,
                 lat: par[0],
                 lon: par[1],
                 magnitud: String(ev.magnitud || "Activo").trim(),
                 profundidad: String(ev.profundidad || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km" : "Superficial")).trim(),
                 nivel: String(ev.nivel || "AMARILLA").toUpperCase(),
-                fuente: String(ev.fuente || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET / GDACS")).trim(),
+                fuente: String(ev.fuente || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET")).trim(),
                 timestampMs: ts,
                 fechaHoraStr: dt.toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV"
             };
@@ -808,7 +724,7 @@
             const vistos = new Set();
             eventosCache = [];
             for (const item of lista) {
-                const firma = `${item.id}|${item.categoria}|${item.lat.toFixed(2)},${item.lon.toFixed(2)}`;
+                const firma = `${item.categoria}|${item.lat.toFixed(1)},${item.lon.toFixed(1)}|${Math.floor(item.timestampMs / 900000)}`;
                 if (vistos.has(firma)) continue;
                 vistos.add(firma);
                 eventosCache.push(item);
@@ -823,7 +739,7 @@
         async function sincronizarConBackendYCompendio() {
             if (window.location.protocol === "file:") return;
             try {
-                const r = await fetch("/api/repliegue/compendio-eventos", { cache: "no-store" });
+                const r = await fetch("/api/repliegue/compendio-eventos");
                 if (r.ok) {
                     const d = await r.json().catch(() => ({}));
                     if (Array.isArray(d?.eventos) && d.eventos.length) {
@@ -832,7 +748,7 @@
                         const vistos = new Set();
                         const limpios = [];
                         for (const it of fusion) {
-                            const f = `${it.id}|${it.categoria}|${it.lat.toFixed(2)},${it.lon.toFixed(2)}`;
+                            const f = `${it.categoria}|${it.lat.toFixed(1)},${it.lon.toFixed(1)}|${Math.floor(it.timestampMs / 900000)}`;
                             if (!vistos.has(f)) { vistos.add(f); limpios.push(it); }
                         }
                         eventosCache = limpios.slice(0, 380);
@@ -847,6 +763,7 @@
             return `${norm.categoria}|${norm.lat.toFixed(2)},${norm.lon.toFixed(2)}|${bloque15m}`;
         }
 
+        // Locución secuencial estricta: nunca habla de eventos pasados ni repite lo ya dicho
         function siguienteVoz() {
             if (hablandoVoz || !colaVoz.length || !sesionActiva) {
                 if (!colaVoz.length) {
@@ -880,20 +797,17 @@
             window.speechSynthesis.speak(u);
         }
 
-        window.enColarLocucionMovil = function(frase) {
-            if (!frase || !sesionActiva) return;
-            colaVoz.push(frase);
-            siguienteVoz();
-        };
-
         function encolarVozUnica(huella, frase) {
             if (!sesionActiva || !cargaInicialTerminada) return;
             if (!frase || huellasVoz.has(huella)) return;
             huellasVoz.add(huella);
             guardarSet(CLAVE_HUELLAS_VOZ, huellasVoz);
-            window.enColarLocucionMovil(frase);
+            colaVoz.length = 0;
+            colaVoz.push(frase);
+            siguienteVoz();
         }
 
+        // Telegram sin repetir: nunca reenvía una alerta ya enviada en el mismo bloque
         async function enviarTelegramUnico(huella, mensaje) {
             if (window.location.protocol === "file:" || !mensaje || !sesionActiva || !cargaInicialTerminada) return;
             const clave = `tg|${huella}`;
@@ -909,6 +823,7 @@
             } catch (_) {}
         }
 
+        // Registra TODOS los eventos (actuales y pasados), pero SOLO alerta si ocurrieron en los últimos 15 min
         window.procesarEventoEntranteMovil = async function(rawEv, esManual = false) {
             const norm = normalizarEvento(rawEv);
             if (!norm) return;
@@ -925,6 +840,7 @@
             const huella = construirHuellaActual(norm);
             const yaAlertado = huellasAlerta.has(huella);
 
+            // Marcar como ya visto cualquier evento que no sea actual o que ya existía antes de terminar la carga inicial
             if (!cargaInicialTerminada || !dentroDeVentanaActual) {
                 huellasAlerta.add(huella);
                 guardarSet(CLAVE_HUELLAS_ALERTA, huellasAlerta);
@@ -936,7 +852,7 @@
             huellasAlerta.add(huella);
             guardarSet(CLAVE_HUELLAS_ALERTA, huellasAlerta);
 
-            pintarMapaMovil(norm.id);
+            pintarMapaMovil();
             renderizarTodoMovil();
 
             const frase = `Alerta actual: ${norm.ambito}, ${ICONOS_MAPA[norm.categoria]?.label || norm.categoria} en ${norm.ubicacion}, ${norm.magnitud}. Segundos para actuar... Vidas para salvar.`;
@@ -995,35 +911,19 @@
             pintarMapaMovil();
         }
 
-        // Autolimpieza visual escalonada del mapa (12h Amarilla / 24h Naranja / 72h Roja, máx. 30 iconos)
-        function filtrarVigentesVisualesMapa(lista) {
-            const ahora = Date.now();
-            const ttl = { ROJA: 72, NARANJA: 24, AMARILLA: 12 };
-            return (lista || []).filter(ev => {
-                if (!ev.timestampMs) return true;
-                const horas = (ahora - ev.timestampMs) / 3600000;
-                return horas <= (ttl[(ev.nivel || "AMARILLA").toUpperCase()] || 12);
-            }).slice(0, 30);
-        }
-
-        function pintarMapaMovil(idEventoRecienLlegado = "") {
+        function pintarMapaMovil() {
             if (!mapaMovil || !capaPines || typeof L === "undefined") return;
             capaPines.clearLayers();
             const ocupados = new Set();
-            const candidatos = filtrarVigentesVisualesMapa(eventosCache);
-
-            for (const ev of candidatos) {
+            let pintados = 0;
+            for (const ev of eventosCache) {
+                if (pintados >= 75) break;
                 const k = `${ev.lat.toFixed(2)},${ev.lon.toFixed(2)}`;
                 if (ocupados.has(k)) continue;
                 ocupados.add(k);
                 const mk = L.marker([ev.lat, ev.lon], { icon: crearIconoFa(ev.categoria, ev.ambito === "Nacional") }).addTo(capaPines);
                 mk.bindPopup(construirFicha8Datos(ev), { maxWidth: 275 });
-
-                if (idEventoRecienLlegado && ev.id === idEventoRecienLlegado && !eventosYaAnunciados.has(ev.id)) {
-                    eventosYaAnunciados.add(ev.id);
-                    mk.openPopup();
-                    setTimeout(() => { try { mk.closePopup(); } catch (_) {} }, 60000);
-                }
+                pintados++;
             }
         }
 
@@ -1036,12 +936,7 @@
             setTimeout(() => {
                 mapaMovil.invalidateSize();
                 mapaMovil.flyTo([ev.lat, ev.lon], ev.ambito === "Nacional" ? 8 : 5, { duration: 0.75 });
-                setTimeout(() => {
-                    try {
-                        pinFoco?.openPopup();
-                        setTimeout(() => { try { pinFoco?.closePopup(); } catch (_) {} }, 60000);
-                    } catch (_) {}
-                }, 800);
+                setTimeout(() => { try { pinFoco?.openPopup(); } catch (_) {} }, 800);
             }, 120);
         };
 
@@ -1073,160 +968,10 @@
             }
         };
 
-        // Módulos secundarios móviles
-        function leerModeloMovil() {
-            try {
-                const raw = JSON.parse(localStorage.getItem(CLAVE_MODELO) || "null");
-                if (raw && typeof raw === "object") {
-                    return {
-                        incidentes: Array.isArray(raw.incidentes) ? raw.incidentes : [],
-                        red_salud_sen: Array.isArray(raw.red_salud_sen) ? raw.red_salud_sen : [],
-                        familia_segura: Array.isArray(raw.familia_segura) ? raw.familia_segura : []
-                    };
-                }
-            } catch (_) {}
-            return { incidentes: [], red_salud_sen: [], familia_segura: [] };
-        }
-
-        function guardarModeloMovil(mod) {
-            try { localStorage.setItem(CLAVE_MODELO, JSON.stringify(mod)); } catch (_) {}
-        }
-
-        window.renderizarRedsaludMovil = function() {
-            const cont = document.getElementById("contenidoSanitariaMovil");
-            if (!cont) return;
-            const mod = leerModeloMovil();
-            const filtro = (document.getElementById("filtroSaludMovil")?.value || "").trim().toLowerCase();
-            const centros = mod.red_salud_sen.filter(e => e.tipo_entidad === "SALUD");
-            const lista = centros.filter(c => !filtro || `${c.nombre || ""} ${c.sector || ""} ${c.especialidad || ""} ${c.estado_operativo || ""}`.toLowerCase().includes(filtro));
-            const esc = s => String(s || "").replace(/</g, "&lt;");
-            cont.innerHTML =
-                `<input type="text" id="filtroSaludMovil" class="form-control" style="margin-bottom:10px;" placeholder="Buscar hospital, CDI, estado o especialidad..." value="${esc(filtro)}" oninput="window.renderizarRedsaludMovil()">` +
-                (lista.length ? lista.map(c => {
-                    const est = c.estado_operativo || "Operativo";
-                    const esCrit = /colaps|sin atenci/i.test(est);
-                    return `<div class="utee-ev-row" style="border-left:3px solid ${esCrit ? "#ff1744" : "#00e676"};">` +
-                        `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.76rem;font-weight:800;color:#fff;"><span>${esc(c.nombre)}</span><span class="badge-stock ${esCrit ? "badge-critical" : "badge-optimal"}">${esc(est.toUpperCase())}</span></div>` +
-                        `<div style="font-size:0.7rem;color:#cbd5e1;margin-top:3px;">${esc(c.sector || "")} • Esp.: <b>${esc(c.especialidad || "General")}</b></div>` +
-                        `<div style="font-size:0.68rem;color:#7dd3fc;margin-top:2px;">${esc(c.capacidad_disponible || c.camas_txt || "")} • ${esc(c.servicios_basicos || "Luz/Agua OK")}</div>` +
-                    `</div>`;
-                }).join("") : `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">No hay centros asistenciales registrados con ese criterio.</div>`);
-        };
-
-        window.renderizarSenMovil = function() {
-            const cont = document.getElementById("contenidoSenMovil");
-            if (!cont) return;
-            const mod = leerModeloMovil();
-            const extraSen = mod.red_salud_sen.filter(e => e.tipo_entidad === "SEN").map(s => ({
-                nombre: s.nombre, sector: s.sector, estado: s.estado_operativo || "Operativo", detalle: s.causa_etr || s.capacidad_disponible || "Fuente oficial SEN"
-            }));
-            const todas = [...SUBESTACIONES_BASE_MOVIL, ...extraSen];
-            const q = (document.getElementById("filtroSenMovil")?.value || "").trim().toLowerCase();
-            const filtradas = todas.filter(s => !q || `${s.nombre} ${s.sector} ${s.estado} ${s.detalle}`.toLowerCase().includes(q));
-            const operativas = todas.filter(s => !/falla|inoperat/i.test(s.estado)).length;
-            const pct = todas.length ? Math.round((operativas / todas.length) * 100) : 100;
-            const stDash = document.getElementById("statusSen");
-            if (stDash) stDash.textContent = `${pct}% OPERATIVO (${operativas}/${todas.length})`;
-            const esc = s => String(s || "").replace(/</g, "&lt;");
-            cont.innerHTML =
-                `<div style="font-size:0.74rem;color:#00e676;font-weight:800;margin-bottom:8px;">Operatividad SEN: ${pct}% (${operativas}/${todas.length} subestaciones)</div>` +
-                `<input type="text" id="filtroSenMovil" class="form-control" style="margin-bottom:10px;" placeholder="Buscar subestación, estado o tensión..." value="${esc(q)}" oninput="window.renderizarSenMovil()">` +
-                filtradas.map(s => {
-                    const falla = /falla|inoperat/i.test(s.estado);
-                    return `<div class="utee-ev-row" style="border-left:3px solid ${falla ? "#ff1744" : "#00e676"};">` +
-                        `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.75rem;font-weight:800;color:#fff;"><span>${esc(s.nombre)}</span><span class="badge-stock ${falla ? "badge-critical" : "badge-optimal"}">${falla ? "FALLA" : "OPERATIVO"}</span></div>` +
-                        `<div style="font-size:0.7rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(s.sector)} • ${esc(s.detalle)}</div>` +
-                    `</div>`;
-                }).join("");
-        };
-
-        window.generarCorteMovil = function() {
-            const tipo = document.getElementById("selCorteMovil")?.value || "CORTE 06:00";
-            const area = document.getElementById("txtCorteMovil");
-            if (!area) return;
-            const guardia = sesionActiva ? `${sesionActiva.jerarquia || "Guardia"} • ${sesionActiva.nombres || ""} ${sesionActiva.apellidos || ""} (${sesionActiva.redi || "UTEE"})` : "Sala Situacional UTEE";
-            const ahora = new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV";
-            const lineasEv = eventosCache.slice(0, 12).map((e, i) => `${i + 1}. [${e.ambito}] ${e.titulo} — ${e.ubicacion} (${e.magnitud})`);
-            area.value = [`📋 PARTE SITUACIONAL UTEE — ${tipo}`, `Fecha/Hora: ${ahora}`, `Guardia: ${guardia}`, `Total eventos registrados: ${eventosCache.length}`, ``, `EVENTOS RECIENTES:`, ...(lineasEv.length ? lineasEv : ["- Sin eventos recientes registrados."])].join("\n");
-        };
-
-        window.enviarCorteMovilTelegram = async function() {
-            if (window.location.protocol === "file:") return alert("Abra por el servidor web para enviar a Telegram.");
-            const area = document.getElementById("txtCorteMovil");
-            if (area && !area.value.trim()) window.generarCorteMovil();
-            const texto = (area?.value || "").trim();
-            if (!texto) return;
-            try {
-                const r = await fetch("/api/alerta-telegram", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ mensaje: texto, mensaje_markdown: texto })
-                });
-                const d = await r.json().catch(() => ({}));
-                alert(r.ok && d.telegram_ok ? "✅ Corte enviado a Telegram." : "⚠️ No se pudo enviar a Telegram: " + (d.error || d.detail || "Verifique configuración del bot."));
-            } catch (err) {
-                alert("Error de conexión: " + err.message);
-            }
-        };
-
-        window.renderizarCortesMovil = function() {
-            const cont = document.getElementById("contenidoProgramadosMovil");
-            if (!cont) return;
-            if (!document.getElementById("txtCorteMovil")) {
-                cont.innerHTML =
-                    `<select id="selCorteMovil" class="form-control"><option value="CORTE 06:00">Corte Matutino (06:00 HLV)</option><option value="CORTE 21:00">Corte Nocturno (21:00 HLV)</option><option value="CORTE EXTRAORDINARIO">Corte Extraordinario Actual</option></select>` +
-                    `<button type="button" class="btn-action" onclick="window.generarCorteMovil()"><i class="fas fa-sync-alt"></i> Generar Corte</button>` +
-                    `<button type="button" class="btn-telegram" onclick="window.enviarCorteMovilTelegram()"><i class="fab fa-telegram-plane"></i> Enviar a Telegram</button>` +
-                    `<textarea id="txtCorteMovil" rows="12" class="form-control" style="margin-top:10px;font-size:0.76rem;line-height:1.4;"></textarea>`;
-            }
-            window.generarCorteMovil();
-        };
-
-        window.guardarFamiliarMovil = function() {
-            const nombres = document.getElementById("famNomMov")?.value.trim() || "";
-            const apellidos = document.getElementById("famApeMov")?.value.trim() || "";
-            const cedula = document.getElementById("famCedMov")?.value.trim() || "N/D";
-            const diagnostico = document.getElementById("famDiagMov")?.value.trim() || "En observación";
-            const condicion = document.getElementById("famCondMov")?.value || "Vivo";
-            const tel = document.getElementById("famTelMov")?.value.trim() || "";
-            if (!nombres || !apellidos || !tel) return alert("Complete nombres, apellidos y teléfono de contacto.");
-            const mod = leerModeloMovil();
-            mod.familia_segura.unshift({ id: "fam_mov_" + Date.now(), nombres, apellidos, cedula_dni: cedula, diagnostico, condicion, emerg_telefono: tel });
-            guardarModeloMovil(mod);
-            ["famNomMov", "famApeMov", "famCedMov", "famDiagMov", "famTelMov"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
-            window.renderizarFamiliaMovil();
-        };
-
-        window.renderizarFamiliaMovil = function() {
-            const cont = document.getElementById("contenidoFamiliaMovil");
-            if (!cont) return;
-            const mod = leerModeloMovil();
-            const q = (document.getElementById("busqFamMov")?.value || "").trim().toLowerCase();
-            const personas = mod.familia_segura.filter(p => !q || `${p.nombres || ""} ${p.apellidos || ""} ${p.cedula_dni || ""} ${p.diagnostico || ""} ${p.emerg_telefono || ""}`.toLowerCase().includes(q));
-            const esc = s => String(s || "").replace(/</g, "&lt;");
-            cont.innerHTML =
-                `<div style="background:rgba(0,0,0,0.22);padding:10px;border-radius:8px;border:1px solid var(--border-color);margin-bottom:12px;">` +
-                    `<div style="font-size:0.75rem;font-weight:800;color:#fff;margin-bottom:8px;">Registrar Persona / Contacto</div>` +
-                    `<input type="text" id="famNomMov" class="form-control" placeholder="Nombres..."><input type="text" id="famApeMov" class="form-control" placeholder="Apellidos...">` +
-                    `<input type="text" id="famCedMov" class="form-control" placeholder="Cédula o DNI..."><input type="text" id="famDiagMov" class="form-control" placeholder="Diagnóstico o estado...">` +
-                    `<select id="famCondMov" class="form-control"><option value="Vivo">Vivo</option><option value="Fallecido">Fallecido</option></select>` +
-                    `<input type="text" id="famTelMov" class="form-control" placeholder="Teléfono de emergencia...">` +
-                    `<button type="button" class="btn-action" onclick="window.guardarFamiliarMovil()"><i class="fas fa-user-plus"></i> Guardar Registro</button>` +
-                `</div>` +
-                `<input type="text" id="busqFamMov" class="form-control" placeholder="Buscar persona o cédula..." value="${esc(q)}" oninput="window.renderizarFamiliaMovil()">` +
-                (personas.length ? personas.map(p => {
-                    const fall = /fallecido/i.test(String(p.condicion || ""));
-                    return `<div class="utee-ev-row" style="border-left:3px solid ${fall ? "#ff1744" : "#00e676"};">` +
-                        `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.75rem;font-weight:800;color:#fff;"><span>${esc(p.nombres)} ${esc(p.apellidos)} (${esc(p.cedula_dni || "N/D")})</span><span class="badge-stock ${fall ? "badge-critical" : "badge-optimal"}">${fall ? "FALLECIDO" : "VIVO"}</span></div>` +
-                        `<div style="font-size:0.7rem;color:#cbd5e1;margin-top:2px;">${esc(p.diagnostico || "")}</div>` +
-                        `<div style="font-size:0.69rem;color:#7dd3fc;margin-top:2px;">📞 ${esc(p.emerg_telefono || "")}</div>` +
-                    `</div>`;
-                }).join("") : `<div style="color:#94a3b8;font-size:0.76rem;text-align:center;">Sin registros familiares todavía.</div>`);
-        };
-
         function renderizarTodoMovil() {
             const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
 
+            // 1. Totales exactos de los 4 KPIs de impacto iguales a PC
             const totImp = incidentesImpacto.reduce((acc, inc) => {
                 acc.les += Number(inc?.lesionados || 0);
                 acc.fal += Number(inc?.fallecidos || 0);
@@ -1239,6 +984,7 @@
             setTxt("kpiDamnificados", String(totImp.dam));
             setTxt("kpiInfra", String(totImp.inf));
 
+            // 2. Conteos de eventos (1M) sincronizados con PC
             const vigentes1M = eventosCache.filter(e => (Date.now() - e.timestampMs) <= UN_MES_MS);
             const porCat = (c) => vigentes1M.filter(e => e.categoria === c).length;
             const fmtCat = (n) => `${n} ${n === 1 ? "REGISTRO (1M)" : "REGISTROS (1M)"}`;
@@ -1253,6 +999,7 @@
             setTxt("statusVolcan", fmtCat(porCat("VOLCÁN")));
             setTxt("pillCompendio", String(eventosCache.length));
 
+            // 3. Bitácora filtrada por ámbito y orden
             const filtrados = eventosCache.filter(ev => ambitoFiltro === "TODOS" || ev.ambito === ambitoFiltro);
             const ordenados = ordenRecientes ? filtrados : [...filtrados].reverse();
             setTxt("contadorEventosFeed", String(ordenados.length));
@@ -1266,14 +1013,14 @@
                     return `<div class="utee-ev-row" style="border-left:3px solid ${col};" onclick='window.volarAEventoMovil(${JSON.stringify(ev).replace(/'/g, "&#39;")})'>` +
                         `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.74rem;font-weight:700;color:#f8fafc;">` +
                             `<span><b>${i + 1}.</b> <span style="color:${col};">(${ev.ambito.toUpperCase()})</span> ${esc(ev.titulo)}</span>` +
-                            `<span style="color:#7dd3fc;font-size:0.65rem;white-space:nowrap;">${esc(ev.fechaHoraStr)}</span>` +
+                            `<span style="color:#7dd3fc;font-size:0.65rem;white-space:nowrap;">${esc(ev.fechaHoraStr.split(", ").pop())}</span>` +
                         `</div>` +
                         `<div style="font-size:0.69rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(ev.ubicacion)} • <span style="color:#fde047;">${esc(ev.magnitud)}</span></div>` +
                     `</div>`;
                 }).join("") : `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">Sin eventos en este filtro.</div>`;
             }
 
-            window.renderizarCompendioMovil();
+            renderizarCompendioMovil();
         }
 
         window.renderizarCompendioMovil = function() {
@@ -1346,7 +1093,6 @@
             document.getElementById("sidebarMovil")?.classList.toggle("abierto");
         };
 
-        // Una sola definición limpia de cambiarVista
         window.cambiarVista = function(vista) {
             document.querySelectorAll(".view-section").forEach(s => s.classList.remove("active-view"));
             const destino = {
@@ -1356,12 +1102,6 @@
             }[vista] || "viewDashboard";
             document.getElementById(destino)?.classList.add("active-view");
             document.getElementById("sidebarMovil")?.classList.remove("abierto");
-
-            if (vista === "sanitaria") window.renderizarRedsaludMovil();
-            if (vista === "sen") window.renderizarSenMovil();
-            if (vista === "programados") window.renderizarCortesMovil();
-            if (vista === "familia") window.renderizarFamiliaMovil();
-            if (vista === "compendio") window.renderizarCompendioMovil();
             if (destino === "viewDashboard") setTimeout(() => { inicializarMapa(); mapaMovil?.invalidateSize(); }, 100);
         };
 
@@ -1489,17 +1229,12 @@
             window.irBarraMovil("mapa");
         };
 
-        function limpiarCamposLoginMovil() {
-            ["loginUteeClave", "loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"].forEach(id => {
-                const el = document.getElementById(id);
-                if (el) el.value = "";
-            });
-        }
-
         window.ajustarLoginPorPerfilMovil = function() {
             const u = document.getElementById("loginUteeUsuario")?.value || "";
             if (!["creadora", "comandante"].includes(u)) {
-                limpiarCamposLoginMovil();
+                ["loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"].forEach(id => {
+                    const el = document.getElementById(id); if (el) el.value = "";
+                });
             }
         };
 
@@ -1579,18 +1314,13 @@
                     if (err) err.textContent = "⛔ " + (d.detail || "Credencial incorrecta.");
                     return;
                 }
-                if (d.token) {
-                    sessionStorage.setItem("UTEE_SESSION_TOKEN", d.token);
-                }
                 sesionActiva = {
                     usuario: d.perfil.usuario, rolReal: d.perfil.rol,
                     redi: d.perfil.redi, etiqueta: d.perfil.etiqueta,
                     jerarquia: d.perfil.jerarquia, nombres: d.perfil.nombres, apellidos: d.perfil.apellidos
                 };
                 sessionStorage.setItem(CLAVE_SESION, JSON.stringify(sesionActiva));
-                limpiarCamposLoginMovil();
-                const ban = document.getElementById("bannerRelevoMovil");
-                if (ban) ban.style.display = "none";
+                document.getElementById("loginUteeClave").value = "";
                 document.getElementById("pantalla-bloqueo-sesion-utee").style.display = "none";
                 document.body.classList.remove("utee-login-abierto");
                 aplicarPermisosMovil();
@@ -1606,9 +1336,7 @@
         window.cerrarSesionMovil = function() {
             if (sesionActiva && !confirm("¿Cerrar sesión actual?")) return;
             sessionStorage.removeItem(CLAVE_SESION);
-            sessionStorage.removeItem("UTEE_SESSION_TOKEN");
             sesionActiva = null;
-            limpiarCamposLoginMovil();
             document.body.classList.add("utee-login-abierto");
             document.getElementById("pantalla-bloqueo-sesion-utee").style.display = "flex";
         };
@@ -1616,9 +1344,10 @@
         window.ejecutarRelevoManualMovil = function() {
             if (!confirm("¿Ejecutar Relevo de Guardia de Sala Situacional para el efectivo entrante?")) return;
             sessionStorage.removeItem(CLAVE_SESION);
-            sessionStorage.removeItem("UTEE_SESSION_TOKEN");
             sesionActiva = null;
-            limpiarCamposLoginMovil();
+            ["loginUteeClave", "loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"].forEach(id => {
+                const el = document.getElementById(id); if (el) el.value = "";
+            });
             document.getElementById("loginUteeUsuario").value = "sala_situacional";
             const ban = document.getElementById("bannerRelevoMovil");
             if (ban) { ban.style.display = "block"; ban.textContent = "🔄 RELEVO DE GUARDIA — Registre al efectivo entrante."; }
@@ -1626,34 +1355,10 @@
             document.getElementById("pantalla-bloqueo-sesion-utee").style.display = "flex";
         };
 
+        // Registra eventos históricos/pasados sin alertar; solo alerta si el evento ocurrió en los últimos 15 min
         async function consultarFuentesSinAlertarPasados() {
-            if (window.location.protocol !== "file:") {
-                try {
-                    const r2 = await fetch("/api/monitoreo-nacional", { cache: "no-store" });
-                    if (r2.ok) {
-                        const d2 = await r2.json();
-                        const lotes = [
-                            ...(d2.sismos || []), ...(d2.sismos_globalquake || []),
-                            ...(d2.volcanes_discovery || []), ...(d2.eventos_gdacs || []),
-                            ...(d2.eventos_eonet || []), ...(d2.eventos_epidemiologicos || []),
-                            ...(d2.eventos_nhc || []), ...(d2.alertas_hidro_ve || [])
-                        ];
-                        for (const x of lotes.slice(0, 25)) {
-                            const tsX = parsearTimestampReal(x);
-                            if (x && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lon)) && tsX > 0) {
-                                await window.procesarEventoEntranteMovil({
-                                    ...x,
-                                    coordenadas: `${Number(x.lat).toFixed(4)}, ${Number(x.lon).toFixed(4)}`,
-                                    timestampMs: tsX
-                                }, false);
-                            }
-                        }
-                    }
-                } catch (_) {}
-            }
-
             try {
-                const r = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson", { cache: "no-store" });
+                const r = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson");
                 if (r.ok) {
                     const d = await r.json();
                     for (const f of (d.features || []).slice(0, 25)) {
@@ -1679,8 +1384,33 @@
                     }
                 }
             } catch (_) {}
+
+            if (window.location.protocol !== "file:") {
+                try {
+                    const r2 = await fetch("/api/monitoreo-nacional");
+                    if (r2.ok) {
+                        const d2 = await r2.json();
+                        const lotes = [
+                            ...(d2.sismos || []), ...(d2.sismos_globalquake || []),
+                            ...(d2.volcanes_discovery || []), ...(d2.eventos_gdacs || []),
+                            ...(d2.eventos_eonet || []), ...(d2.alertas_hidro_ve || [])
+                        ];
+                        for (const x of lotes.slice(0, 25)) {
+                            const tsX = parsearTimestampReal(x);
+                            if (x && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lon)) && tsX > 0) {
+                                await window.procesarEventoEntranteMovil({
+                                    ...x,
+                                    coordenadas: `${Number(x.lat).toFixed(4)}, ${Number(x.lon).toFixed(4)}`,
+                                    timestampMs: tsX
+                                }, false);
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
         }
 
+        // Reloj VE + aviso 08:55 / relevo 09:00 HLV en Sala Situacional
         setInterval(() => {
             const p = new Intl.DateTimeFormat("es-VE", {
                 timeZone: "America/Caracas", year: "numeric", month: "2-digit", day: "2-digit",
@@ -1707,7 +1437,6 @@
         }, 1000);
 
         window.addEventListener("DOMContentLoaded", async () => {
-            limpiarCamposLoginMovil();
             cargarDatosSincronizadosDePC();
             try {
                 const prev = JSON.parse(sessionStorage.getItem(CLAVE_SESION) || "null");
@@ -1729,6 +1458,7 @@
             renderizarTodoMovil();
             pintarMapaMovil();
 
+            // Marcar todo lo cargado al inicio como ya visto para que no vuelva a alertar
             eventosCache.forEach(ev => huellasAlerta.add(construirHuellaActual(ev)));
             guardarSet(CLAVE_HUELLAS_ALERTA, huellasAlerta);
             cargaInicialTerminada = true;
@@ -1740,5 +1470,792 @@
         });
     })();
     </script>
+    <script id="uteeFixEventosRecientesBitacoraMovil">
+(function repararLlegadaEventosRecientesMovil() {
+    if (window._uteeFixEventosRecientesMovilActivo) return;
+    window._uteeFixEventosRecientesMovilActivo = true;
+
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const CLAVE_HUELLAS_ALERTA = "utee_mov_huellas_alerta_v2";
+    const CLAVE_HUELLAS_TG = "utee_mov_huellas_tg_v2";
+    const VENTANA_ACTUAL_MS = 15 * 60 * 1000;
+
+    const DICCIONARIO_GEO = {
+        "caracas": [10.4806, -66.9036], "distrito capital": [10.4806, -66.9036],
+        "miranda": [10.3445, -67.0433], "los teques": [10.3445, -67.0433], "guarenas": [10.4689, -66.6078],
+        "la guaira": [10.6000, -66.9330], "vargas": [10.5990, -66.9320],
+        "aragua": [10.2469, -67.5958], "maracay": [10.2469, -67.5958], "palo negro": [10.1750, -67.5520],
+        "carabobo": [10.1620, -68.0077], "valencia": [10.1620, -68.0077], "puerto cabello": [10.4730, -68.0125],
+        "yaracuy": [10.3399, -68.7425], "lara": [10.0739, -69.3228], "barquisimeto": [10.0739, -69.3228],
+        "falcón": [11.4045, -69.6734], "falcon": [11.4045, -69.6734], "coro": [11.4045, -69.6734], "punto fijo": [11.6956, -70.1936],
+        "zulia": [10.6545, -71.6406], "maracaibo": [10.6545, -71.6406],
+        "táchira": [7.7769, -72.2250], "tachira": [7.7769, -72.2250], "san cristóbal": [7.7769, -72.2250],
+        "mérida": [8.5897, -71.1561], "merida": [8.5897, -71.1561], "trujillo": [9.3658, -70.4369],
+        "barinas": [8.6226, -70.2075], "portuguesa": [9.0418, -69.7421], "cojedes": [9.6612, -68.5827],
+        "guárico": [8.9242, -67.4293], "guarico": [8.9242, -67.4293], "apure": [7.8878, -67.4724],
+        "anzoátegui": [10.1363, -64.6862], "anzoategui": [10.1363, -64.6862], "barcelona": [10.1363, -64.6862],
+        "monagas": [9.7500, -63.1800], "maturín": [9.7500, -63.1800],
+        "sucre": [10.4539, -64.1825], "cumaná": [10.4539, -64.1825], "cumana": [10.4539, -64.1825], "carúpano": [10.6678, -63.2489], "güiria": [10.5750, -62.2970],
+        "nueva esparta": [10.9577, -63.8491], "porlamar": [10.9577, -63.8491],
+        "bolívar": [8.1222, -63.5497], "bolivar": [8.1222, -63.5497], "ciudad guayana": [8.3114, -62.7116],
+        "amazonas": [5.6639, -67.6236], "delta amacuro": [9.0622, -62.0510],
+        "venezuela": [7.8000, -66.5000],
+        "colombia": [4.5709, -74.2973], "ecuador": [-1.8312, -78.1834], "perú": [-9.1900, -75.0152], "peru": [-9.1900, -75.0152],
+        "chile": [-33.4489, -70.6693], "méxico": [19.4326, -99.1332], "mexico": [19.4326, -99.1332],
+        "japón": [36.2048, 138.2529], "japan": [36.2048, 138.2529], "indonesia": [-2.5489, 118.0149],
+        "filipinas": [12.8797, 121.7740], "philippines": [12.8797, 121.7740], "alaska": [61.2181, -149.9003]
+    };
+
+    function leerArr(clave) {
+        try { const a = JSON.parse(localStorage.getItem(clave) || "[]"); return Array.isArray(a) ? a : []; }
+        catch (_) { return []; }
+    }
+
+    function guardarArr(clave, arr) {
+        try { localStorage.setItem(clave, JSON.stringify(arr.slice(0, 350))); } catch (_) {}
+    }
+
+    function leerSet(clave) {
+        try { return new Set(JSON.parse(localStorage.getItem(clave) || "[]") || []); }
+        catch (_) { return new Set(); }
+    }
+
+    function guardarSet(clave, s) {
+        try { localStorage.setItem(clave, JSON.stringify(Array.from(s).slice(-800))); } catch (_) {}
+    }
+
+    const huellasAlertadas = leerSet(CLAVE_HUELLAS_ALERTA);
+    const huellasTg = leerSet(CLAVE_HUELLAS_TG);
+
+    function resolverTsFlexible(ev) {
+        const campos = [ev?.timestampMs, ev?.ts, ev?.timeMs, ev?.time, ev?.updated, ev?.date];
+        for (const c of campos) {
+            if (typeof c === "number" && Number.isFinite(c) && c > 946684800000) return c;
+            if (typeof c === "string" && c.trim()) {
+                const n = Number(c.trim());
+                if (Number.isFinite(n) && n > 946684800000) return n;
+                const d = Date.parse(c.trim());
+                if (Number.isFinite(d) && d > 946684800000) return d;
+            }
+        }
+        const fHora = String(ev?.fecha_hora || ev?.hora_hlv || "").trim();
+        const mVe = fHora.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}:\d{2})(?::(\d{2}))?/);
+        if (mVe) {
+            const d = `${mVe[3]}-${mVe[2].padStart(2, "0")}-${mVe[1].padStart(2, "0")}T${mVe[4].padStart(5, "0")}:${(mVe[5] || "00").padStart(2, "0")}-04:00`;
+            const p = Date.parse(d);
+            if (Number.isFinite(p) && p > 946684800000) return p;
+        }
+        if (typeof ev?.fechaISO === "string" && /^\d{4}-\d{2}-\d{2}$/.test(ev.fechaISO.trim())) {
+            const h = (typeof ev.hora === "string" && /^\d{2}:\d{2}/.test(ev.hora.trim())) ? ev.hora.trim().slice(0, 5) : "08:00";
+            const p = Date.parse(`${ev.fechaISO.trim()}T${h}:00-04:00`);
+            if (Number.isFinite(p) && p > 946684800000) return p;
+        }
+        return Date.now();
+    }
+
+    function resolverCoordsFlexible(ev) {
+        if (Number.isFinite(Number(ev?.lat)) && Number.isFinite(Number(ev?.lon)) && (Number(ev.lat) !== 0 || Number(ev.lon) !== 0)) {
+            return [Number(ev.lat), Number(ev.lon)];
+        }
+        const txt = `${ev?.coordenadas || ""} ${ev?.ubicacion || ""} ${ev?.titulo || ""}`;
+        const m = txt.match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+        if (m) {
+            const la = Number(m[1]), lo = Number(m[2]);
+            if (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) return [la, lo];
+        }
+        const low = `${ev?.ubicacion || ""} ${ev?.titulo || ""}`.toLowerCase();
+        for (const [k, par] of Object.entries(DICCIONARIO_GEO)) {
+            if (low.includes(k)) return par;
+        }
+        return /\bvenezuela\b/i.test(low) ? [7.8000, -66.5000] : null;
+    }
+
+    function canonCatLocal(ev) {
+        const t = `${ev?.categoria || ""} ${ev?.tipo || ""} ${ev?.titulo || ""}`.toUpperCase();
+        if (t.includes("TERREMOTO")) return "TERREMOTO";
+        if (t.includes("SISMO")) return "SISMO";
+        if (t.includes("TSUNAMI")) return "TSUNAMI";
+        if (t.includes("INUND")) return "INUNDACIÓN";
+        if (t.includes("DESLIZ")) return "DESLIZAMIENTO";
+        if (t.includes("INCEND")) return "INCENDIO";
+        if (t.includes("VOLC")) return "VOLCÁN";
+        if (t.includes("CLIMA") || t.includes("NIÑO")) return "CLIMA / EL NIÑO";
+        return "ONDAS / VAGUADAS";
+    }
+
+    function normalizarReciente(ev) {
+        if (!ev || typeof ev !== "object") return null;
+        const coords = resolverCoordsFlexible(ev);
+        if (!coords) return null;
+        const ts = resolverTsFlexible(ev);
+        const cat = canonCatLocal(ev);
+        const ubi = String(ev.ubicacion || "Monitoreo en curso").replace(/^📍\s*/, "").trim();
+        const tit = String(ev.titulo || ev.tipo || cat).trim();
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(ubi) && !/^internacional/i.test(ubi));
+        return {
+            id: String(ev.idUnico || ev.id || `${cat}_${ts}_${coords[0].toFixed(2)}_${coords[1].toFixed(2)}`),
+            categoria: cat,
+            ambito: esNac ? "Nacional" : "Internacional",
+            titulo: tit,
+            ubicacion: ubi,
+            coordenadas: `${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}`,
+            lat: coords[0],
+            lon: coords[1],
+            magnitud: String(ev.magnitud || "Activo").trim(),
+            profundidad: String(ev.profundidad || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km" : "Superficial")).trim(),
+            nivel: String(ev.nivel || "AMARILLA").toUpperCase(),
+            fuente: String(ev.fuente || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET / GDACS")).trim(),
+            timestampMs: ts,
+            fechaHoraStr: new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV"
+        };
+    }
+
+    function refrescarListaVisibleMovil() {
+        const lista = leerArr(CLAVE_VIGENTES).map(normalizarReciente).filter(Boolean);
+        lista.sort((a, b) => b.timestampMs - a.timestampMs);
+
+        // Dedup por id único o por misma categoría + coords exactas + mismo minuto
+        const vistos = new Set();
+        const unicos = [];
+        for (const item of lista) {
+            const k = item.id || `${item.categoria}|${item.coordenadas}|${Math.floor(item.timestampMs / 60000)}`;
+            if (vistos.has(k)) continue;
+            vistos.add(k);
+            unicos.push(item);
+        }
+
+        const cont = document.getElementById("listaEventosMovil");
+        const cnt = document.getElementById("contadorEventosFeed");
+        const pill = document.getElementById("pillCompendio");
+        if (cnt) cnt.textContent = String(unicos.length);
+        if (pill) pill.textContent = String(unicos.length);
+
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+        const hace30d = Date.now() - 30 * 24 * 60 * 60 * 1000;
+        const mes = unicos.filter(e => e.timestampMs >= hace30d);
+        const cntCat = c => mes.filter(e => e.categoria === c).length;
+        setTxt("statusSismo", `${cntCat("SISMO")} REGISTROS (1M)`);
+        setTxt("statusTerremoto", `${cntCat("TERREMOTO")} REGISTROS (1M)`);
+        setTxt("statusTsunami", `${cntCat("TSUNAMI")} REGISTROS (1M)`);
+        setTxt("statusOndas", `${cntCat("ONDAS / VAGUADAS")} REGISTROS (1M)`);
+        setTxt("statusInundacion", `${cntCat("INUNDACIÓN")} REGISTROS (1M)`);
+        setTxt("statusDeslizamiento", `${cntCat("DESLIZAMIENTO")} REGISTROS (1M)`);
+        setTxt("statusIncendio", `${cntCat("INCENDIO")} REGISTROS (1M)`);
+        setTxt("statusVolcan", `${cntCat("VOLCÁN")} REGISTROS (1M)`);
+
+        if (!cont) return;
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+        cont.innerHTML = unicos.slice(0, 50).map((ev, i) => {
+            const col = ev.ambito === "Nacional" ? "#00e676" : "#38bdf8";
+            return `<div class="utee-ev-row" style="border-left:3px solid ${col};" onclick='window.volarAEventoMovil && window.volarAEventoMovil(${JSON.stringify(ev).replace(/'/g, "&#39;")})'>` +
+                `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.74rem;font-weight:700;color:#f8fafc;">` +
+                    `<span><b>${i + 1}.</b> <span style="color:${col};">(${ev.ambito.toUpperCase()})</span> ${esc(ev.titulo)}</span>` +
+                    `<span style="color:#7dd3fc;font-size:0.65rem;white-space:nowrap;">${esc(ev.fechaHoraStr.split(", ").pop())}</span>` +
+                `</div>` +
+                `<div style="font-size:0.69rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(ev.ubicacion)} • <span style="color:#fde047;">${esc(ev.magnitud)}</span></div>` +
+            `</div>`;
+        }).join("") || `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">Sincronizando eventos recientes...</div>`;
+    }
+
+    async function traerEventosRecientesAhora() {
+        const nuevos = [];
+
+        // 1. Endpoint nacional (/api/monitoreo-nacional)
+        if (window.location.protocol !== "file:") {
+            try {
+                const r = await fetch("/api/monitoreo-nacional", { cache: "no-store" });
+                if (r.ok) {
+                    const d = await r.json();
+                    [
+                        ...(d.sismos || []),
+                        ...(d.sismos_globalquake || []),
+                        ...(d.volcanes_discovery || []),
+                        ...(d.eventos_gdacs || []),
+                        ...(d.eventos_eonet || []),
+                        ...(d.alertas_hidro_ve || [])
+                    ].forEach(x => {
+                        const n = normalizarReciente(x);
+                        if (n) nuevos.push(n);
+                    });
+                }
+            } catch (_) {}
+        }
+
+        // 2. USGS reciente (2.5_day)
+        try {
+            const rU = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson", { cache: "no-store" });
+            if (rU.ok) {
+                const dU = await rU.json();
+                (dU.features || []).slice(0, 30).forEach(f => {
+                    const c = f.geometry?.coordinates || [];
+                    const mag = Number(f.properties?.mag || 0);
+                    const place = String(f.properties?.place || "").trim();
+                    const ts = Number(f.properties?.time || Date.now());
+                    if (Number.isFinite(Number(c[1])) && Number.isFinite(Number(c[0])) && mag > 0) {
+                        const esNac = /\bvenezuela\b/i.test(place);
+                        const n = normalizarReciente({
+                            id: "usgs_" + f.id,
+                            categoria: mag >= 5.0 ? "TERREMOTO" : "SISMO",
+                            ambito: esNac ? "Nacional" : "Internacional",
+                            titulo: `${mag >= 5.0 ? "Terremoto" : "Sismo"} M ${mag.toFixed(1)}`,
+                            ubicacion: `${esNac ? "Venezuela" : "Internacional"} • ${place}`,
+                            lat: Number(c[1]),
+                            lon: Number(c[0]),
+                            magnitud: `M ${mag.toFixed(1)}`,
+                            profundidad: `${Number(c[2] ?? 10).toFixed(1)} km`,
+                            fuente: "USGS",
+                            timestampMs: ts
+                        });
+                        if (n) nuevos.push(n);
+                    }
+                });
+            }
+        } catch (_) {}
+
+        if (!nuevos.length) return;
+
+        const vigentes = leerArr(CLAVE_VIGENTES).map(normalizarReciente).filter(Boolean);
+        const mapaPorId = new Map();
+        [...nuevos, ...vigentes].forEach(ev => {
+            if (!mapaPorId.has(ev.id)) mapaPorId.set(ev.id, ev);
+        });
+        const combinados = Array.from(mapaPorId.values()).sort((a, b) => b.timestampMs - a.timestampMs);
+        guardarArr(CLAVE_VIGENTES, combinados);
+        guardarArr(CLAVE_COMPENDIO, combinados);
+
+        // Alertar SOLO eventos ocurridos en los últimos 15 min y no alertados antes
+        const ses = (() => { try { return JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null"); } catch (_) { return null; } })();
+        if (ses) {
+            for (const ev of nuevos) {
+                const edad = Date.now() - ev.timestampMs;
+                const huella = `${ev.categoria}|${ev.coordenadas}|${Math.floor(ev.timestampMs / VENTANA_ACTUAL_MS)}`;
+                if (edad >= -60000 && edad <= VENTANA_ACTUAL_MS && !huellasAlertadas.has(huella)) {
+                    huellasAlertadas.add(huella);
+                    guardarSet(CLAVE_HUELLAS_ALERTA, huellasAlertadas);
+
+                    if (typeof window.enColarLocucionMovil === "function") {
+                        window.enColarLocucionMovil(`Alerta actual: ${ev.ambito}, ${ev.titulo} en ${ev.ubicacion}. Segundos para actuar... Vidas para salvar.`);
+                    }
+
+                    const claveTg = `tg|${huella}`;
+                    if (!huellasTg.has(claveTg) && window.location.protocol !== "file:") {
+                        huellasTg.add(claveTg);
+                        guardarSet(CLAVE_HUELLAS_TG, huellasTg);
+                        const guardia = `${ses.jerarquia || "Guardia"} • ${ses.nombres || ""} ${ses.apellidos || ""}`.trim();
+                        const msg = `🚨 UTEE SUCRE — ALERTA ACTUAL (${ev.ambito.toUpperCase()})\nGuardia: ${guardia}\nEvento: ${ev.titulo} (${ev.magnitud})\nUbicación: ${ev.ubicacion}\nCoordenadas: ${ev.coordenadas} | Prof.: ${ev.profundidad}\nFuente: ${ev.fuente}\nHora: ${ev.fechaHoraStr}`;
+                        fetch("/api/alerta-telegram", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ mensaje: msg, mensaje_markdown: msg })
+                        }).catch(() => {});
+                    }
+                }
+            }
+        }
+
+        refrescarListaVisibleMovil();
+    }
+
+    setTimeout(() => {
+        refrescarListaVisibleMovil();
+        traerEventosRecientesAhora();
+    }, 1000);
+    setInterval(traerEventosRecientesAhora, 35000);
+})();
+</script>
+<script id="uteeBitacoraDescendenteSinFijosMovil">
+(function activarBitacoraDescendentePuraMovil() {
+    if (window._uteeBitacoraDescendentePuraV1) return;
+    window._uteeBitacoraDescendentePuraV1 = true;
+
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const CLAVE_EVENTO_1_FIJO = "utee_mov_evento_nacional_1_fijo_v1";
+
+    try { localStorage.removeItem(CLAVE_EVENTO_1_FIJO); } catch (_) {}
+
+    function leerLista(clave) {
+        try {
+            const arr = JSON.parse(localStorage.getItem(clave) || "[]");
+            return Array.isArray(arr) ? arr : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function obtenerTs(ev) {
+        if (!ev || typeof ev !== "object") return 0;
+        const directos = [ev.timestampMs, ev.ts, ev.timeMs, ev.time];
+        for (const c of directos) {
+            if (typeof c === "number" && Number.isFinite(c) && c > 946684800000) return c;
+            if (typeof c === "string" && c.trim()) {
+                const num = Number(c.trim());
+                if (Number.isFinite(num) && num > 946684800000) return num;
+                const d = Date.parse(c.trim());
+                if (Number.isFinite(d) && d > 946684800000) return d;
+            }
+        }
+        const fh = String(ev.fecha_hora || ev.hora_hlv || "").trim();
+        const m = fh.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}:\d{2})(?::(\d{2}))?/);
+        if (m) {
+            const iso = `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T${m[4].padStart(5, "0")}:${(m[5] || "00").padStart(2, "0")}-04:00`;
+            const p = Date.parse(iso);
+            if (Number.isFinite(p) && p > 946684800000) return p;
+        }
+        if (typeof ev.fechaISO === "string" && /^\d{4}-\d{2}-\d{2}$/.test(ev.fechaISO.trim())) {
+            const h = (typeof ev.hora === "string" && /^\d{2}:\d{2}/.test(ev.hora.trim())) ? ev.hora.trim().slice(0, 5) : "00:00";
+            const p = Date.parse(`${ev.fechaISO.trim()}T${h}:00-04:00`);
+            if (Number.isFinite(p) && p > 946684800000) return p;
+        }
+        return 0;
+    }
+
+    function esNacionalEv(ev) {
+        if (!ev) return false;
+        if (/^nac/i.test(String(ev.ambito || ""))) return true;
+        const ubi = String(ev.ubicacion || "");
+        return /\bvenezuela\b/i.test(ubi) && !/^internacional/i.test(ubi);
+    }
+
+    function pintarBitacoraSoloDescendente() {
+        const cont = document.getElementById("listaEventosMovil");
+        if (!cont) return;
+
+        const combinados = [...leerLista(CLAVE_VIGENTES), ...leerLista(CLAVE_COMPENDIO)];
+        const vistos = new Set();
+        const unicos = [];
+
+        for (const ev of combinados) {
+            if (!ev || typeof ev !== "object") continue;
+            const ts = obtenerTs(ev);
+            const firma = String(ev.idUnico || ev.id || `${ev.categoria || ""}|${ev.titulo || ""}|${ev.ubicacion || ""}|${ts}`);
+            if (vistos.has(firma)) continue;
+            vistos.add(firma);
+            unicos.push({ ...ev, _tsOrden: ts });
+        }
+
+        // Orden estrictamente descendente por fecha y hora registrada
+        unicos.sort((a, b) => b._tsOrden - a._tsOrden);
+
+        const soloNac = document.getElementById("btnFiltroNac")?.classList.contains("activo");
+        const soloInt = document.getElementById("btnFiltroInt")?.classList.contains("activo");
+
+        const filtrados = unicos.filter(e => {
+            if (soloNac) return esNacionalEv(e);
+            if (soloInt) return !esNacionalEv(e);
+            return true;
+        });
+
+        const cnt = document.getElementById("contadorEventosFeed");
+        if (cnt) cnt.textContent = String(filtrados.length);
+
+        if (!filtrados.length) {
+            cont.innerHTML = `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">Sin eventos en este filtro.</div>`;
+            return;
+        }
+
+        const esc = s => String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+        cont.innerHTML = filtrados.slice(0, 50).map((ev, i) => {
+            const ts = ev._tsOrden || Date.now();
+            const horaFmt = ev.fechaHoraStr || (new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV");
+            const esNac = esNacionalEv(ev);
+            const col = esNac ? "#00e676" : "#38bdf8";
+
+            const payloadObj = {
+                id: ev.id || ev.idUnico || `ev_${ts}`,
+                categoria: ev.categoria || "SISMO",
+                ambito: esNac ? "Nacional" : "Internacional",
+                titulo: ev.titulo || ev.categoria || "Evento",
+                ubicacion: String(ev.ubicacion || (esNac ? "Venezuela" : "Internacional")).replace(/^📍\s*/, "").trim(),
+                coordenadas: ev.coordenadas || (Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lon)) ? `${Number(ev.lat).toFixed(4)}, ${Number(ev.lon).toFixed(4)}` : ""),
+                lat: Number(ev.lat),
+                lon: Number(ev.lon),
+                magnitud: ev.magnitud || "Activo",
+                profundidad: ev.profundidad || "10.0 km",
+                nivel: ev.nivel || "AMARILLA",
+                fuente: ev.fuente || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET"),
+                timestampMs: ts,
+                fechaHoraStr: horaFmt
+            };
+
+            return `<div class="utee-ev-row" style="border-left:3px solid ${col};" onclick='window.volarAEventoMovil && window.volarAEventoMovil(${JSON.stringify(payloadObj).replace(/'/g, "&#39;")})'>` +
+                `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.74rem;font-weight:700;color:#f8fafc;">` +
+                    `<span><b>${i + 1}.</b> <span style="color:${col};">(${esNac ? "NACIONAL" : "INTERNACIONAL"})</span> ${esc(payloadObj.titulo)}</span>` +
+                    `<span style="color:#7dd3fc;font-size:0.65rem;white-space:nowrap;">${esc(horaFmt)}</span>` +
+                `</div>` +
+                `<div style="font-size:0.69rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(payloadObj.ubicacion)} • <span style="color:#fde047;">${esc(payloadObj.magnitud)}</span></div>` +
+            `</div>`;
+        }).join("");
+    }
+
+    const btnOrden = document.getElementById("btnOrdenCronoMovil");
+    if (btnOrden) {
+        btnOrden.textContent = "⬇ Descendente";
+        btnOrden.onclick = (e) => {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            pintarBitacoraSoloDescendente();
+        };
+    }
+
+    setTimeout(pintarBitacoraSoloDescendente, 600);
+    setInterval(pintarBitacoraSoloDescendente, 4000);
+})();
+</script>
+ <script id="uteeModulosCompletosMovil">
+(function activarModulosSecundariosMovilUTEE() {
+    if (window._uteeModulosSecundariosMovilListo) return;
+    window._uteeModulosSecundariosMovilListo = true;
+
+    const CLAVE_MODELO = "utee_modelo_central_v1";
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+    const CLAVE_SESION = "utee_sesion_activa_v4";
+
+    const SUBESTACIONES_BASE_MOVIL = [
+        { nombre: "S/E Guri B (765/400 kV)", sector: "Bolívar • Guayana", estado: "Operativo", detalle: "Troncal Sur • Sin fallas" },
+        { nombre: "S/E San Gerónimo B (765/400 kV)", sector: "Guárico • Llanos / Centro", estado: "Operativo", detalle: "Troncal • Sin fallas" },
+        { nombre: "S/E La Horqueta (765/400/230 kV)", sector: "Aragua • Centro", estado: "Operativo", detalle: "Centro • Sin fallas" },
+        { nombre: "S/E Palo Negro / Maracay (115/34.5 kV)", sector: "Aragua • Centro", estado: "Operativo", detalle: "UTEE Sucre • Sin fallas" },
+        { nombre: "S/E La Arenosa (765/400/230 kV)", sector: "Carabobo • Centro", estado: "Operativo", detalle: "Centro • Sin fallas" },
+        { nombre: "S/E Santa Teresa / Sur (765/400/230 kV)", sector: "Miranda • Capital", estado: "Operativo", detalle: "Gran Caracas • Sin fallas" },
+        { nombre: "S/E El Tablazo (400/230/138 kV)", sector: "Zulia • Occidente", estado: "Operativo", detalle: "Occidente • Sin fallas" },
+        { nombre: "S/E El Vigía / La Fría (230/115 kV)", sector: "Mérida / Táchira • Andes", estado: "Operativo", detalle: "Andes • Sin fallas" },
+        { nombre: "S/E El Tigre / Barbacoa (400/230 kV)", sector: "Anzoátegui • Oriente", estado: "Operativo", detalle: "Oriente • Sin fallas" },
+        { nombre: "S/E Casanay / Cumaná (230/115 kV)", sector: "Sucre • Oriente", estado: "Operativo", detalle: "Sucre • Sin fallas" },
+        { nombre: "S/E Luisa Cáceres / Porlamar (115/34.5 kV)", sector: "Nueva Esparta • Insular", estado: "Operativo", detalle: "Insular • Sin fallas" }
+    ];
+
+    function leerModeloMovil() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(CLAVE_MODELO) || "null");
+            if (raw && typeof raw === "object") {
+                return {
+                    incidentes: Array.isArray(raw.incidentes) ? raw.incidentes : [],
+                    red_salud_sen: Array.isArray(raw.red_salud_sen) ? raw.red_salud_sen : [],
+                    familia_segura: Array.isArray(raw.familia_segura) ? raw.familia_segura : []
+                };
+            }
+        } catch (_) {}
+        return { incidentes: [], red_salud_sen: [], familia_segura: [] };
+    }
+
+    function guardarModeloMovil(mod) {
+        try { localStorage.setItem(CLAVE_MODELO, JSON.stringify(mod)); } catch (_) {}
+    }
+
+    function obtenerSesionActiva() {
+        try { return JSON.parse(sessionStorage.getItem(CLAVE_SESION) || "null"); }
+        catch (_) { return null; }
+    }
+
+    // 1. REDSALUD
+    window.renderizarRedsaludMovil = function() {
+        const cont = document.getElementById("contenidoSanitariaMovil");
+        if (!cont) return;
+        const mod = leerModeloMovil();
+        const filtro = (document.getElementById("filtroSaludMovil")?.value || "").trim().toLowerCase();
+        const centros = mod.red_salud_sen.filter(e => e.tipo_entidad === "SALUD");
+
+        const lista = centros.filter(c =>
+            !filtro || `${c.nombre || ""} ${c.sector || ""} ${c.especialidad || ""} ${c.estado_operativo || ""}`.toLowerCase().includes(filtro)
+        );
+
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+        cont.innerHTML =
+            `<input type="text" id="filtroSaludMovil" class="form-control" style="margin-bottom:10px;" placeholder="Buscar hospital, CDI, estado o especialidad..." value="${esc(filtro)}" oninput="window.renderizarRedsaludMovil()">` +
+            (lista.length ? lista.map(c => {
+                const est = c.estado_operativo || "Operativo";
+                const esCrit = /colaps|sin atenci/i.test(est);
+                return `<div class="utee-ev-row" style="border-left:3px solid ${esCrit ? "#ff1744" : "#00e676"};">` +
+                    `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.76rem;font-weight:800;color:#fff;">` +
+                        `<span>${esc(c.nombre)}</span>` +
+                        `<span class="badge-stock ${esCrit ? "badge-critical" : "badge-optimal"}">${esc(est.toUpperCase())}</span>` +
+                    `</div>` +
+                    `<div style="font-size:0.7rem;color:#cbd5e1;margin-top:3px;">${esc(c.sector || "")} • Esp.: <b>${esc(c.especialidad || "General")}</b></div>` +
+                    `<div style="font-size:0.68rem;color:#7dd3fc;margin-top:2px;">${esc(c.capacidad_disponible || c.camas_txt || "")} • ${esc(c.servicios_basicos || "Luz/Agua OK")}</div>` +
+                `</div>`;
+            }).join("") : `<div style="padding:12px;text-align:center;color:#94a3b8;font-size:0.76rem;">No hay centros asistenciales registrados con ese criterio.</div>`);
+    };
+
+    // 2. SUBESTACIONES SEN
+    window.renderizarSenMovil = function() {
+        const cont = document.getElementById("contenidoSenMovil");
+        if (!cont) return;
+        const mod = leerModeloMovil();
+        const extraSen = mod.red_salud_sen
+            .filter(e => e.tipo_entidad === "SEN")
+            .map(s => ({
+                nombre: s.nombre,
+                sector: s.sector,
+                estado: s.estado_operativo || "Operativo",
+                detalle: s.causa_etr || s.capacidad_disponible || "Fuente oficial SEN"
+            }));
+
+        const todas = [...SUBESTACIONES_BASE_MOVIL, ...extraSen];
+        const q = (document.getElementById("filtroSenMovil")?.value || "").trim().toLowerCase();
+        const filtradas = todas.filter(s =>
+            !q || `${s.nombre} ${s.sector} ${s.estado} ${s.detalle}`.toLowerCase().includes(q)
+        );
+
+        const operativas = todas.filter(s => !/falla|inoperat/i.test(s.estado)).length;
+        const pct = todas.length ? Math.round((operativas / todas.length) * 100) : 100;
+        const stDash = document.getElementById("statusSen");
+        if (stDash) stDash.textContent = `${pct}% OPERATIVO (${operativas}/${todas.length})`;
+
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+        cont.innerHTML =
+            `<div style="font-size:0.74rem;color:#00e676;font-weight:800;margin-bottom:8px;">Operatividad SEN: ${pct}% (${operativas}/${todas.length} subestaciones)</div>` +
+            `<input type="text" id="filtroSenMovil" class="form-control" style="margin-bottom:10px;" placeholder="Buscar subestación, estado o tensión..." value="${esc(q)}" oninput="window.renderizarSenMovil()">` +
+            filtradas.map(s => {
+                const falla = /falla|inoperat/i.test(s.estado);
+                return `<div class="utee-ev-row" style="border-left:3px solid ${falla ? "#ff1744" : "#00e676"};">` +
+                    `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.75rem;font-weight:800;color:#fff;">` +
+                        `<span>${esc(s.nombre)}</span>` +
+                        `<span class="badge-stock ${falla ? "badge-critical" : "badge-optimal"}">${falla ? "FALLA" : "OPERATIVO"}</span>` +
+                    `</div>` +
+                    `<div style="font-size:0.7rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(s.sector)} • ${esc(s.detalle)}</div>` +
+                `</div>`;
+            }).join("");
+    };
+
+    // 3. CORTES PROGRAMADOS 06:00 / 21:00
+    window.generarCorteMovil = function() {
+        const tipo = document.getElementById("selCorteMovil")?.value || "CORTE 06:00";
+        const area = document.getElementById("txtCorteMovil");
+        if (!area) return;
+        const ses = obtenerSesionActiva();
+        const guardia = ses ? `${ses.jerarquia || "Guardia"} • ${ses.nombres || ""} ${ses.apellidos || ""} (${ses.redi || "UTEE"})` : "Sala Situacional UTEE";
+        const ahora = new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV";
+
+        let recientes = [];
+        try { recientes = JSON.parse(localStorage.getItem(CLAVE_VIGENTES) || "[]") || []; } catch (_) {}
+        const lineasEv = recientes.slice(0, 12).map((e, i) =>
+            `${i + 1}. [${e.ambito || "Evento"}] ${e.titulo || e.categoria} — ${e.ubicacion || ""} (${e.magnitud || ""})`
+        );
+
+        area.value = [
+            `📋 PARTE SITUACIONAL UTEE — ${tipo}`,
+            `Fecha/Hora: ${ahora}`,
+            `Guardia: ${guardia}`,
+            `Total eventos registrados en bitácora: ${recientes.length}`,
+            ``,
+            `EVENTOS RECIENTES:`,
+            ...(lineasEv.length ? lineasEv : ["- Sin eventos recientes registrados."])
+        ].join("\n");
+    };
+
+    window.enviarCorteMovilTelegram = async function() {
+        if (window.location.protocol === "file:") return alert("Abra por el servidor web para enviar a Telegram.");
+        const area = document.getElementById("txtCorteMovil");
+        if (area && !area.value.trim()) window.generarCorteMovil();
+        const texto = (area?.value || "").trim();
+        if (!texto) return;
+        try {
+            const r = await fetch("/api/alerta-telegram", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mensaje: texto, mensaje_markdown: texto })
+            });
+            const d = await r.json().catch(() => ({}));
+            alert(r.ok && d.telegram_ok ? "✅ Corte enviado a Telegram." : "⚠️ No se pudo enviar a Telegram: " + (d.error || d.detail || "Verifique configuración del bot."));
+        } catch (err) {
+            alert("Error de conexión: " + err.message);
+        }
+    };
+
+    window.renderizarCortesMovil = function() {
+        const cont = document.getElementById("contenidoProgramadosMovil");
+        if (!cont) return;
+        if (!document.getElementById("txtCorteMovil")) {
+            cont.innerHTML =
+                `<select id="selCorteMovil" class="form-control">` +
+                    `<option value="CORTE 06:00">Corte Matutino (06:00 HLV)</option>` +
+                    `<option value="CORTE 21:00">Corte Nocturno (21:00 HLV)</option>` +
+                    `<option value="CORTE EXTRAORDINARIO">Corte Extraordinario Actual</option>` +
+                `</select>` +
+                `<button type="button" class="btn-action" onclick="window.generarCorteMovil()"><i class="fas fa-sync-alt"></i> Generar Corte</button>` +
+                `<button type="button" class="btn-telegram" onclick="window.enviarCorteMovilTelegram()"><i class="fab fa-telegram-plane"></i> Enviar a Telegram</button>` +
+                `<textarea id="txtCorteMovil" rows="12" class="form-control" style="margin-top:10px;font-size:0.76rem;line-height:1.4;" placeholder="Pulse Generar Corte para armar el parte..."></textarea>`;
+        }
+        window.generarCorteMovil();
+    };
+
+    // 4. CANJE Y FAMILIA SEGURA
+    window.guardarFamiliarMovil = function() {
+        const nombres = document.getElementById("famNomMov")?.value.trim() || "";
+        const apellidos = document.getElementById("famApeMov")?.value.trim() || "";
+        const cedula = document.getElementById("famCedMov")?.value.trim() || "N/D";
+        const diagnostico = document.getElementById("famDiagMov")?.value.trim() || "En observación";
+        const condicion = document.getElementById("famCondMov")?.value || "Vivo";
+        const tel = document.getElementById("famTelMov")?.value.trim() || "";
+
+        if (!nombres || !apellidos || !tel) return alert("Complete nombres, apellidos y teléfono de contacto.");
+
+        const mod = leerModeloMovil();
+        mod.familia_segura.unshift({
+            id: "fam_mov_" + Date.now(),
+            nombres, apellidos, cedula_dni: cedula,
+            diagnostico, condicion, emerg_telefono: tel
+        });
+        guardarModeloMovil(mod);
+        ["famNomMov", "famApeMov", "famCedMov", "famDiagMov", "famTelMov"].forEach(id => {
+            const el = document.getElementById(id); if (el) el.value = "";
+        });
+        window.renderizarFamiliaMovil();
+    };
+
+    window.renderizarFamiliaMovil = function() {
+        const cont = document.getElementById("contenidoFamiliaMovil");
+        if (!cont) return;
+        const mod = leerModeloMovil();
+        const q = (document.getElementById("busqFamMov")?.value || "").trim().toLowerCase();
+        const personas = mod.familia_segura.filter(p =>
+            !q || `${p.nombres || ""} ${p.apellidos || ""} ${p.cedula_dni || ""} ${p.diagnostico || ""} ${p.emerg_telefono || ""}`.toLowerCase().includes(q)
+        );
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+
+        cont.innerHTML =
+            `<div style="background:rgba(0,0,0,0.22);padding:10px;border-radius:8px;border:1px solid var(--border-color);margin-bottom:12px;">` +
+                `<div style="font-size:0.75rem;font-weight:800;color:#fff;margin-bottom:8px;">Registrar Persona / Contacto</div>` +
+                `<input type="text" id="famNomMov" class="form-control" placeholder="Nombres...">` +
+                `<input type="text" id="famApeMov" class="form-control" placeholder="Apellidos...">` +
+                `<input type="text" id="famCedMov" class="form-control" placeholder="Cédula o DNI...">` +
+                `<input type="text" id="famDiagMov" class="form-control" placeholder="Diagnóstico o estado...">` +
+                `<select id="famCondMov" class="form-control"><option value="Vivo">Vivo</option><option value="Fallecido">Fallecido</option></select>` +
+                `<input type="text" id="famTelMov" class="form-control" placeholder="Teléfono de emergencia...">` +
+                `<button type="button" class="btn-action" onclick="window.guardarFamiliarMovil()"><i class="fas fa-user-plus"></i> Guardar Registro</button>` +
+            `</div>` +
+            `<input type="text" id="busqFamMov" class="form-control" placeholder="Buscar persona o cédula..." value="${esc(q)}" oninput="window.renderizarFamiliaMovil()">` +
+            (personas.length ? personas.map(p => {
+                const fall = /fallecido/i.test(String(p.condicion || ""));
+                return `<div class="utee-ev-row" style="border-left:3px solid ${fall ? "#ff1744" : "#00e676"};">` +
+                    `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.75rem;font-weight:800;color:#fff;">` +
+                        `<span>${esc(p.nombres)} ${esc(p.apellidos)} (${esc(p.cedula_dni || "N/D")})</span>` +
+                        `<span class="badge-stock ${fall ? "badge-critical" : "badge-optimal"}">${fall ? "FALLECIDO" : "VIVO"}</span>` +
+                    `</div>` +
+                    `<div style="font-size:0.7rem;color:#cbd5e1;margin-top:2px;">${esc(p.diagnostico || "")}</div>` +
+                    `<div style="font-size:0.69rem;color:#7dd3fc;margin-top:2px;">📞 ${esc(p.emerg_telefono || "")}</div>` +
+                `</div>`;
+            }).join("") : `<div style="color:#94a3b8;font-size:0.76rem;text-align:center;">Sin registros familiares todavía.</div>`);
+    };
+
+    // Enganchar cambiarVista para pintar cada módulo al abrirlo
+    const _cvOrig = window.cambiarVista;
+    window.cambiarVista = function(vista) {
+        const res = typeof _cvOrig === "function" ? _cvOrig.apply(this, arguments) : undefined;
+        if (vista === "sanitaria") window.renderizarRedsaludMovil();
+        if (vista === "sen") window.renderizarSenMovil();
+        if (vista === "programados") window.renderizarCortesMovil();
+        if (vista === "familia") window.renderizarFamiliaMovil();
+        return res;
+    };
+})();
+</script> 
+    <script>
+(function activarProtocoloInsaragYSeguridadUTEE() {
+  // 1. LIMPIEZA TOTAL DE RASTROS DE SESIÓN ANTERIOR Y BLOQUEO DE AUTOCOMPLETADO
+  try {
+    localStorage.removeItem("utee_usuario");
+    localStorage.removeItem("utee_password");
+    localStorage.removeItem("utee_sesion_guardada");
+  } catch (e) {}
+
+  document.querySelectorAll("form").forEach((f) => f.setAttribute("autocomplete", "off"));
+  document
+    .querySelectorAll('input[type="password"], input[name*="user"], input[name*="ced"], input[id*="login"]')
+    .forEach((inp) => {
+      inp.value = "";
+      inp.setAttribute("autocomplete", inp.type === "password" ? "new-password" : "off");
+      inp.setAttribute("data-lpignore", "true");
+      inp.setAttribute("data-form-type", "other");
+    });
+
+  // 2. INTERCEPTOR DE TOKEN FIRMADO EN LLAMADAS API
+  const fetchOriginal = window.fetch;
+  window.fetch = function (url, opciones = {}) {
+    const token = sessionStorage.getItem("UTEE_SESSION_TOKEN");
+    if (token && typeof url === "string" && url.startsWith("/api/")) {
+      opciones.headers = Object.assign({}, opciones.headers || {}, {
+        "X-UTEE-Token": token,
+      });
+    }
+    return fetchOriginal.call(this, url, opciones);
+  };
+
+  // 3. CONTROL ESTRICTO DE VISIBILIDAD POR ROL (INSARAG / MENOR PRIVILEGIO)
+  window.aplicarPermisosRolUTEE = function (usuario) {
+    if (!usuario) return;
+    const rol = (usuario.rol || "").toLowerCase();
+    const puedeCompendio = ["creadora", "comandante", "segundo_cmdte", "sala_situacional"].includes(rol);
+    const puedeAdmin = ["creadora", "comandante"].includes(rol);
+    const esUsarTerreno = rol === "usar_terreno";
+
+    document.querySelectorAll("[data-modulo-compendio], [data-modulo-estadisticas]").forEach((el) => {
+      el.style.display = puedeCompendio ? "" : "none";
+      if (rol === "sala_situacional") {
+        el.querySelectorAll("button[data-accion-editar], button[data-accion-borrar]").forEach(
+          (b) => (b.style.display = "none")
+        );
+      }
+    });
+
+    document.querySelectorAll("[data-modulo-seguridad]").forEach((el) => {
+      el.style.display = puedeAdmin ? "" : "none";
+    });
+
+    if (esUsarTerreno) {
+      document.body.classList.add("modo-usar-terreno");
+    }
+  };
+
+  // 4. APERTURA AUTOMÁTICA DE ETIQUETA EN MAPA POR 1 MINUTO (60s)
+  const eventosYaAnunciados = new Set();
+  window.mostrarEventoConPopupTemporizado = function (mapaLeaflet, marcador, evento) {
+    if (!mapaLeaflet || !marcador || !evento || !evento.id) return;
+    if (eventosYaAnunciados.has(evento.id)) return;
+    eventosYaAnunciados.add(evento.id);
+
+    if (evento.lat && evento.lon) {
+      mapaLeaflet.flyTo([evento.lat, evento.lon], Math.max(mapaLeaflet.getZoom(), 7), { duration: 1.2 });
+    }
+    marcador.openPopup();
+    setTimeout(() => {
+      try {
+        marcador.closePopup();
+      } catch (e) {}
+    }, 60000);
+  };
+
+  // 5. AUTOLIMPIEZA VISUAL ESCALONADA DEL MAPA (12h Amarilla / 24h Naranja / 72h Roja)
+  window.filtrarEventosVigentesEnMapa = function (listaEventos) {
+    const ahora = Date.now();
+    const ttlHoras = { ROJA: 72, NARANJA: 24, AMARILLA: 12 };
+    return (listaEventos || [])
+      .filter((ev) => {
+        if (!ev.timestamp) return true;
+        const edadHoras = (ahora - ev.timestamp * 1000) / 3600000;
+        const maxH = ttlHoras[(ev.nivel || "AMARILLA").toUpperCase()] || 12;
+        return edadHoras <= maxH;
+      })
+      .slice(0, 30);
+  };
+
+  // 6. SEPARACIÓN ESTRICTA NACIONAL VS INTERNACIONAL PARA REPORTES TELEGRAM
+  window.clasificarEventosParaTelegram = function (todosEventos) {
+    const nacionales = [];
+    const internacionales = [];
+    (todosEventos || []).forEach((ev) => {
+      if ((ev.ambito || "").toLowerCase() === "nacional") {
+        nacionales.push(ev);
+      } else {
+        internacionales.push(ev);
+      }
+    });
+    return { nacionales, internacionales };
+  };
+})();
+</script>
 </body>
 </html>
+
