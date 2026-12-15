@@ -1275,6 +1275,12 @@
         let filtroFeedActual = "TODOS";
         let eventosNacionalesMapa = [];
         let ultimaHuellaClima = "";
+        function obtenerFechaISO(dateObj = new Date()) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, "0");
+    const d = String(dateObj.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+}
         let fechaCalendarioActual = new Date();
         let diaSeleccionadoISO = obtenerFechaISO(new Date());
         const vistos = new Set(JSON.parse(localStorage.getItem("utee_eventos_vistos_v8") || "[]"));
