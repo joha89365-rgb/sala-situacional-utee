@@ -6475,5 +6475,123 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
   };
 })();
 </script>
+  <script id="uteeCompendioInsaragExcelPC">
+(function activarCompendioInsaragExcelPC() {
+  if (window._uteeCompendioInsaragExcelPCActivo) return;
+  window._uteeCompendioInsaragExcelPCActivo = true;
+
+  function formatearHorasInsarag(ts) {
+    const fecha = ts ? new Date(Number(ts) > 1e12 ? Number(ts) : Number(ts) * 1000) : new Date();
+    if (isNaN(fecha.getTime())) return { hlv: "N/D", utc: "N/D" };
+    const hlv = fecha.toLocaleString("es-VE", {
+      timeZone: "America/Caracas",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false
+    });
+    const utc = fecha.toISOString().replace("T", " ").slice(0, 19) + " UTC";
+    return { hlv, utc };
+  }
+
+  function obtenerRegistrosBaseCompendio() {
+    if (Array.isArray(window.bitacoraEventos) && window.bitacoraEventos.length) {
+      return window.bitacoraEventos;
+    }
+    try {
+      const guardados = JSON.parse(localStorage.getItem("utee_eventos_vigentes_v1") || "[]");
+      if (Array.isArray(guardados) && guardados.length) return guardados;
+    } catch (_) {}
+    return [];
+  }
+
+  window.construirFilasCompendioINSARAG = function (periodo = "mensual") {
+    const ahora = Date.now();
+    const diasLimite = periodo === "semanal" ? 7 : periodo === "anual" ? 365 : 30;
+    const corteMs = ahora - diasLimite * 24 * 60 * 60 * 1000;
+
+    return obtenerRegistrosBaseCompendio()
+      .filter((ev) => {
+        const tsMs = ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : ahora);
+        return tsMs >= corteMs;
+      })
+      .map((ev, idx) => {
+        const horas = formatearHorasInsarag(ev.timestampMs || ev.timestamp);
+        const esNac = typeof window.esEventoNacionalEstrictoUTEE === "function"
+          ? window.esEventoNacionalEstrictoUTEE(ev)
+          : String(ev.ubicacion || "").toLowerCase().includes("venezuela");
+        const lat = ev.lat !== undefined && ev.lat !== null && ev.lat !== "" ? Number(ev.lat).toFixed(4) : "N/D";
+        const lon = ev.lon !== undefined && ev.lon !== null && ev.lon !== "" ? Number(ev.lon).toFixed(4) : "N/D";
+        const vivosDestino = ev.destinoVivos || ev.destino || (Number(ev.lesionados || 0) > 0 ? "Pendiente de asignar (Refugio / REDSALUD / PCA / Reunificado)" : "N/A");
+        const fallecidoDetalle = Number(ev.fallecidos || 0) > 0
+          ? (ev.codigoFallecido || ev.rasgosFallecido || "NN-SECTOR / Rasgos por registrar")
+          : "N/A";
+
+        return {
+          "Item": idx + 1,
+          "Ámbito": esNac ? "NACIONAL (VE)" : "INTERNACIONAL",
+          "Categoría": ev.categoria || "EVENTO",
+          "Nivel Alerta": ev.nivel || "AMARILLA",
+          "Evento / Título": ev.titulo || "Sin título",
+          "Ubicación": ev.ubicacion || "No especificada",
+          "Coordenadas WGS84": `${lat}, ${lon}`,
+          "Hora Local (HLV)": horas.hlv,
+          "Hora Universal (UTC)": horas.utc,
+          "Fuente": ev.fuente || "UTEE Sala Situacional",
+          "Lesionados / Vivos": Number(ev.lesionados || 0),
+          "Destino Vivos": vivosDestino,
+          "Fallecidos": Number(ev.fallecidos || 0),
+          "Identificación / NN Fallecidos": fallecidoDetalle,
+          "Damnificados": Number(ev.damnificados || 0),
+          "Infraestructuras": Number(ev.infraestructuras || 0)
+        };
+      });
+  };
+
+  window.exportarCompendioExcelUTEE = async function (periodo = "mensual") {
+    const filas = window.construirFilasCompendioINSARAG(periodo);
+    const fechaEtiqueta = new Date().toISOString().slice(0, 10);
+
+    try {
+      const resp = await fetch(`/api/compendio/exportar?periodo=${encodeURIComponent(periodo)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ periodo, formato: "xlsx", formatoInsarag: true, registros: filas })
+      });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `Compendio_INSARAG_UTEE_${periodo}_${fechaEtiqueta}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        return true;
+      }
+    } catch (_) {}
+
+    // Respaldo local CSV compatible con Excel si el endpoint aún no responde
+    const headers = filas.length ? Object.keys(filas[0]) : ["Item", "Ámbito", "Categoría", "Nivel Alerta", "Evento / Título", "Ubicación", "Hora Local (HLV)", "Hora Universal (UTC)"];
+    const escapar = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
+    const lineas = [headers.map(escapar).join(",")];
+    filas.forEach((f) => lineas.push(headers.map((h) => escapar(f[h])).join(",")));
+    const blobCsv = new Blob(["\uFEFF" + lineas.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const urlCsv = URL.createObjectURL(blobCsv);
+    const link = document.createElement("a");
+    link.href = urlCsv;
+    link.download = `Compendio_INSARAG_UTEE_${periodo}_${fechaEtiqueta}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(urlCsv);
+    return true;
+  };
+})();
+</script>  
 </body>
 </html>
