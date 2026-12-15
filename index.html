@@ -1336,6 +1336,7 @@
             "INCENDIO": { simbolo: "F", color: "#f97316", label: "Incendio" },
             "CLIMA / EL NIÑO": { simbolo: "C", color: "#eab308", label: "Clima / El Niño" },
             "VOLCÁN": { simbolo: "▲", color: "#dc2626", label: "Volcán" }
+            "EPIDEMIOLOGÍA": { simbolo: "E", color: "#ffab00", label: "Epidemiología" },
         };
 
         const MODELO_INICIAL = {
@@ -1708,6 +1709,7 @@
             if (c.includes("VOLC")) return "VOLCÁN";
             if (c.includes("EL NIÑO") || c.includes("CLIMA") || c.includes("TEMPERATURA")) return "CLIMA / EL NIÑO";
             return "ONDAS / VAGUADAS";
+            if (c.includes("EPIDEM") || c.includes("BROTE") || c.includes("OMS") || c.includes("OPS")) return "EPIDEMIOLOGÍA";
         }
 
         function determinarAlertaColorInternacional(categoria = "", magnitud = "", nivel = "") {
@@ -5117,6 +5119,7 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
         "INCENDIO":         { fa: "fa-fire",                color: "#ff1744", bg: "#431407", label: "Incendio" },
         "CLIMA / EL NIÑO":  { fa: "fa-temperature-high",    color: "#ffab00", bg: "#3f2b05", label: "Clima / El Niño" },
         "VOLCÁN":           { fa: "fa-volcano",             color: "#ff1744", bg: "#450a0a", label: "Volcán" }
+        "EPIDEMIOLOGÍA":    { fa: "fa-virus",              color: "#ffab00", bg: "#3f2b05", label: "Epidemiología" },
     };
 
     const DICCIONARIO_GEO = {
