@@ -6680,5 +6680,74 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
   setInterval(limpiarContenedoresEnPantalla, 15000);
 })();
 </script>
+    <script id="uteeSeguridadAccesoYLimpiezaPC">
+(function reforzarSeguridadYLimpiezaCamposPC() {
+  if (window._uteeSeguridadYLimpiezaPCActivo) return;
+  window._uteeSeguridadYLimpiezaPCActivo = true;
+
+  const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
+  const CAMPOS_LOGIN_SENSIBLES = [
+    "loginUteeClave",
+    "loginUteeJerarquia",
+    "loginUteeCedula",
+    "loginUteeNombres",
+    "loginUteeApellidos",
+    "regPassword",
+    "modalPassword"
+  ];
+
+  function limpiarTodosLosCamposSensibles() {
+    CAMPOS_LOGIN_SENSIBLES.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.value = "";
+        el.setAttribute("autocomplete", el.type === "password" ? "new-password" : "off");
+        el.setAttribute("data-lpignore", "true");
+      }
+    });
+    try {
+      localStorage.removeItem("utee_usuario");
+      localStorage.removeItem("utee_password");
+      localStorage.removeItem("utee_sesion_guardada");
+    } catch (_) {}
+  }
+
+  // Limpiar campos al cargar inicialmente y al abrir la pantalla de bloqueo
+  limpiarTodosLosCamposSensibles();
+  setTimeout(limpiarTodosLosCamposSensibles, 250);
+
+  // Al hacer clic en "Cambiar Usuario / Salir" o "Relevo de Guardia", vaciar todos los campos sensibles
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest?.("button");
+    if (!btn) return;
+    if (btn.id === "btnRelevoGuardiaManualUtee" || btn.closest?.(".auth-bar")) {
+      setTimeout(limpiarTodosLosCamposSensibles, 50);
+    }
+  }, true);
+
+  // Asegurar que al guardar sesión se guarde también un identificador limpio sin exponer clave en consola
+  const _origFetchSec = window.fetch.bind(window);
+  window.fetch = async function (url, opciones = {}) {
+    const urlStr = typeof url === "string" ? url : (url?.url || "");
+    const token = sessionStorage.getItem("UTEE_SESSION_TOKEN");
+    if (token && urlStr.startsWith("/api/")) {
+      const headers = new Headers(opciones.headers || {});
+      if (!headers.has("X-UTEE-Token")) {
+        headers.set("X-UTEE-Token", token);
+      }
+      opciones = { ...opciones, headers };
+    }
+    const resp = await _origFetchSec(url, opciones);
+    if (urlStr.includes("/api/repliegue/sesiones/login") && resp.ok) {
+      resp.clone().json().then((d) => {
+        if (d && d.token) {
+          try { sessionStorage.setItem("UTEE_SESSION_TOKEN", d.token); } catch (_) {}
+        }
+      }).catch(() => {});
+    }
+    return resp;
+  };
+})();
+</script>
 </body>
 </html>
