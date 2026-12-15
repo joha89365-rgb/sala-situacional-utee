@@ -6617,6 +6617,68 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
     return true;
   };
 })();
-</script>  
+</script> 
+    <script id="uteeFiltroOficialYGeo">
+(function activarFiltroFuenteOficialYGeoUTEE() {
+  if (window._uteeFiltroOficialYGeoActivo) return;
+  window._uteeFiltroOficialYGeoActivo = true;
+
+  const FUENTES_OFICIALES_PATRON = /(funvisis|inameh|usgs|noaa|nws|gdacs|glofas|eonet|nasa|globalquake|emsc|volcanodiscovery|oms|who|ops|paho|nhc|open-meteo|utee|sala situacional|relevo|inventario|redsalud)/i;
+
+  function extraerCoordsValidas(ev = {}) {
+    let lat = Number(ev.lat);
+    let lon = Number(ev.lon);
+
+    if ((!Number.isFinite(lat) || !Number.isFinite(lon)) && typeof ev.coordenadas === "string") {
+      const m = ev.coordenadas.match(/(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/);
+      if (m) {
+        lat = Number(m[1]);
+        lon = Number(m[2]);
+      }
+    }
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+    if (lat === 0 && lon === 0) return null;
+    return [lat, lon];
+  }
+
+  window.esEventoOficialYGeolocalizadoUTEE = function (ev = {}) {
+    if (!ev || typeof ev !== "object") return false;
+    const fuenteTxt = `${ev.fuente || ""} ${ev.id || ""} ${ev.idUnico || ""}`.trim();
+    const tieneFuenteOficial = FUENTES_OFICIALES_PATRON.test(fuenteTxt);
+    const coords = extraerCoordsValidas(ev);
+    const tieneGeo = Boolean(coords) || Boolean(String(ev.ubicacion || "").trim().length >= 3);
+    return tieneFuenteOficial && tieneGeo;
+  };
+
+  function limpiarContenedoresEnPantalla() {
+    const feed = document.getElementById("feedEventosMultiamenaza");
+    if (feed) {
+      Array.from(feed.children).forEach((card) => {
+        const txt = (card.innerText || "").trim();
+        if (!txt || /sincronizando/i.test(txt)) return;
+        const sinFuente = !FUENTES_OFICIALES_PATRON.test(txt) && !/\[CAP v1\.2\]/i.test(txt);
+        const sinGeo = !/📍\s*Ubicación:\s*\S+/i.test(txt) && !/(-?\d{1,2}\.\d+,\s*-?\d{1,3}\.\d+)/.test(txt);
+        if (sinFuente && sinGeo) card.remove();
+      });
+    }
+  }
+
+  if (typeof window.dispararAlarmaYTelegram === "function" && !window.dispararAlarmaYTelegram._filtroOficialGeo) {
+    const _dispOrig = window.dispararAlarmaYTelegram;
+    window.dispararAlarmaYTelegram = async function (datos = {}) {
+      const coords = extraerCoordsValidas(datos);
+      const payload = coords ? { ...datos, lat: coords[0], lon: coords[1] } : datos;
+      if (!window.esEventoOficialYGeolocalizadoUTEE(payload)) return;
+      return _dispOrig.call(this, payload);
+    };
+    window.dispararAlarmaYTelegram._filtroOficialGeo = true;
+  }
+
+  setTimeout(limpiarContenedoresEnPantalla, 500);
+  setInterval(limpiarContenedoresEnPantalla, 15000);
+})();
+</script>
 </body>
 </html>
