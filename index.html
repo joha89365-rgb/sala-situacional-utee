@@ -1698,19 +1698,19 @@
             cambiarVista("dashboard");
         }
 
-        function canonizarCategoriaEvento(cat = "") {
-            const c = String(cat || "").toUpperCase();
-            if (c.includes("TERREMOTO")) return "TERREMOTO";
-            if (c.includes("SISMO")) return "SISMO";
-            if (c.includes("TSUNAMI") || c.includes("MAREMOTO")) return "TSUNAMI";
-            if (c.includes("INUND")) return "INUNDACIÓN";
-            if (c.includes("DESLIZ")) return "DESLIZAMIENTO";
-            if (c.includes("INCEND")) return "INCENDIO";
-            if (c.includes("VOLC")) return "VOLCÁN";
-            if (c.includes("EL NIÑO") || c.includes("CLIMA") || c.includes("TEMPERATURA")) return "CLIMA / EL NIÑO";
-            if (c.includes("EPIDEM") || c.includes("BROTE") || c.includes("OMS") || c.includes("OPS")) return "EPIDEMIOLOGÍA";
-            return "ONDAS / VAGUADAS";
-        }
+       function canonizarCategoriaEvento(cat = "") {
+    const c = String(cat || "").toUpperCase();
+    if (c.includes("TERREMOTO")) return "TERREMOTO";
+    if (c.includes("SISMO")) return "SISMO";
+    if (c.includes("TSUNAMI") || c.includes("MAREMOTO")) return "TSUNAMI";
+    if (c.includes("INUND")) return "INUNDACIÓN";
+    if (c.includes("DESLIZ")) return "DESLIZAMIENTO";
+    if (c.includes("INCEND")) return "INCENDIO";
+    if (c.includes("VOLC")) return "VOLCÁN";
+    if (c.includes("EL NIÑO") || c.includes("CLIMA") || c.includes("TEMPERATURA")) return "CLIMA / EL NIÑO";
+    if (c.includes("EPIDEM") || c.includes("BROTE") || c.includes("OMS") || c.includes("OPS")) return "EPIDEMIOLOGÍA";
+    return "ONDAS / VAGUADAS";
+}
 
         function determinarAlertaColorInternacional(categoria = "", magnitud = "", nivel = "") {
             const cat = canonizarCategoriaEvento(categoria);
@@ -1766,15 +1766,16 @@
             });
 
             const mapaIds = {
-                "SISMO": "statusSismo",
-                "TERREMOTO": "statusTerremoto",
-                "TSUNAMI": "statusTsunami",
-                "ONDAS / VAGUADAS": "statusOndas",
-                "INUNDACIÓN": "statusInundacion",
-                "DESLIZAMIENTO": "statusDeslizamiento",
-                "INCENDIO": "statusIncendio",
-                "VOLCÁN": "statusVolcan"
-            };
+    "SISMO": "statusSismo",
+    "TERREMOTO": "statusTerremoto",
+    "TSUNAMI": "statusTsunami",
+    "ONDAS / VAGUADAS": "statusOndas",
+    "INUNDACIÓN": "statusInundacion",
+    "DESLIZAMIENTO": "statusDeslizamiento",
+    "INCENDIO": "statusIncendio",
+    "VOLCÁN": "statusVolcan",
+    "EPIDEMIOLOGÍA": "statusEpidemiologia"
+};
 
             Object.entries(mapaIds).forEach(([cat, elId]) => {
                 const el = document.getElementById(elId);
