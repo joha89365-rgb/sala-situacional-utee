@@ -6460,12 +6460,38 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
       .slice(0, 30);
   };
 
-  // 6. SEPARACIÓN ESTRICTA NACIONAL VS INTERNACIONAL PARA REPORTES TELEGRAM
+// 6. SEPARACIÓN ESTRICTA NACIONAL VS INTERNACIONAL PARA REPORTES TELEGRAM
+  const PAISES_EXT_ESTRICTO = [
+    "colombia", "trinidad", "tobago", "brasil", "brazil", "guyana", "aruba", "curazao", "curacao",
+    "granada", "ecuador", "peru", "perú", "chile", "argentina", "mexico", "méxico", "estados unidos",
+    "united states", "indonesia", "malasia", "malaysia", "japon", "japón", "china", "rusia", "russia",
+    "filipinas", "philippines", "italia", "islandia", "guatemala", "costa rica", "nicaragua", "india"
+  ];
+
+  window.esEventoNacionalEstrictoUTEE = function (ev = {}) {
+    const amb = String(ev.ambito || "").toLowerCase();
+    const ubi = String(ev.ubicacion || "").toLowerCase();
+    const fnt = String(ev.fuente || "").toLowerCase();
+
+    if (PAISES_EXT_ESTRICTO.some((p) => ubi.includes(p))) return false;
+    if (amb === "nacional" || amb === "nacional (ve)") return true;
+    if (amb === "internacional") return false;
+    if (ubi.includes("venezuela") || ubi.includes("redi ") || fnt.includes("funvisis") || fnt.includes("inameh")) {
+      return true;
+    }
+    const lat = Number(ev.lat);
+    const lon = Number(ev.lon);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      return lat >= 0.65 && lat <= 12.20 && lon >= -73.38 && lon <= -59.80;
+    }
+    return false;
+  };
+
   window.clasificarEventosParaTelegram = function (todosEventos) {
     const nacionales = [];
     const internacionales = [];
     (todosEventos || []).forEach((ev) => {
-      if ((ev.ambito || "").toLowerCase() === "nacional") {
+      if (window.esEventoNacionalEstrictoUTEE(ev)) {
         nacionales.push(ev);
       } else {
         internacionales.push(ev);
@@ -6473,7 +6499,6 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
     });
     return { nacionales, internacionales };
   };
-})();
 </script>
   <script id="uteeCompendioInsaragExcelPC">
 (function activarCompendioInsaragExcelPC() {
