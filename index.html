@@ -5170,7 +5170,13 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
         "papua": [-6.3150, 143.9555], "fiji": [-17.7134, 178.0650], "tonga": [-21.1790, -175.1982], "vanuatu": [-15.3767, 166.9592],
         "new zealand": [-40.9006, 174.8860], "kermadec": [-29.2700, -177.9200], "mozambique": [-18.6657, 40.5000],
         "italy": [37.7500, 14.9900], "italia": [37.7500, 14.9900], "greece": [39.0742, 21.8243], "turkey": [38.9637, 35.2433],
-        "iran": [32.4279, 53.6880], "iceland": [64.9631, -19.0208], "reykjanes": [63.8800, -22.4500]
+        "iran": [32.4279, 53.6880], "iceland": [64.9631, -19.0208], "reykjanes": [63.8800, -22.4500],
+        "congo": [-4.4419, 15.2663], "rd congo": [-4.4419, 15.2663], "uganda": [0.3476, 32.5825],
+"kenia": [-1.2921, 36.8219], "kenya": [-1.2921, 36.8219], "nigeria": [9.0820, 8.6753],
+"etiopía": [9.1450, 40.4897], "ethiopia": [9.1450, 40.4897], "sudán": [12.8628, 30.2176],
+"sudan": [12.8628, 30.2176], "india": [20.5937, 78.9629], "bangladés": [23.6850, 90.3563],
+"bangladesh": [23.6850, 90.3563], "américas": [4.7110, -74.0721], "americas": [4.7110, -74.0721],
+"global": [10.4806, -66.9036]
     };
 
     let capaEventosGlobalYNacional = null;
@@ -5574,7 +5580,13 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
         mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
 
         const coords = await resolverCoordsConGeocoder(ev);
-        if (!coords) return alert("No se encontraron coordenadas para este registro.");
+        let coords = await resolverCoordsConGeocoder(ev);
+if (!coords) {
+  const mTexto = `${ev.ubicacion || ""} ${ev.titulo || ""} ${txt}`.toLowerCase();
+  if (mTexto.includes("congo") || mTexto.includes("ebola") || mTexto.includes("ébora")) coords = [-4.4419, 15.2663];
+  else if (mTexto.includes("epidemi") || mTexto.includes("oms") || mTexto.includes("ops")) coords = [10.4806, -66.9036];
+  else coords = [7.8, -66.5];
+}
 
         const cat = obtenerCategoriaCanon(ev);
         const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(ev.ubicacion) && !/^internacional/i.test(ev.ubicacion));
