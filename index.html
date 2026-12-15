@@ -671,7 +671,7 @@
                 </div>
             </section>
         </div>
-        <!-- A. INVENTARIO Y AYUDAS HUMANITARIAS -->
+<!-- A. INVENTARIO Y AYUDAS HUMANITARIAS -->
         <div id="viewInventario" class="view-section">
             <div class="panel-box">
                 <div class="panel-header">
@@ -1278,7 +1278,8 @@
         let fechaCalendarioActual = new Date();
         let diaSeleccionadoISO = obtenerFechaISO(new Date());
         const vistos = new Set(JSON.parse(localStorage.getItem("utee_eventos_vistos_v8") || "[]"));
-        async function validarClaveEnBackend(rol, password, extraPayload = {}) {
+
+       async function validarClaveEnBackend(rol, password, extraPayload = {}) {
             if (!password) return { ok: false, error: "Ingrese la contraseña." };
             if (window.location.protocol === "file:") {
                 return { ok: false, error: "Abra el sistema desde el servidor web (http://127.0.0.1:8000 o dominio oficial) para validar credenciales." };
