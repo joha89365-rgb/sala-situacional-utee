@@ -564,6 +564,12 @@
                     <div class="state text-green" id="statusSen">100% OPERATIVO</div>
                     <div class="event-tag-sub">Ver SEN ▸</div>
                 </div>
+                <div class="event-tag-card" onclick="abrirHistorialEvento('EPIDEMIOLOGÍA')">
+    <i class="fas fa-virus text-yellow"></i>
+    <h4>EPIDEMIOLOGÍA</h4>
+    <div class="state text-green" id="statusEpidemiologia">0 REGISTROS (1M)</div>
+    <div class="event-tag-sub">Ver hasta 1 mes ▸</div>
+</div>
             </section>
 
             <section class="top-status-avatar-row">
@@ -580,6 +586,8 @@
                         <div class="api-badge"><span>GDACS ONU Inundac.</span><div><span class="api-dot" id="dotGdacs"></span> <small id="txtGdacs">Activo</small></div></div>
                         <div class="api-badge"><span>USGS Sismos</span><div><span class="api-dot" id="dotUsgs"></span> <small id="txtUsgs">Activo</small></div></div>
                         <div class="api-badge"><span>NOAA Tsunamis</span><div><span class="api-dot" id="dotNoaa"></span> <small id="txtNoaa">Activo</small></div></div>
+                        <div class="api-badge"><span>OMS / OPS Epidemiología</span><div><span class="api-dot" id="dotEpidemiologia"></span> <small id="txtEpidemiologia">Sinc...</small></div></div>
+<div class="api-badge"><span>NHC / NOAA Huracanes</span><div><span class="api-dot" id="dotNhc"></span> <small id="txtNhc">Sinc...</small></div></div>
                         <div class="api-badge"><span>NASA EONET</span><div><span class="api-dot" id="dotEonet"></span> <small id="txtEonet">Activo</small></div></div>
                         <div class="api-badge" style="grid-column: span 2;"><span>Open-Meteo • Monitoreo Meteorológico Nacional (8 Regiones REDI)</span><div><span class="api-dot" id="dotMeteo"></span> <small id="txtMeteo">Activo</small></div></div>
                     </div>
@@ -3976,6 +3984,8 @@
             if ("gdacs" in enlaces) actualizarBadgeIndividual("dotGdacs", "txtGdacs", Boolean(enlaces.gdacs));
             if ("usgs" in enlaces) actualizarBadgeIndividual("dotUsgs", "txtUsgs", Boolean(enlaces.usgs));
             if ("eonet" in enlaces) actualizarBadgeIndividual("dotEonet", "txtEonet", Boolean(enlaces.eonet));
+            if ("epidemiologia" in enlaces) actualizarBadgeIndividual("dotEpidemiologia", "txtEpidemiologia", Boolean(enlaces.epidemiologia));
+if ("nhc" in enlaces) actualizarBadgeIndividual("dotNhc", "txtNhc", Boolean(enlaces.nhc));
             if ("open_meteo" in enlaces) actualizarBadgeIndividual("dotMeteo", "txtMeteo", Boolean(enlaces.open_meteo));
         }
 
@@ -4141,6 +4151,38 @@
                         fuente: eo.fuente || "NASA EONET"
                     });
                 }
+
+                for (const epi of (data.eventos_epidemiologicos || []).slice(0, 5).reverse()) {
+    const coords = (epi.lat !== null && epi.lat !== undefined && epi.lon !== null && epi.lon !== undefined)
+        ? Number(epi.lat).toFixed(3) + ", " + Number(epi.lon).toFixed(3)
+        : "";
+    await window.dispararAlarmaYTelegram({
+        idUnico: epi.id,
+        nivel: epi.nivel || "NARANJA",
+        categoria: "EPIDEMIOLOGÍA",
+        magnitud: epi.magnitud || "OMS / OPS Alerta",
+        titulo: epi.titulo || "Alerta Epidemiológica",
+        ubicacion: epi.ubicacion || "Vigilancia Epidemiológica Global",
+        coordenadas: coords,
+        fuente: epi.fuente || "OMS / OPS"
+    });
+}
+
+for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
+    const coords = (nhc.lat !== null && nhc.lat !== undefined && nhc.lon !== null && nhc.lon !== undefined)
+        ? Number(nhc.lat).toFixed(3) + ", " + Number(nhc.lon).toFixed(3)
+        : "";
+    await window.dispararAlarmaYTelegram({
+        idUnico: nhc.id,
+        nivel: nhc.nivel || "AMARILLA",
+        categoria: nhc.categoria || "ONDAS / VAGUADAS",
+        magnitud: nhc.magnitud || "NHC / NOAA",
+        titulo: nhc.titulo || "Aviso NHC / NOAA",
+        ubicacion: nhc.ubicacion || "Atlántico / Caribe",
+        coordenadas: coords,
+        fuente: nhc.fuente || "NHC / NOAA"
+    });
+}
 
                 for (const hv of (data.alertas_hidro_ve || [])) {
                     const coords = (hv.lat !== null && hv.lon !== null)
