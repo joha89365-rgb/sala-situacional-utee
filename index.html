@@ -6760,5 +6760,88 @@ if (!coords) {
   };
 })();
 </script>
+    <script id="uteePersistenciaRegistrosYCompendioPC">
+(function activarPersistenciaRegistrosYCompendioUTEE() {
+  if (window._uteePersistenciaRegistrosPCActivo) return;
+  window._uteePersistenciaRegistrosPCActivo = true;
+
+  const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+  const CLAVE_ARCHIVADOS = "utee_eventos_archivados_v1";
+  const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+  const CLAVE_MODELO = "utee_modelo_central_v1";
+
+  function leerArr(clave) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(clave) || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function escribirArr(clave, arr) {
+    try {
+      localStorage.setItem(clave, JSON.stringify(arr));
+    } catch (_) {}
+  }
+
+  window.sincronizarPersistenciaCompendioUTEE = function () {
+    const vigentes = leerArr(CLAVE_VIGENTES);
+    const archivados = leerArr(CLAVE_ARCHIVADOS);
+    const compendioPrevio = leerArr(CLAVE_COMPENDIO);
+
+    const combinados = [...vigentes, ...archivados, ...compendioPrevio];
+    const mapaUnicos = new Map();
+
+    combinados.forEach((ev) => {
+      if (!ev || typeof ev !== "object") return;
+      const titulo = String(ev.titulo || ev.categoria || "").trim();
+      if (!titulo) return;
+      const ts = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : 0)) || Date.now();
+      const claveId = String(ev.idUnico || ev.id || `${titulo}|${ev.ubicacion || ""}|${ts}`);
+      const registroNormalizado = {
+        ...ev,
+        idUnico: ev.idUnico || ev.id || claveId,
+        titulo,
+        timestampMs: ts
+      };
+      if (!mapaUnicos.has(claveId)) {
+        mapaUnicos.set(claveId, registroNormalizado);
+      }
+    });
+
+    const historialOrdenado = Array.from(mapaUnicos.values())
+      .sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0))
+      .slice(0, 1500);
+
+    escribirArr(CLAVE_COMPENDIO, historialOrdenado);
+
+    try {
+      if (typeof modeloCentral === "object" && modeloCentral) {
+        localStorage.setItem(CLAVE_MODELO, JSON.stringify(modeloCentral));
+      }
+    } catch (_) {}
+
+    return historialOrdenado.length;
+  };
+
+  if (typeof window.guardarEventoVigente === "function" && !window.guardarEventoVigente._persistenciaHook) {
+    const _origGuardar = window.guardarEventoVigente;
+    guardarEventoVigente = window.guardarEventoVigente = function (ev) {
+      const res = _origGuardar.apply(this, arguments);
+      window.sincronizarPersistenciaCompendioUTEE();
+      return res;
+    };
+    window.guardarEventoVigente._persistenciaHook = true;
+  }
+
+  setTimeout(() => {
+    window.sincronizarPersistenciaCompendioUTEE();
+  }, 600);
+  setInterval(() => {
+    window.sincronizarPersistenciaCompendioUTEE();
+  }, 20000);
+})();
+</script>
 </body>
 </html>
