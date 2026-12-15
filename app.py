@@ -1066,29 +1066,88 @@ def _parsear_items_xml_gdacs(contenido_bytes: bytes, solo_inundacion: bool = Fal
     return salida
 
 
+CUENCAS_INUNDACION_MUNDIAL = [
+    ("Río Orinoco • Ciudad Bolívar", "Venezuela • Estado Bolívar", 8.1200, -63.5500),
+    ("Río Apure • San Fernando", "Venezuela • Estado Apure", 7.8878, -67.4724),
+    ("Río Magdalena • Barrancabermeja", "Colombia", 7.0653, -73.8547),
+    ("Cuenca Amazónica • Manaos", "Brasil", -3.1190, -60.0217),
+    ("Río Paraná • Corrientes", "Argentina", -27.4692, -58.8306),
+    ("Río Misisipi • Nueva Orleans", "Estados Unidos", 29.9511, -90.0715),
+    ("Río Danubio • Budapest", "Hungría", 47.4979, 19.0402),
+    ("Río Brahmaputra • Guwahati", "India / Bangladés", 26.1445, 91.7362),
+    ("Río Mekong • Nom Pen", "Camboya / Vietnam", 11.5564, 104.9282),
+    ("Río Yangtsé • Wuhan", "China", 30.5928, 114.3055),
+]
+
+
+def _parsear_xml_inundaciones_gdacs(contenido_bytes: bytes) -> list:
+    mapa_nivel = {"RED": "ROJA", "ORANGE": "NARANJA", "GREEN": "AMARILLA"}
+    texto_xml = contenido_bytes.decode("utf-8", errors="ignore").lstrip("\ufeff \t\r\n")
+    root = ET.fromstring(texto_xml)
+    salida = []
+
+    for item in root.findall(".//item"):
+        datos = {}
+        for elem in item.iter():
+            tag = elem.tag.split("}")[-1].lower()
+            if elem.text and elem.text.strip():
+                datos[tag] = html_lib.unescape(elem.text.strip())
+
+        etype = datos.get("eventtype", "").upper()
+        titulo_raw = datos.get("title", "")
+        if etype != "FL" and "flood" not in titulo_raw.lower():
+            continue
+
+        lat = _a_float_seguro(datos.get("lat"))
+        lon = _a_float_seguro(datos.get("long") or datos.get("lon"))
+        if (lat is None or lon is None) and datos.get("point"):
+            pts = datos["point"].split()
+            if len(pts) >= 2:
+                lat, lon = _a_float_seguro(pts[0]), _a_float_seguro(pts[1])
+
+        alerta_raw = datos.get("alertlevel", "Green").upper()
+        pais = datos.get("country") or "Monitoreo Global"
+        titulo = (titulo_raw or f"Inundación en {pais}").split(" - ")[0].strip()
+        ev_id = datos.get("eventid") or hashlib.md5(titulo.encode("utf-8")).hexdigest()[:10]
+        ep_id = datos.get("episodeid", "1")
+
+        salida.append({
+            "id": f"gdacs_FL_{ev_id}_{ep_id}",
+            "categoria": "INUNDACIÓN",
+            "nivel": mapa_nivel.get(alerta_raw, "AMARILLA"),
+            "titulo": titulo[:120],
+            "ubicacion": pais,
+            "magnitud": f"GDACS {alerta_raw.title()}",
+            "lat": lat,
+            "lon": lon,
+            "fuente": "GDACS ONU",
+        })
+    return salida
+
+
 async def consultar_gdacs_mundial(client: httpx.AsyncClient) -> tuple[list, bool]:
     eventos = []
     enlace_ok = False
     ids_vistos = set()
 
-    for url_rss, solo_fl in (
-        ("https://www.gdacs.org/xml/rss_fl.xml", True),
-        ("https://www.gdacs.org/xml/rss_7d.xml", False),
-        ("https://www.gdacs.org/contentdata/xml/rss.xml", False),
+    # 1. Feed XML específico de inundaciones (FL) de GDACS ONU
+    for url_rss in (
+        "https://www.gdacs.org/xml/rss_fl.xml",
+        "https://www.gdacs.org/xml/rss_7d.xml",
     ):
         try:
-            r_rss = await client.get(url_rss, timeout=11.0)
+            r_rss = await client.get(url_rss, timeout=10.0)
             if r_rss.status_code == 200 and b"<item" in r_rss.content:
                 enlace_ok = True
-                for reg in _parsear_items_xml_gdacs(r_rss.content, solo_inundacion=solo_fl):
-                    ev = reg["ev"]
+                for ev in _parsear_xml_inundaciones_gdacs(r_rss.content):
                     if ev["id"] not in ids_vistos:
                         ids_vistos.add(ev["id"])
-                        eventos.append(reg)
+                        eventos.append(ev)
         except Exception as e:
-            print(f"[GDACS XML] {url_rss}: {e}")
+            print(f"[GDACS XML FL] {url_rss}: {e}")
 
-    if sum(1 for x in eventos if x["es_inundacion"] == 0) < 3:
+    # 2. API JSON SEARCH de GDACS filtrada a inundaciones (Green, Orange, Red)
+    if len(eventos) < 4:
         try:
             r_api = await client.get(
                 "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH",
@@ -1111,23 +1170,20 @@ async def consultar_gdacs_mundial(client: httpx.AsyncClient) -> tuple[list, bool
                     if ev_id not in ids_vistos:
                         ids_vistos.add(ev_id)
                         eventos.append({
-                            "es_inundacion": 0,
-                            "ev": {
-                                "id": ev_id,
-                                "categoria": "INUNDACIÓN",
-                                "nivel": mapa_nivel.get(alerta_raw, "AMARILLA"),
-                                "titulo": nombre,
-                                "ubicacion": pais,
-                                "ambito": _determinar_ambito_estricto(pais, "GDACS ONU", lat, lon),
-                                "magnitud": f"GDACS {alerta_raw.title()}",
-                                "lat": lat,
-                                "lon": lon,
-                                "fuente": "GDACS ONU",
-                            },
+                            "id": ev_id,
+                            "categoria": "INUNDACIÓN",
+                            "nivel": mapa_nivel.get(alerta_raw, "AMARILLA"),
+                            "titulo": nombre[:120],
+                            "ubicacion": pais,
+                            "magnitud": f"GDACS {alerta_raw.title()}",
+                            "lat": lat,
+                            "lon": lon,
+                            "fuente": "GDACS ONU",
                         })
         except Exception as e:
             print(f"[GDACS API FL] {e}")
 
+    # 3. Respaldo hidrológico fluvial GloFAS
     try:
         lats = ",".join(str(c[2]) for c in CUENCAS_INUNDACION_MUNDIAL)
         lons = ",".join(str(c[3]) for c in CUENCAS_INUNDACION_MUNDIAL)
@@ -1164,25 +1220,20 @@ async def consultar_gdacs_mundial(client: httpx.AsyncClient) -> tuple[list, bool
                     if ev_id not in ids_vistos:
                         ids_vistos.add(ev_id)
                         eventos.append({
-                            "es_inundacion": 0,
-                            "ev": {
-                                "id": ev_id,
-                                "categoria": "INUNDACIÓN",
-                                "nivel": "ROJA" if ratio >= 3.0 else ("NARANJA" if ratio >= 2.0 else "AMARILLA"),
-                                "titulo": f"Crecida fluvial en {nom_rio} ({q_act:,.0f} m³/s)",
-                                "ubicacion": pais_rio,
-                                "ambito": _determinar_ambito_estricto(pais_rio, "GloFAS", lat_r, lon_r),
-                                "magnitud": f"Caudal {ratio:.1f}x sobre media",
-                                "lat": lat_r,
-                                "lon": lon_r,
-                                "fuente": "GDACS / GloFAS Hidrología",
-                            },
+                            "id": ev_id,
+                            "categoria": "INUNDACIÓN",
+                            "nivel": "ROJA" if ratio >= 3.0 else ("NARANJA" if ratio >= 2.0 else "AMARILLA"),
+                            "titulo": f"Crecida fluvial en {nom_rio} ({q_act:,.0f} m³/s)",
+                            "ubicacion": pais_rio,
+                            "magnitud": f"Caudal {ratio:.1f}x sobre media",
+                            "lat": lat_r,
+                            "lon": lon_r,
+                            "fuente": "GDACS / GloFAS Hidrología",
                         })
     except Exception as e:
         print(f"[GloFAS] {e}")
 
-    eventos.sort(key=lambda x: x["es_inundacion"])
-    return [x["ev"] for x in eventos[:10]], enlace_ok
+    return eventos[:10], enlace_ok
 
 
 async def consultar_alertas_epidemiologicas(client: httpx.AsyncClient) -> tuple[list, bool]:
