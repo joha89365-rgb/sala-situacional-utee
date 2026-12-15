@@ -12,6 +12,218 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+import base64
+import hmac
+import io
+import json
+import secrets
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
+
+# ==================== CIBERSEGURIDAD Y CONTROL DE SESIÓN ====================
+SECRET_KEY_UTEE = (os.getenv("UTEE_SECRET_KEY") or secrets.token_hex(32)).encode("utf-8")
+GITHUB_TOKEN_SYNC = os.getenv("GITHUB_TOKEN", "").strip()
+GITHUB_REPO_SYNC = os.getenv("GITHUB_REPO", "joha89365-rgb/sala-situacional-utee").strip()
+
+ARCHIVO_COMPENDIO = BASE_DIR / "bitacora_compendio_utee.json"
+ARCHIVO_SESIONES = BASE_DIR / "bitacora_sesiones.json"
+ARCHIVO_USUARIOS = BASE_DIR / "usuarios_utee.json"
+ARCHIVO_VICTIMAS = BASE_DIR / "registro_victimas_insarag.json"
+ARCHIVO_WORKSITES = BASE_DIR / "worksites_insarag.json"
+
+INTENTOS_LOGIN_IP = {}  # {ip: [timestamps]}
+SESIONES_ACTIVAS = {}   # {token_id: dict_sesion}
+
+ROLES_LECTURA_COMPENDIO = {"creadora", "comandante", "segundo_cmdte", "sala_situacional"}
+ROLES_ADMIN_SEGURIDAD = {"creadora", "comandante"}
+ROLES_OPERACION_CAMPO = {"creadora", "comandante", "segundo_cmdte", "sala_situacional", "usar_terreno", "redi"}
+
+MESES_ES = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+]
+
+
+def _hash_clave(clave: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", clave.encode("utf-8"), b"UTEE_SUCRE_SALT_2026", 120_000).hex()
+
+
+def _cargar_json_seguro(ruta: Path, defecto):
+    try:
+        if ruta.exists():
+            return json.loads(ruta.read_text(encoding="utf-8"))
+    except Exception as e:
+        print(f"[JSON Leer {ruta.name}] {e}")
+    return defecto
+
+
+async def _sincronizar_archivo_github(nombre_archivo: str, contenido_str: str, mensaje_commit: str):
+    """Respalda el JSON en GitHub para que Render no pierda historial al reiniciar."""
+    if not GITHUB_TOKEN_SYNC:
+        return
+    url = f"https://api.github.com/repos/{GITHUB_REPO_SYNC}/contents/{nombre_archivo}"
+    headers = {
+        "Authorization": f"Bearer {GITHUB_TOKEN_SYNC}",
+        "Accept": "application/vnd.github+json",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r_get = await client.get(url, headers=headers)
+            sha = r_get.json().get("sha") if r_get.status_code == 200 else None
+            payload = {
+                "message": mensaje_commit,
+                "content": base64.b64encode(contenido_str.encode("utf-8")).decode("utf-8"),
+            }
+            if sha:
+                payload["sha"] = sha
+            await client.put(url, headers=headers, json=payload)
+    except Exception as e:
+        print(f"[GitHub Sync {nombre_archivo}] {e}")
+
+
+def _guardar_json_persistente(ruta: Path, datos, sync_gh: bool = False, msg: str = "Actualización UTEE"):
+    texto = json.dumps(datos, ensure_ascii=False, indent=2)
+    ruta.write_text(texto, encoding="utf-8")
+    if sync_gh and GITHUB_TOKEN_SYNC:
+        try:
+            loop = asyncio.get_running_loop()
+            loop.create_task(_sincronizar_archivo_github(ruta.name, texto, msg))
+        except RuntimeError:
+            pass
+
+
+def _inicializar_usuarios_base():
+    if ARCHIVO_USUARIOS.exists():
+        return
+    usuarios_iniciales = [
+        {
+            "cedula": "17754879",
+            "nombre": "HILDA MANRIQUE RUIZ",
+            "grado": "TCNEL",
+            "rol": "creadora",
+            "redi": "NIVEL CENTRAL",
+            "clave_hash": _hash_clave(os.getenv("UTEE_CLAVE_CENTRAL", "UTEE2026Central")),
+            "activo": True,
+        },
+        {
+            "cedula": "10000001",
+            "nombre": "COMANDANTE UTEE SUCRE",
+            "grado": "CMDTE",
+            "rol": "comandante",
+            "redi": "NIVEL CENTRAL",
+            "clave_hash": _hash_clave(os.getenv("UTEE_CLAVE_CENTRAL", "UTEE2026Central")),
+            "activo": True,
+        },
+        {
+            "cedula": "10000002",
+            "nombre": "SEGUNDO COMANDANTE UTEE",
+            "grado": "2DO CMDTE",
+            "rol": "segundo_cmdte",
+            "redi": "NIVEL CENTRAL",
+            "clave_hash": _hash_clave(os.getenv("UTEE_CLAVE_2DO", "UTEE2026Segundo")),
+            "activo": True,
+        },
+        {
+            "cedula": "18302367",
+            "nombre": "WILMER FERRER",
+            "grado": "CC",
+            "rol": "sala_situacional",
+            "redi": "SALA SITUACIONAL",
+            "clave_hash": _hash_clave(os.getenv("UTEE_CLAVE_SALA", "UTEE2026Sala")),
+            "activo": True,
+        },
+        {
+            "cedula": "20000001",
+            "nombre": "OPERADOR USAR TERRENO",
+            "grado": "USAR-01",
+            "rol": "usar_terreno",
+            "redi": "BRIGADA USAR CAMPO",
+            "clave_hash": _hash_clave(os.getenv("UTEE_CLAVE_USAR", "UTEE2026Usar")),
+            "activo": True,
+        },
+    ]
+    _guardar_json_persistente(ARCHIVO_USUARIOS, usuarios_iniciales)
+
+
+_inicializar_usuarios_base()
+
+
+def _firmar_token_sesion(payload: dict) -> str:
+    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("utf-8")
+    sig = hmac.new(SECRET_KEY_UTEE, b64.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def _verificar_token_sesion(request: Request) -> dict | None:
+    auth = request.headers.get("X-UTEE-Token") or request.headers.get("Authorization", "").replace("Bearer ", "").strip()
+    if not auth or "." not in auth:
+        return None
+    b64, sig = auth.rsplit(".", 1)
+    esperado = hmac.new(SECRET_KEY_UTEE, b64.encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, esperado):
+        return None
+    try:
+        data = json.loads(base64.urlsafe_b64decode(b64.encode("utf-8")).decode("utf-8"))
+        sid = data.get("sid")
+        if sid and sid in SESIONES_ACTIVAS and not SESIONES_ACTIVAS[sid].get("revocada"):
+            return data
+    except Exception:
+        pass
+    return None
+
+
+@app.middleware("http")
+async def middleware_seguridad_http(request: Request, call_next):
+    # Bloquear acceso directo por URL a archivos sensibles
+    ruta_low = request.url.path.lower()
+    if any(ext in ruta_low for ext in (".env", "usuarios_utee.json", "bitacora_", "registro_victimas", "worksites_insarag")):
+        return JSONResponse({"detail": "Acceso denegado por política de seguridad UTEE"}, status_code=403)
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+# ==================== GEOCERCA ESTRICTA NACIONAL VS INTERNACIONAL ====================
+def _determinar_ambito_estricto(ubicacion: str, fuente: str, lat=None, lon=None) -> str:
+    f_low = (fuente or "").lower()
+    u_low = (ubicacion or "").lower()
+
+    # Fuentes puramente internacionales nunca entran como nacionales salvo mención explícita de Venezuela
+    fuentes_ext = ("globalquake", "emsc", "gdacs", "volcanodiscovery", "usgs h", "oms", "ops", "paho", "nhc", "noaa", "eonet")
+    paises_ext = (
+        "colombia", "trinidad", "tobago", "brasil", "brazil", "guyana", "aruba", "curazao", "curacao",
+        "granada", "ecuador", "peru", "perú", "chile", "argentina", "mexico", "méxico", "estados unidos",
+        "united states", "indonesia", "malasia", "malaysia", "japon", "japón", "china", "rusia", "russia",
+        "filipinas", "philippines", "italia", "islandia", "guatemala", "costa rica", "nicaragua", "india",
+    )
+
+    if any(p in u_low for p in paises_ext):
+        return "internacional"
+
+    if "venezuela" in u_low or "redi " in u_low or "funvisis" in f_low or "inameh" in f_low:
+        if any(f in f_low for f in fuentes_ext) and "venezuela" not in u_low:
+            return "internacional"
+        return "nacional"
+
+    if any(f in f_low for f in fuentes_ext):
+        return "internacional"
+
+    if lat is not None and lon is not None:
+        if 0.65 <= float(lat) <= 12.20 and -73.38 <= float(lon) <= -59.80:
+            return "nacional"
+        return "internacional"
+
+    return "internacional"
+
+
+def _obtener_semana_mes_hlv(dt_ve: datetime) -> tuple[int, str, str]:
+    semana_num = min(5, ((dt_ve.day - 1) // 7) + 1)
+    nombre_mes = MESES_ES[dt_ve.month - 1]
+    return dt_ve.year, nombre_mes, f"Semana {semana_num}"
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -1245,82 +1457,7 @@ async def probar_funvisis():
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, verify=False, headers=HEADERS_NAVEGADOR) as client:
         sismos, ok = await consultar_sismos_funvisis(client)
         return {"funvisis_conectado": ok, "total_recientes": len(sismos), "sismos": sismos}
-
-
-@app.get("/api/monitoreo-nacional")
-async def monitoreo_nacional():
-    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, verify=False, headers=HEADERS_NAVEGADOR) as client:
-        (
-            (sismos_ve, fun_ok),
-            (sismos_globalquake, gq_ok),
-            (volcanes_discovery, vd_ok),
-            (eventos_gdacs, gdacs_ok),
-            (eventos_eonet, eonet_ok),
-            (clima_regiones, alertas_hidro_ve, clima_data, om_ok),
-            (sismos_usgs_ve, usgs_ok),
-            ina_ok,
-        ) = await asyncio.gather(
-            consultar_sismos_funvisis(client),
-            consultar_globalquake_emsc(client),
-            consultar_volcanodiscovery(client),
-            consultar_gdacs_mundial(client),
-            consultar_nasa_eonet_con_respaldo(client),
-            consultar_clima_nacional_regiones(client),
-            _consultar_usgs_respaldo_ve(client),
-            _verificar_inameh(client),
-        )
-
-    if not sismos_ve and sismos_usgs_ve:
-        sismos_ve = sismos_usgs_ve
-
-    return {
-        "sismos": sismos_ve,
-        "sismos_globalquake": sismos_globalquake,
-        "volcanes_discovery": volcanes_discovery,
-        "eventos_volcanes": volcanes_discovery,
-        "eventos_gdacs": eventos_gdacs,
-        "eventos_eonet": eventos_eonet,
-        "clima_regiones": clima_regiones,
-        "alertas_hidro_ve": alertas_hidro_ve,
-        "clima": clima_data,
-        "enlaces": {
-            "funvisis": fun_ok,
-            "inameh": bool(ina_ok or om_ok),
-            "globalquake": gq_ok,
-            "volcano_discovery": vd_ok,
-            "volcanodiscovery": vd_ok,
-            "gdacs": gdacs_ok,
-            "usgs": usgs_ok,
-            "eonet": eonet_ok,
-            "open_meteo": om_ok,
-        },
-    }
-
-
-@app.post("/api/alerta-telegram")
-async def enviar_alerta_telegram(request: Request):
-    try:
-        payload = await request.json()
-    except Exception:
-        return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
-
-    texto = str(payload.get("mensaje") or payload.get("mensaje_markdown") or "").strip()
-    if not texto:
-        return JSONResponse({"telegram_ok": False, "error": "Mensaje vacío"}, status_code=400)
-
-    return await despachar_mensaje_telegram(texto)
-
-
-@app.get("/api/probar-telegram")
-async def probar_telegram():
-    hora_ve = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-    mensaje = (
-        f"✅ PRUEBA DE ENLACE OPERATIVO UTEE SUCRE\n"
-        f"Canal de alertas Telegram conectado correctamente.\n"
-        f"Hora local: {hora_ve}"
-    )
-    return await despachar_mensaje_telegram(mensaje)
- # ================= PARCHE DIRECTO GDACS ONU + GLOFAS INUNDACIONES =================
+# ==================== MONITOREO INTERNACIONAL: INUNDACIONES, EPIDEMIOLOGÍA Y HURACANES ====================
 CUENCAS_INUNDACION_MUNDIAL = [
     ("Río Orinoco • Ciudad Bolívar", "Venezuela • Estado Bolívar", 8.1200, -63.5500),
     ("Río Apure • San Fernando", "Venezuela • Estado Apure", 7.8878, -67.4724),
@@ -1334,64 +1471,156 @@ CUENCAS_INUNDACION_MUNDIAL = [
     ("Río Yangtsé • Wuhan", "China", 30.5928, 114.3055),
 ]
 
+PAISES_EPIDEMIOLOGIA = {
+    "venezuela": (10.48, -66.90, "Venezuela"),
+    "colombia": (4.71, -74.07, "Colombia"),
+    "brasil": (-15.79, -47.88, "Brasil"),
+    "brazil": (-15.79, -47.88, "Brasil"),
+    "peru": (-12.04, -77.04, "Perú"),
+    "perú": (-12.04, -77.04, "Perú"),
+    "ecuador": (-0.18, -78.47, "Ecuador"),
+    "argentina": (-34.60, -58.38, "Argentina"),
+    "bolivia": (-16.50, -68.15, "Bolivia"),
+    "mexico": (19.43, -99.13, "México"),
+    "méxico": (19.43, -99.13, "México"),
+    "united states": (38.90, -77.03, "Estados Unidos"),
+    "estados unidos": (38.90, -77.03, "Estados Unidos"),
+    "congo": (-4.44, 15.26, "Rep. Dem. del Congo"),
+    "uganda": (0.34, 32.58, "Uganda"),
+    "kenya": (-1.29, 36.82, "Kenia"),
+    "nigeria": (9.07, 7.39, "Nigeria"),
+    "ethiopia": (9.03, 38.74, "Etiopía"),
+    "sudan": (15.50, 32.55, "Sudán"),
+    "india": (28.61, 77.20, "India"),
+    "bangladesh": (23.81, 90.41, "Bangladés"),
+    "indonesia": (-6.20, 106.84, "Indonesia"),
+    "philippines": (14.59, 120.98, "Filipinas"),
+    "china": (39.90, 116.40, "China"),
+    "japan": (35.67, 139.65, "Japón"),
+    "spain": (40.41, -3.70, "España"),
+    "france": (48.85, 2.35, "Francia"),
+    "united kingdom": (51.50, -0.12, "Reino Unido"),
+    "australia": (-35.28, 149.13, "Australia"),
+}
 
-async def consultar_gdacs_mundial(client: httpx.AsyncClient):
-    eventos = []
-    enlace_ok = False
+
+def _parsear_items_xml_gdacs(contenido_bytes: bytes, solo_inundacion: bool = False) -> list:
     mapa_tipo = {"FL": "INUNDACIÓN", "TC": "ONDAS / VAGUADAS", "VO": "VOLCÁN", "TS": "TSUNAMI"}
     mapa_nivel = {"RED": "ROJA", "ORANGE": "NARANJA", "GREEN": "AMARILLA"}
+    texto_xml = contenido_bytes.decode("utf-8", errors="ignore").lstrip("\ufeff \t\r\n")
+    root = ET.fromstring(texto_xml)
+    salida = []
 
-    # 1. Espejos RSS rápidos de GDACS ONU
-    for url_rss in (
-        "https://www.gdacs.org/contentdata/xml/rss.xml",
-        "https://www.gdacs.org/xml/rss_7d.xml",
-        "https://www.gdacs.org/xml/rss.xml",
-    ):
-        try:
-            r_rss = await client.get(url_rss, timeout=12.0)
-            if r_rss.status_code == 200 and b"<item" in r_rss.content:
-                enlace_ok = True
-                texto_xml = r_rss.content.decode("utf-8", errors="ignore").lstrip("\ufeff \t\r\n")
-                root = ET.fromstring(texto_xml)
-                items_xml = []
-                for item in root.findall(".//item"):
-                    datos_item = {c.tag.split("}")[-1].lower(): (c.text or "").strip() for c in item}
-                    etype = datos_item.get("eventtype", "").upper()
-                    if etype not in mapa_tipo:
-                        continue
-                    lat = _a_float_seguro(datos_item.get("lat"))
-                    lon = _a_float_seguro(datos_item.get("long"))
-                    if (lat is None or lon is None) and datos_item.get("point"):
-                        pts = datos_item["point"].split()
-                        if len(pts) >= 2:
-                            lat, lon = _a_float_seguro(pts[0]), _a_float_seguro(pts[1])
-                    alerta_raw = datos_item.get("alertlevel", "Green").upper()
-                    pais = datos_item.get("country") or "Monitoreo Global"
-                    titulo = datos_item.get("title") or f"{mapa_tipo[etype]} en {pais}"
-                    ev_id = datos_item.get("eventid") or hashlib.md5(titulo.encode("utf-8")).hexdigest()[:10]
-                    ep_id = datos_item.get("episodeid", "1")
-                    items_xml.append({
-                        "es_inundacion": 0 if etype == "FL" else 1,
-                        "ev": {
-                            "id": f"gdacs_rss_{etype}_{ev_id}_{ep_id}",
-                            "categoria": mapa_tipo[etype],
-                            "nivel": mapa_nivel.get(alerta_raw, "AMARILLA"),
-                            "titulo": titulo.split(" - ")[0].strip(),
-                            "ubicacion": pais,
-                            "magnitud": f"GDACS {alerta_raw.title()}",
-                            "lat": lat,
-                            "lon": lon,
-                            "fuente": "GDACS ONU",
-                        },
-                    })
-                items_xml.sort(key=lambda x: x["es_inundacion"])
-                if items_xml:
-                    return [x["ev"] for x in items_xml[:8]], True
-                break
-        except Exception:
+    for item in root.findall(".//item"):
+        datos = {}
+        for elem in item.iter():
+            tag_limpio = elem.tag.split("}")[-1].lower()
+            if elem.text and elem.text.strip():
+                datos[tag_limpio] = html_lib.unescape(elem.text.strip())
+
+        etype = datos.get("eventtype", "").upper()
+        titulo_raw = datos.get("title", "")
+        if not etype and "flood" in titulo_raw.lower():
+            etype = "FL"
+        if solo_inundacion and etype != "FL":
+            continue
+        if etype not in mapa_tipo:
             continue
 
-    # 2. Red Hidrológica Mundial GloFAS (Inundaciones y crecidas fluviales en tiempo real)
+        lat = _a_float_seguro(datos.get("lat"))
+        lon = _a_float_seguro(datos.get("long") or datos.get("lon"))
+        if (lat is None or lon is None) and datos.get("point"):
+            pts = datos["point"].split()
+            if len(pts) >= 2:
+                lat, lon = _a_float_seguro(pts[0]), _a_float_seguro(pts[1])
+
+        alerta_raw = datos.get("alertlevel", "Green").upper()
+        pais = datos.get("country") or "Monitoreo Global"
+        titulo = (titulo_raw or f"{mapa_tipo[etype]} en {pais}").split(" - ")[0].strip()
+        ev_id = datos.get("eventid") or hashlib.md5(titulo.encode("utf-8")).hexdigest()[:10]
+        ep_id = datos.get("episodeid", "1")
+        ambito = _determinar_ambito_estricto(pais, "GDACS ONU", lat, lon)
+
+        salida.append({
+            "es_inundacion": 0 if etype == "FL" else 1,
+            "ev": {
+                "id": f"gdacs_{etype}_{ev_id}_{ep_id}",
+                "categoria": mapa_tipo[etype],
+                "nivel": mapa_nivel.get(alerta_raw, "AMARILLA"),
+                "titulo": titulo,
+                "ubicacion": pais,
+                "ambito": ambito,
+                "magnitud": f"GDACS {alerta_raw.title()}",
+                "lat": lat,
+                "lon": lon,
+                "fuente": "GDACS ONU",
+            },
+        })
+    return salida
+
+
+async def consultar_gdacs_mundial(client: httpx.AsyncClient) -> tuple[list, bool]:
+    eventos = []
+    enlace_ok = False
+    ids_vistos = set()
+
+    for url_rss, solo_fl in (
+        ("https://www.gdacs.org/xml/rss_fl.xml", True),
+        ("https://www.gdacs.org/xml/rss_7d.xml", False),
+        ("https://www.gdacs.org/contentdata/xml/rss.xml", False),
+    ):
+        try:
+            r_rss = await client.get(url_rss, timeout=11.0)
+            if r_rss.status_code == 200 and b"<item" in r_rss.content:
+                enlace_ok = True
+                for reg in _parsear_items_xml_gdacs(r_rss.content, solo_inundacion=solo_fl):
+                    ev = reg["ev"]
+                    if ev["id"] not in ids_vistos:
+                        ids_vistos.add(ev["id"])
+                        eventos.append(reg)
+        except Exception as e:
+            print(f"[GDACS XML] {url_rss}: {e}")
+
+    if sum(1 for x in eventos if x["es_inundacion"] == 0) < 3:
+        try:
+            r_api = await client.get(
+                "https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH",
+                params={"eventlist": "FL", "alertlevel": "Green;Orange;Red", "limit": 8},
+                headers={"Accept": "application/json"},
+                timeout=10.0,
+            )
+            if r_api.status_code == 200 and "json" in r_api.headers.get("content-type", "").lower():
+                enlace_ok = True
+                mapa_nivel = {"RED": "ROJA", "ORANGE": "NARANJA", "GREEN": "AMARILLA"}
+                for feat in (r_api.json().get("features") or [])[:8]:
+                    props = feat.get("properties") or {}
+                    coords = (feat.get("geometry") or {}).get("coordinates") or []
+                    lon = _a_float_seguro(coords[0] if len(coords) > 0 else None)
+                    lat = _a_float_seguro(coords[1] if len(coords) > 1 else None)
+                    pais = str(props.get("country") or "Monitoreo Global").strip()
+                    nombre = str(props.get("name") or props.get("eventname") or f"Inundación en {pais}").strip()
+                    alerta_raw = str(props.get("alertlevel") or "Green").upper()
+                    ev_id = f"gdacs_FL_{props.get('eventid', '')}_{props.get('episodeid', '')}"
+                    if ev_id not in ids_vistos:
+                        ids_vistos.add(ev_id)
+                        eventos.append({
+                            "es_inundacion": 0,
+                            "ev": {
+                                "id": ev_id,
+                                "categoria": "INUNDACIÓN",
+                                "nivel": mapa_nivel.get(alerta_raw, "AMARILLA"),
+                                "titulo": nombre,
+                                "ubicacion": pais,
+                                "ambito": _determinar_ambito_estricto(pais, "GDACS ONU", lat, lon),
+                                "magnitud": f"GDACS {alerta_raw.title()}",
+                                "lat": lat,
+                                "lon": lon,
+                                "fuente": "GDACS ONU",
+                            },
+                        })
+        except Exception as e:
+            print(f"[GDACS API FL] {e}")
+
     try:
         lats = ",".join(str(c[2]) for c in CUENCAS_INUNDACION_MUNDIAL)
         lons = ",".join(str(c[3]) for c in CUENCAS_INUNDACION_MUNDIAL)
@@ -1423,23 +1652,863 @@ async def consultar_gdacs_mundial(client: httpx.AsyncClient):
                 q_act = float(actuales[-1])
                 q_med = max(float(medias[-1]), 1.0)
                 ratio = q_act / q_med
-                if ratio >= 1.8 and q_act >= 150.0:
-                    eventos.append({
-                        "id": f"glofas_fl_{idx}_{fecha_clave}",
-                        "categoria": "INUNDACIÓN",
-                        "nivel": "ROJA" if ratio >= 3.0 else "NARANJA",
-                        "titulo": f"Crecida fluvial en {nom_rio} ({q_act:,.0f} m³/s)",
-                        "ubicacion": pais_rio,
-                        "magnitud": f"Caudal {ratio:.1f}x sobre media",
-                        "lat": lat_r,
-                        "lon": lon_r,
-                        "fuente": "GDACS / GloFAS Hidrología",
-                    })
-            return eventos[:6], True
-    except Exception:
-        pass
+                if ratio >= 1.5 and q_act >= 120.0:
+                    ev_id = f"glofas_fl_{idx}_{fecha_clave}"
+                    if ev_id not in ids_vistos:
+                        ids_vistos.add(ev_id)
+                        eventos.append({
+                            "es_inundacion": 0,
+                            "ev": {
+                                "id": ev_id,
+                                "categoria": "INUNDACIÓN",
+                                "nivel": "ROJA" if ratio >= 3.0 else ("NARANJA" if ratio >= 2.0 else "AMARILLA"),
+                                "titulo": f"Crecida fluvial en {nom_rio} ({q_act:,.0f} m³/s)",
+                                "ubicacion": pais_rio,
+                                "ambito": _determinar_ambito_estricto(pais_rio, "GloFAS", lat_r, lon_r),
+                                "magnitud": f"Caudal {ratio:.1f}x sobre media",
+                                "lat": lat_r,
+                                "lon": lon_r,
+                                "fuente": "GDACS / GloFAS Hidrología",
+                            },
+                        })
+    except Exception as e:
+        print(f"[GloFAS] {e}")
 
-    return eventos, enlace_ok   
+    eventos.sort(key=lambda x: x["es_inundacion"])
+    return [x["ev"] for x in eventos[:10]], enlace_ok
+
+
+async def consultar_alertas_epidemiologicas(client: httpx.AsyncClient) -> tuple[list, bool]:
+    alertas = []
+    enlace_ok = False
+    ids_vistos = set()
+
+    def _ubicar_pais_epi(texto: str):
+        bajo = texto.lower()
+        for clave, (lat_p, lon_p, nombre_p) in PAISES_EPIDEMIOLOGIA.items():
+            if clave in bajo:
+                return lat_p, lon_p, nombre_p
+        return None, None, "Vigilancia Epidemiológica Global"
+
+    def _clasificar_severidad_epi(texto: str) -> str:
+        bajo = texto.lower()
+        if any(k in bajo for k in ("ebola", "marburg", "cholera", "cólera", "mpox", "h5n1", "avian influenza", "plague", "yellow fever", "fiebre amarilla", "mers")):
+            return "ROJA"
+        if any(k in bajo for k in ("dengue", "measles", "sarampión", "oropouche", "zika", "chikungunya", "meningitis", "diphtheria", "outbreak", "brote")):
+            return "NARANJA"
+        return "AMARILLA"
+
+    try:
+        r_who = await client.get(
+            "https://www.who.int/api/news/diseaseoutbreaknews",
+            params={"$top": 8, "$orderby": "PublicationDate desc"},
+            headers={"Accept": "application/json"},
+            timeout=10.0,
+        )
+        if r_who.status_code == 200 and "json" in r_who.headers.get("content-type", "").lower():
+            enlace_ok = True
+            for item in (r_who.json().get("value") or [])[:8]:
+                titulo = html_lib.unescape(str(item.get("Title") or "").strip())
+                if not titulo:
+                    continue
+                resumen = html_lib.unescape(re.sub(r"<[^>]+>", " ", str(item.get("Overview") or item.get("Summary") or ""))).strip()
+                lat_p, lon_p, pais_p = _ubicar_pais_epi(f"{titulo} {resumen[:200]}")
+                raw_id = item.get("Id") or hashlib.md5(titulo.encode("utf-8")).hexdigest()[:10]
+                ev_id = f"who_don_{raw_id}"
+                if ev_id not in ids_vistos:
+                    ids_vistos.add(ev_id)
+                    alertas.append({
+                        "id": ev_id,
+                        "categoria": "EPIDEMIOLOGÍA",
+                        "nivel": _clasificar_severidad_epi(titulo),
+                        "titulo": titulo[:120],
+                        "ubicacion": pais_p,
+                        "ambito": _determinar_ambito_estricto(pais_p, "OMS", lat_p, lon_p),
+                        "magnitud": "OMS • Brote Epidémico",
+                        "lat": lat_p,
+                        "lon": lon_p,
+                        "fuente": "OMS (WHO DONs)",
+                    })
+    except Exception as e:
+        print(f"[OMS Epidemiología] {e}")
+
+    for url_paho in (
+        "https://www.paho.org/es/rss/alertas-actualizaciones-epidemiologicas",
+        "https://www.paho.org/en/rss/epidemiological-alerts-and-updates",
+    ):
+        try:
+            r_paho = await client.get(url_paho, timeout=9.0)
+            if r_paho.status_code == 200 and b"<item" in r_paho.content:
+                enlace_ok = True
+                texto_xml = r_paho.content.decode("utf-8", errors="ignore").lstrip("\ufeff \t\r\n")
+                root = ET.fromstring(texto_xml)
+                for item in root.findall(".//item")[:5]:
+                    tit_el = item.find("title")
+                    titulo = html_lib.unescape((tit_el.text or "").strip()) if tit_el is not None else ""
+                    if not titulo:
+                        continue
+                    lat_p, lon_p, pais_p = _ubicar_pais_epi(titulo)
+                    if pais_p == "Vigilancia Epidemiológica Global":
+                        pais_p = "Región de las Américas (OPS)"
+                    uid = hashlib.md5(titulo.encode("utf-8")).hexdigest()[:10]
+                    ev_id = f"paho_epi_{uid}"
+                    if ev_id not in ids_vistos:
+                        ids_vistos.add(ev_id)
+                        alertas.append({
+                            "id": ev_id,
+                            "categoria": "EPIDEMIOLOGÍA",
+                            "nivel": _clasificar_severidad_epi(titulo),
+                            "titulo": titulo[:120],
+                            "ubicacion": pais_p,
+                            "ambito": _determinar_ambito_estricto(pais_p, "OPS", lat_p, lon_p),
+                            "magnitud": "OPS / PAHO Alerta",
+                            "lat": lat_p,
+                            "lon": lon_p,
+                            "fuente": "OPS / OMS Américas",
+                        })
+                break
+        except Exception as e:
+            print(f"[OPS/PAHO Epidemiología] {e}")
+
+    return alertas[:8], enlace_ok
+
+
+async def consultar_nhc_huracanes(client: httpx.AsyncClient) -> tuple[list, bool]:
+    eventos = []
+    enlace_ok = False
+    ids_vistos = set()
+
+    for url_nhc, cuenca in (
+        ("https://www.nhc.noaa.gov/index-at.xml", "Atlántico / Mar Caribe"),
+        ("https://www.nhc.noaa.gov/index-ep.xml", "Pacífico Oriental"),
+    ):
+        try:
+            r = await client.get(url_nhc, timeout=10.0)
+            if r.status_code == 200 and b"<item" in r.content:
+                enlace_ok = True
+                texto_xml = r.content.decode("utf-8", errors="ignore").lstrip("\ufeff \t\r\n")
+                root = ET.fromstring(texto_xml)
+
+                for item in root.findall(".//item"):
+                    datos = {}
+                    for elem in item.iter():
+                        tag_limpio = elem.tag.split("}")[-1].lower()
+                        if elem.text and elem.text.strip():
+                            datos[tag_limpio] = html_lib.unescape(elem.text.strip())
+
+                    titulo_raw = datos.get("title", "").strip()
+                    if not titulo_raw:
+                        continue
+                    tit_low = titulo_raw.lower()
+                    if "no active" in tit_low and any(x["fuente"] == "NHC / NOAA" for x in eventos):
+                        continue
+
+                    lat = _a_float_seguro(datos.get("lat"))
+                    lon = _a_float_seguro(datos.get("long") or datos.get("lon"))
+                    if (lat is None or lon is None) and datos.get("point"):
+                        pts = datos["point"].split()
+                        if len(pts) >= 2:
+                            lat, lon = _a_float_seguro(pts[0]), _a_float_seguro(pts[1])
+
+                    if any(k in tit_low for k in ("hurricane", "huracán", "major hurricane")):
+                        nivel, mag = "ROJA", "Huracán • NHC"
+                    elif any(k in tit_low for k in ("tropical storm", "tormenta tropical", "subtropical storm")):
+                        nivel, mag = "NARANJA", "Tormenta Tropical • NHC"
+                    else:
+                        nivel, mag = "AMARILLA", "Vigilancia / Onda Tropical • NHC"
+
+                    uid = hashlib.md5(titulo_raw.encode("utf-8")).hexdigest()[:10]
+                    ev_id = f"nhc_{uid}"
+                    if ev_id not in ids_vistos:
+                        ids_vistos.add(ev_id)
+                        eventos.append({
+                            "id": ev_id,
+                            "categoria": "ONDAS / VAGUADAS",
+                            "nivel": nivel,
+                            "titulo": titulo_raw[:120],
+                            "ubicacion": f"NHC • {cuenca}",
+                            "ambito": "internacional",
+                            "magnitud": mag,
+                            "lat": lat,
+                            "lon": lon,
+                            "fuente": "NHC / NOAA",
+                        })
+        except Exception as e:
+            print(f"[NHC Huracanes] {url_nhc}: {e}")
+
+    return eventos[:6], enlace_ok
+
+
+# ==================== PERSISTENCIA COMPENDIO INSARAG + ESTADÍSTICAS + EXCEL ====================
+def _registrar_eventos_compendio_insarag(lista_eventos: list, operador_firma: str = "Sistema Automático UTEE"):
+    if not lista_eventos:
+        return
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_ve = datetime.now(tz_ve)
+    ahora_utc = datetime.now(timezone.utc)
+    anio, mes_nombre, semana_lbl = _obtener_semana_mes_hlv(ahora_ve)
+
+    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": [], "meses_cerrados": []})
+    if isinstance(base, list):
+        base = {"eventos": base, "meses_cerrados": []}
+
+    existentes = {str(e.get("id")): e for e in base.get("eventos", []) if e.get("id")}
+    hubo_cambios = False
+
+    for ev in lista_eventos:
+        ev_id = str(ev.get("id") or "")
+        if not ev_id or ev_id in existentes:
+            continue
+        lat = ev.get("lat")
+        lon = ev.get("lon")
+        ubic = str(ev.get("ubicacion") or "")
+        fuente = str(ev.get("fuente") or "")
+        ambito = ev.get("ambito") or _determinar_ambito_estricto(ubic, fuente, lat, lon)
+        ev["ambito"] = ambito
+
+        registro_insarag = {
+            "id": ev_id,
+            "ref_osocc": f"UTEE-{anio}-S{semana_lbl.split()[-1]}-{len(existentes) + 1:04d}",
+            "fecha_hlv": ev.get("hora_hlv") or ahora_ve.strftime("%d/%m/%Y %H:%M HLV"),
+            "fecha_utc": ahora_utc.strftime("%Y-%m-%d %H:%M UTC"),
+            "timestamp": ahora_utc.timestamp(),
+            "anio": anio,
+            "mes": mes_nombre,
+            "semana": semana_lbl,
+            "ambito": "NACIONAL (VE)" if ambito == "nacional" else "INTERNACIONAL",
+            "categoria": str(ev.get("categoria") or "SISMO").upper(),
+            "nivel": str(ev.get("nivel") or "AMARILLA").upper(),
+            "titulo": str(ev.get("titulo") or "").strip(),
+            "ubicacion": ubic,
+            "lat": lat,
+            "lon": lon,
+            "magnitud": str(ev.get("magnitud") or ev.get("profundidad") or ""),
+            "fuente": fuente,
+            "worksite_id": str(ev.get("worksite_id") or "N/A"),
+            "asr_nivel": str(ev.get("asr_nivel") or "ASR-1"),
+            "lesionados": int(ev.get("lesionados") or 0),
+            "fallecidos_id": int(ev.get("fallecidos_id") or 0),
+            "fallecidos_nn": int(ev.get("fallecidos_nn") or 0),
+            "damnificados": int(ev.get("damnificados") or 0),
+            "infraestructura_afectada": int(ev.get("infraestructura_afectada") or 0),
+            "operador": operador_firma,
+        }
+        existentes[ev_id] = registro_insarag
+        hubo_cambios = True
+
+    if hubo_cambios:
+        lista_ordenada = sorted(existentes.values(), key=lambda x: x.get("timestamp", 0), reverse=True)
+        base["eventos"] = lista_ordenada[:5000]
+        _guardar_json_persistente(ARCHIVO_COMPENDIO, base, sync_gh=True, msg=f"Compendio INSARAG {mes_nombre} {semana_lbl}")
+
+
+def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mensual") -> bytes:
+    wb = Workbook()
+    ws_res = wb.active
+    ws_res.title = "Resumen Estadístico INSARAG"
+
+    fill_azul = PatternFill("solid", fgColor="0F294A")
+    fill_sub = PatternFill("solid", fgColor="1E3A5F")
+    font_blanco = Font(color="FFFFFF", bold=True, size=11)
+    font_titulo = Font(color="FFFFFF", bold=True, size=13)
+    borde = Border(
+        left=Side(style="thin", color="CBD5E1"),
+        right=Side(style="thin", color="CBD5E1"),
+        top=Side(style="thin", color="CBD5E1"),
+        bottom=Side(style="thin", color="CBD5E1"),
+    )
+
+    ws_res.merge_cells("A1:G1")
+    ws_res["A1"] = f"UNIDAD DE TAREA ESPECIAL DE EMERGENCIAS (UTEE SUCRE) • COMPENDIO INSARAG ({titulo_periodo.upper()})"
+    ws_res["A1"].fill = fill_azul
+    ws_res["A1"].font = font_titulo
+    ws_res["A1"].alignment = Alignment(horizontal="center", vertical="center")
+    ws_res.row_dimensions[1].height = 28
+
+    ws_res["A2"] = f"Generado (UTC): {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
+    ws_res["D2"] = f"Hora Local (HLV): {datetime.now(timezone(timedelta(hours=-4))).strftime('%d/%m/%Y %H:%M HLV')}"
+    ws_res["F2"] = f"Total Eventos Auditados: {len(eventos)}"
+
+    # Tabla estadística por categoría
+    headers_est = ["Categoría / Amenaza INSARAG", "Total", "% Incidencia", "Alerta Roja", "Alerta Naranja", "Alerta Amarilla", "Nacional / Inter."]
+    ws_res.append([])
+    ws_res.append(headers_est)
+    for col_idx in range(1, 8):
+        c = ws_res.cell(row=4, column=col_idx)
+        c.fill = fill_sub
+        c.font = font_blanco
+        c.alignment = Alignment(horizontal="center")
+
+    cats = {}
+    for ev in eventos:
+        cat = ev.get("categoria", "OTRO")
+        d = cats.setdefault(cat, {"tot": 0, "R": 0, "N": 0, "A": 0, "nac": 0, "int": 0})
+        d["tot"] += 1
+        niv = ev.get("nivel", "AMARILLA")
+        if niv == "ROJA":
+            d["R"] += 1
+        elif niv == "NARANJA":
+            d["N"] += 1
+        else:
+            d["A"] += 1
+        if "NACIONAL" in ev.get("ambito", ""):
+            d["nac"] += 1
+        else:
+            d["int"] += 1
+
+    total_global = max(len(eventos), 1)
+    for cat, d in sorted(cats.items(), key=lambda x: x[1]["tot"], reverse=True):
+        pct = round((d["tot"] / total_global) * 100, 1)
+        ws_res.append([cat, d["tot"], f"{pct}%", d["R"], d["N"], d["A"], f"{d['nac']} Nac / {d['int']} Int"])
+
+    # Hojas de detalle (Semana 1..4 o Meses del Año)
+    grupos = {}
+    clave_agrup = "mes" if modo == "anual" else "semana"
+    for ev in eventos:
+        k = str(ev.get(clave_agrup) or "Semana 1")
+        grupos.setdefault(k, []).append(ev)
+
+    if not grupos:
+        grupos["Semana 1"] = []
+
+    columnas_insarag = [
+        "Ref. OSOCC-UTEE", "Fecha/Hora HLV", "Fecha/Hora UTC", "Período", "Ámbito",
+        "Amenaza (Hazard)", "Nivel Alerta", "Evento / Título", "Ubicación / REDI / País",
+        "Latitud (WGS84)", "Longitud (WGS84)", "Parámetros / Magnitud", "Worksite / ASR",
+        "Lesionados", "Fallecidos ID", "Fallecidos NN", "Damnificados", "Infraestructura",
+        "Fuente Verificada", "Operador Responsable",
+    ]
+
+    for nombre_hoja, lista_h in grupos.items():
+        ws = wb.create_sheet(title=nombre_hoja[:30])
+        ws.append(columnas_insarag)
+        for col_idx in range(1, len(columnas_insarag) + 1):
+            cel = ws.cell(row=1, column=col_idx)
+            cel.fill = fill_azul
+            cel.font = font_blanco
+            cel.border = borde
+
+        for ev in lista_h:
+            ws.append([
+                ev.get("ref_osocc", ""),
+                ev.get("fecha_hlv", ""),
+                ev.get("fecha_utc", ""),
+                f"{ev.get('mes', '')} • {ev.get('semana', '')}",
+                ev.get("ambito", ""),
+                ev.get("categoria", ""),
+                ev.get("nivel", ""),
+                ev.get("titulo", ""),
+                ev.get("ubicacion", ""),
+                ev.get("lat", ""),
+                ev.get("lon", ""),
+                ev.get("magnitud", ""),
+                f"{ev.get('worksite_id', 'N/A')} ({ev.get('asr_nivel', 'ASR-1')})",
+                ev.get("lesionados", 0),
+                ev.get("fallecidos_id", 0),
+                ev.get("fallecidos_nn", 0),
+                ev.get("damnificados", 0),
+                ev.get("infraestructura_afectada", 0),
+                ev.get("fuente", ""),
+                ev.get("operador", ""),
+            ])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+# ==================== ENDPOINTS DE SEGURIDAD, MONITOREO Y COMPENDIOS ====================
+@app.post("/api/autenticar")
+async def autenticar_usuario(request: Request):
+    ip_cliente = request.client.host if request.client else "desconocida"
+    ahora_ts = datetime.now(timezone.utc).timestamp()
+
+    # Bloqueo anti-fuerza bruta (máx 5 fallos en 10 min)
+    fallos = [t for t in INTENTOS_LOGIN_IP.get(ip_cliente, []) if ahora_ts - t < 600]
+    INTENTOS_LOGIN_IP[ip_cliente] = fallos
+    if len(fallos) >= 5:
+        return JSONResponse(
+            {"ok": False, "error": "IP bloqueada temporalmente (10 min) por múltiples intentos fallidos."},
+            status_code=429,
+        )
+
+    datos = await request.json()
+    cedula = re.sub(r"\D", "", str(datos.get("cedula") or datos.get("usuario") or ""))
+    password = str(datos.get("password") or "").strip()
+
+    if not cedula or not password:
+        return JSONResponse({"ok": False, "error": "Ingrese su cédula y contraseña individual."}, status_code=401)
+
+    usuarios = _cargar_json_seguro(ARCHIVO_USUARIOS, [])
+    usuario_ok = None
+    clave_hash_in = _hash_clave(password)
+
+    for u in usuarios:
+        if str(u.get("cedula")) == cedula and u.get("activo", True):
+            if hmac.compare_digest(str(u.get("clave_hash", "")), clave_hash_in):
+                usuario_ok = u
+                break
+
+    if not usuario_ok:
+        fallos.append(ahora_ts)
+        INTENTOS_LOGIN_IP[ip_cliente] = fallos
+        return JSONResponse({"ok": False, "error": "Credenciales inválidas o usuario suspendido."}, status_code=401)
+
+    INTENTOS_LOGIN_IP[ip_cliente] = []
+    sid = secrets.token_hex(16)
+    tz_ve = timezone(timedelta(hours=-4))
+    hora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M:%S")
+    ua = (request.headers.get("user-agent") or "Navegador")[:90]
+
+    sesion_info = {
+        "sid": sid,
+        "cedula": usuario_ok["cedula"],
+        "nombre": usuario_ok["nombre"],
+        "grado": usuario_ok["grado"],
+        "rol": usuario_ok["rol"],
+        "redi": usuario_ok["redi"],
+        "ip": ip_cliente,
+        "dispositivo": ua,
+        "hora_inicio": hora_ve,
+        "revocada": False,
+    }
+    SESIONES_ACTIVAS[sid] = sesion_info
+
+    bitacora_ses = _cargar_json_seguro(ARCHIVO_SESIONES, [])
+    bitacora_ses.insert(0, sesion_info)
+    _guardar_json_persistente(ARCHIVO_SESIONES, bitacora_ses[:500])
+
+    token = _firmar_token_sesion({
+        "sid": sid,
+        "cedula": usuario_ok["cedula"],
+        "nombre": usuario_ok["nombre"],
+        "grado": usuario_ok["grado"],
+        "rol": usuario_ok["rol"],
+        "redi": usuario_ok["redi"],
+    })
+
+    return {
+        "ok": True,
+        "token": token,
+        "usuario": {
+            "cedula": usuario_ok["cedula"],
+            "nombre": usuario_ok["nombre"],
+            "grado": usuario_ok["grado"],
+            "rol": usuario_ok["rol"],
+            "redi": usuario_ok["redi"],
+            "puede_ver_compendios": usuario_ok["rol"] in ROLES_LECTURA_COMPENDIO,
+            "solo_lectura_compendios": usuario_ok["rol"] == "sala_situacional",
+            "puede_administrar_seguridad": usuario_ok["rol"] in ROLES_ADMIN_SEGURIDAD,
+        },
+    }
+
+
+@app.get("/api/auditoria-seguridad")
+async def obtener_auditoria_seguridad(request: Request):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_ADMIN_SEGURIDAD:
+        return JSONResponse({"ok": False, "error": "Acceso exclusivo para Creadora y Comandante."}, status_code=403)
+
+    usuarios = _cargar_json_seguro(ARCHIVO_USUARIOS, [])
+    usuarios_limpios = [{k: v for k, v in u.items() if k != "clave_hash"} for u in usuarios]
+    bitacora = _cargar_json_seguro(ARCHIVO_SESIONES, [])
+    activas = [s for s in SESIONES_ACTIVAS.values() if not s.get("revocada")]
+    bloqueos = sum(1 for v in INTENTOS_LOGIN_IP.values() if len(v) >= 5)
+
+    return {
+        "ok": True,
+        "sesiones_activas": activas,
+        "bitacora": bitacora[:100],
+        "usuarios": usuarios_limpios,
+        "bloqueos_activos": bloqueos,
+    }
+
+
+@app.post("/api/auditoria-seguridad/usuario")
+async def gestionar_usuario_seguridad(request: Request):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_ADMIN_SEGURIDAD:
+        return JSONResponse({"ok": False, "error": "No autorizado."}, status_code=403)
+
+    body = await request.json()
+    accion = body.get("accion", "crear")
+    cedula = re.sub(r"\D", "", str(body.get("cedula") or ""))
+    if not cedula:
+        return JSONResponse({"ok": False, "error": "Cédula requerida."}, status_code=400)
+
+    usuarios = _cargar_json_seguro(ARCHIVO_USUARIOS, [])
+    if accion == "revocar_sesion":
+        sid = str(body.get("sid") or "")
+        if sid in SESIONES_ACTIVAS:
+            SESIONES_ACTIVAS[sid]["revocada"] = True
+        return {"ok": True}
+
+    if accion == "suspender":
+        for u in usuarios:
+            if str(u.get("cedula")) == cedula and u.get("rol") != "creadora":
+                u["activo"] = bool(body.get("activo", False))
+        _guardar_json_persistente(ARCHIVO_USUARIOS, usuarios)
+        return {"ok": True}
+
+    # Crear o actualizar usuario
+    nombre = str(body.get("nombre") or "").strip().upper()
+    grado = str(body.get("grado") or "ANALISTA").strip().upper()
+    rol = str(body.get("rol") or "redi").strip().lower()
+    redi = str(body.get("redi") or "REDI ORIENTAL").strip().upper()
+    password = str(body.get("password") or "").strip()
+
+    encontrado = False
+    for u in usuarios:
+        if str(u.get("cedula")) == cedula:
+            if nombre:
+                u["nombre"] = nombre
+            if grado:
+                u["grado"] = grado
+            if rol and u.get("rol") != "creadora":
+                u["rol"] = rol
+            if redi:
+                u["redi"] = redi
+            if password:
+                u["clave_hash"] = _hash_clave(password)
+            u["activo"] = True
+            encontrado = True
+            break
+
+    if not encontrado:
+        if not nombre or not password:
+            return JSONResponse({"ok": False, "error": "Nombre y contraseña requeridos para nuevo usuario."}, status_code=400)
+        usuarios.append({
+            "cedula": cedula,
+            "nombre": nombre,
+            "grado": grado,
+            "rol": rol,
+            "redi": redi,
+            "clave_hash": _hash_clave(password),
+            "activo": True,
+        })
+
+    _guardar_json_persistente(ARCHIVO_USUARIOS, usuarios)
+    return {"ok": True}
+
+
+@app.get("/api/monitoreo-nacional")
+async def monitoreo_nacional():
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, verify=False, headers=HEADERS_NAVEGADOR) as client:
+        (
+            (sismos_ve, fun_ok),
+            (sismos_globalquake, gq_ok),
+            (volcanes_discovery, vd_ok),
+            (eventos_gdacs, gdacs_ok),
+            (eventos_eonet, eonet_ok),
+            (eventos_epidemiologicos, epi_ok),
+            (eventos_nhc, nhc_ok),
+            (clima_regiones, alertas_hidro_ve, clima_data, om_ok),
+            (sismos_usgs_ve, usgs_ok),
+            ina_ok,
+        ) = await asyncio.gather(
+            consultar_sismos_funvisis(client),
+            consultar_globalquake_emsc(client),
+            consultar_volcanodiscovery(client),
+            consultar_gdacs_mundial(client),
+            consultar_nasa_eonet_con_respaldo(client),
+            consultar_alertas_epidemiologicas(client),
+            consultar_nhc_huracanes(client),
+            consultar_clima_nacional_regiones(client),
+            _consultar_usgs_respaldo_ve(client),
+            _verificar_inameh(client),
+        )
+
+    if not sismos_ve and sismos_usgs_ve:
+        sismos_ve = sismos_usgs_ve
+
+    # Etiquetar ámbito estricto (nacional vs internacional) en todas las colecciones
+    for s in sismos_ve:
+        s["categoria"] = "SISMO"
+        s["nivel"] = "ROJA" if float(s.get("mag_num") or 0) >= 4.5 else ("NARANJA" if float(s.get("mag_num") or 0) >= 3.2 else "AMARILLA")
+        s["ambito"] = _determinar_ambito_estricto(s.get("ubicacion", ""), s.get("fuente", ""), s.get("lat"), s.get("lon"))
+
+    for s in sismos_globalquake:
+        s["categoria"] = "SISMO"
+        s["nivel"] = "ROJA" if float(s.get("mag_num") or 0) >= 5.5 else "NARANJA"
+        s["ambito"] = _determinar_ambito_estricto(s.get("ubicacion", ""), s.get("fuente", ""), s.get("lat"), s.get("lon"))
+
+    for lista_cat in (volcanes_discovery, eventos_gdacs, eventos_eonet, eventos_epidemiologicos, eventos_nhc, alertas_hidro_ve):
+        for item in lista_cat:
+            item["ambito"] = _determinar_ambito_estricto(item.get("ubicacion", ""), item.get("fuente", ""), item.get("lat"), item.get("lon"))
+
+    # Guardar automáticamente todos los eventos nuevos en el compendio INSARAG
+    todos_detectados = (
+        sismos_ve + sismos_globalquake + volcanes_discovery +
+        eventos_gdacs + eventos_eonet + eventos_epidemiologicos +
+        eventos_nhc + alertas_hidro_ve
+    )
+    _registrar_eventos_compendio_insarag(todos_detectados)
+
+    # Impacto cruzado real desde Canje/Familia Segura y Worksites
+    victimas = _cargar_json_seguro(ARCHIVO_VICTIMAS, [])
+    worksites = _cargar_json_seguro(ARCHIVO_WORKSITES, [])
+    impacto_real = {
+        "lesionados": sum(1 for v in victimas if v.get("condicion") == "VIVO_HERIDO"),
+        "fallecidos_id": sum(1 for v in victimas if v.get("condicion") == "FALLECIDO_ID"),
+        "fallecidos_nn": sum(1 for v in victimas if v.get("condicion") == "FALLECIDO_NN"),
+        "damnificados": sum(1 for v in victimas if v.get("tipo_destino") == "REFUGIO"),
+        "infraestructura": len([w for w in worksites if w.get("estado") != "COMPLETADO"]),
+    }
+
+    return {
+        "sismos": sismos_ve,
+        "sismos_globalquake": sismos_globalquake,
+        "volcanes_discovery": volcanes_discovery,
+        "eventos_volcanes": volcanes_discovery,
+        "eventos_gdacs": eventos_gdacs,
+        "eventos_eonet": eventos_eonet,
+        "eventos_epidemiologicos": eventos_epidemiologicos,
+        "eventos_nhc": eventos_nhc,
+        "clima_regiones": clima_regiones,
+        "alertas_hidro_ve": alertas_hidro_ve,
+        "clima": clima_data,
+        "impacto_insarag": impacto_real,
+        "worksites": worksites[:30],
+        "enlaces": {
+            "funvisis": fun_ok,
+            "inameh": bool(ina_ok or om_ok),
+            "globalquake": gq_ok,
+            "volcano_discovery": vd_ok,
+            "volcanodiscovery": vd_ok,
+            "gdacs": gdacs_ok,
+            "epidemiologia": epi_ok,
+            "oms_ops": epi_ok,
+            "nhc": nhc_ok,
+            "huracanes": nhc_ok,
+            "usgs": usgs_ok,
+            "eonet": eonet_ok,
+            "open_meteo": om_ok,
+        },
+    }
+
+
+@app.get("/api/compendio-estadisticas")
+async def obtener_compendio_y_estadisticas(request: Request, mes: str = "", semana: str = ""):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_LECTURA_COMPENDIO:
+        return JSONResponse({"ok": False, "error": "Acceso restringido a Mando y Sala Situacional."}, status_code=403)
+
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_ve = datetime.now(tz_ve)
+    anio_actual, mes_actual, semana_actual = _obtener_semana_mes_hlv(ahora_ve)
+
+    mes_filtro = mes or mes_actual
+    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+    todos = base.get("eventos", []) if isinstance(base, dict) else base
+
+    del_mes = [e for e in todos if e.get("mes") == mes_filtro and int(e.get("anio", anio_actual)) == anio_actual]
+    filtrados = [e for e in del_mes if (not semana or e.get("semana") == semana)]
+
+    por_categoria = {}
+    por_nivel = {"ROJA": 0, "NARANJA": 0, "AMARILLA": 0}
+    por_ambito = {"NACIONAL (VE)": 0, "INTERNACIONAL": 0}
+    por_semana = {"Semana 1": 0, "Semana 2": 0, "Semana 3": 0, "Semana 4": 0, "Semana 5": 0}
+
+    for e in del_mes:
+        cat = e.get("categoria", "OTRO")
+        por_categoria[cat] = por_categoria.get(cat, 0) + 1
+        niv = e.get("nivel", "AMARILLA")
+        por_nivel[niv] = por_nivel.get(niv, 0) + 1
+        amb = e.get("ambito", "INTERNACIONAL")
+        por_ambito[amb] = por_ambito.get(amb, 0) + 1
+        sem = e.get("semana", "Semana 1")
+        por_semana[sem] = por_semana.get(sem, 0) + 1
+
+    return {
+        "ok": True,
+        "solo_lectura": True,
+        "anio_actual": anio_actual,
+        "mes_actual": mes_actual,
+        "semana_actual": semana_actual,
+        "mes_consultado": mes_filtro,
+        "total_mes": len(del_mes),
+        "total_anual": len([e for e in todos if int(e.get("anio", anio_actual)) == anio_actual]),
+        "estadisticas": {
+            "por_categoria": por_categoria,
+            "por_nivel": por_nivel,
+            "por_ambito": por_ambito,
+            "por_semana": por_semana,
+        },
+        "eventos": filtrados[:300],
+    }
+
+
+@app.get("/api/compendio-excel")
+async def descargar_excel_compendio(request: Request, modo: str = "mensual", mes: str = "", enviar_telegram: bool = False):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_LECTURA_COMPENDIO:
+        return JSONResponse({"ok": False, "error": "No autorizado."}, status_code=403)
+
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_ve = datetime.now(tz_ve)
+    anio_actual, mes_actual, _ = _obtener_semana_mes_hlv(ahora_ve)
+    mes_obj = mes or mes_actual
+
+    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+    todos = base.get("eventos", []) if isinstance(base, dict) else base
+
+    if modo == "anual":
+        seleccion = [e for e in todos if int(e.get("anio", anio_actual)) == anio_actual]
+        titulo = f"Compendio Anual {anio_actual}"
+        nombre_archivo = f"Compendio_Anual_INSARAG_UTEE_{anio_actual}.xlsx"
+    else:
+        seleccion = [e for e in todos if e.get("mes") == mes_obj and int(e.get("anio", anio_actual)) == anio_actual]
+        titulo = f"Compendio Mensual {mes_obj} {anio_actual}"
+        nombre_archivo = f"Compendio_Mensual_INSARAG_UTEE_{mes_obj}_{anio_actual}.xlsx"
+
+    excel_bytes = _generar_excel_insarag(seleccion, titulo, modo=modo)
+
+    if enviar_telegram and TELEGRAM_TOKEN and TELEGRAM_CHAT_ID:
+        url_doc = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            await client.post(
+                url_doc,
+                data={
+                    "chat_id": TELEGRAM_CHAT_ID,
+                    "caption": f"📊 {titulo.upper()} • Formato Estándar INSARAG\nTotal registros: {len(seleccion)}\nEmitido por: {user.get('grado')} {user.get('nombre')}",
+                },
+                files={"document": (nombre_archivo, excel_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            )
+
+    return Response(
+        content=excel_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+    )
+
+
+@app.post("/api/reporte-manual-insarag")
+async def guardar_reporte_manual_insarag(request: Request):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_OPERACION_CAMPO:
+        return JSONResponse({"ok": False, "error": "Sesión inválida."}, status_code=401)
+
+    body = await request.json()
+    lat = _a_float_seguro(body.get("lat"))
+    lon = _a_float_seguro(body.get("lon"))
+    ubic = str(body.get("ubicacion") or "Venezuela • Reporte de Campo").strip()
+    ambito = _determinar_ambito_estricto(ubic, "Reporte Manual UTEE", lat, lon)
+
+    evento_nuevo = {
+        "id": f"manual_{secrets.token_hex(6)}",
+        "categoria": str(body.get("categoria") or "ANTRÓPICO / INFRAESTRUCTURA").upper(),
+        "nivel": str(body.get("nivel") or "NARANJA").upper(),
+        "titulo": str(body.get("titulo") or "Novedad Operativa").strip(),
+        "ubicacion": ubic,
+        "ambito": ambito,
+        "lat": lat,
+        "lon": lon,
+        "magnitud": str(body.get("magnitud") or "Reporte Validado"),
+        "worksite_id": str(body.get("worksite_id") or "N/A"),
+        "asr_nivel": str(body.get("asr_nivel") or "ASR-1"),
+        "lesionados": int(body.get("lesionados") or 0),
+        "fallecidos_id": int(body.get("fallecidos_id") or 0),
+        "fallecidos_nn": int(body.get("fallecidos_nn") or 0),
+        "damnificados": int(body.get("damnificados") or 0),
+        "infraestructura_afectada": int(body.get("infraestructura_afectada") or 0),
+        "fuente": "Reporte Operativo UTEE",
+    }
+    firma = f"{user.get('grado')} {user.get('nombre')} (C.I. {user.get('cedula')})"
+    _registrar_eventos_compendio_insarag([evento_nuevo], operador_firma=firma)
+
+    if body.get("worksite_id"):
+        worksites = _cargar_json_seguro(ARCHIVO_WORKSITES, [])
+        worksites.insert(0, {
+            "worksite_id": evento_nuevo["worksite_id"],
+            "asr_nivel": evento_nuevo["asr_nivel"],
+            "ubicacion": ubic,
+            "lat": lat,
+            "lon": lon,
+            "estado": str(body.get("estado_worksite") or "ACTIVO"),
+            "operador": firma,
+            "fecha_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        })
+        _guardar_json_persistente(ARCHIVO_WORKSITES, worksites[:200], sync_gh=True)
+
+    return {"ok": True, "evento": evento_nuevo}
+
+
+@app.get("/api/victimas-insarag")
+async def listar_victimas_insarag(request: Request):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_OPERACION_CAMPO:
+        return JSONResponse({"ok": False, "error": "No autorizado."}, status_code=401)
+    return {"ok": True, "victimas": _cargar_json_seguro(ARCHIVO_VICTIMAS, [])}
+
+
+@app.post("/api/victimas-insarag")
+async def registrar_victima_insarag(request: Request):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_OPERACION_CAMPO:
+        return JSONResponse({"ok": False, "error": "No autorizado."}, status_code=401)
+
+    body = await request.json()
+    victimas = _cargar_json_seguro(ARCHIVO_VICTIMAS, [])
+    condicion = str(body.get("condicion") or "VIVO_ILESO").upper()
+    sector = str(body.get("worksite_id") or "SEC-A1").upper()
+    codigo_insarag = body.get("codigo_insarag") or f"{sector}-{'DEC' if 'FALLECIDO' in condicion else 'VIC'}-{len(victimas) + 1:03d}"
+
+    ficha = {
+        "id": f"vic_{secrets.token_hex(5)}",
+        "codigo_insarag": codigo_insarag,
+        "worksite_id": sector,
+        "condicion": condicion,
+        "nombres": str(body.get("nombres") or ("NO IDENTIFICADO (NN)" if condicion == "FALLECIDO_NN" else "")).strip().upper(),
+        "apellidos": str(body.get("apellidos") or "").strip().upper(),
+        "cedula": str(body.get("cedula") or "SIN DOCUMENTO").strip().upper(),
+        "edad_estimada": str(body.get("edad_estimada") or "").strip(),
+        "sexo": str(body.get("sexo") or "INDETERMINADO").upper(),
+        "diagnostico_rasgos": str(body.get("diagnostico_rasgos") or "").strip(),
+        "vestimenta_pertenencias": str(body.get("vestimenta_pertenencias") or "").strip(),
+        "tipo_destino": str(body.get("tipo_destino") or ("CUSTODIA_FORENSE" if "FALLECIDO" in condicion else "REFUGIO")).upper(),
+        "sitio_destino": str(body.get("sitio_destino") or "").strip(),
+        "contacto_emergencia": str(body.get("contacto_emergencia") or "").strip(),
+        "telefono_emergencia": str(body.get("telefono_emergencia") or "").strip(),
+        "fecha_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "fecha_hlv": datetime.now(timezone(timedelta(hours=-4))).strftime("%d/%m/%Y %H:%M HLV"),
+        "operador": f"{user.get('grado')} {user.get('nombre')}",
+    }
+    victimas.insert(0, ficha)
+    _guardar_json_persistente(ARCHIVO_VICTIMAS, victimas[:1000], sync_gh=True)
+    return {"ok": True, "ficha": ficha}
+
+
+@app.post("/api/alerta-telegram")
+async def enviar_alerta_telegram(request: Request):
+    user = _verificar_token_sesion(request)
+    if not user:
+        return JSONResponse({"telegram_ok": False, "error": "Sesión expirada o no autenticada."}, status_code=401)
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
+
+    texto = str(payload.get("mensaje") or payload.get("mensaje_markdown") or "").strip()
+    if not texto:
+        return JSONResponse({"telegram_ok": False, "error": "Mensaje vacío"}, status_code=400)
+
+    return await despachar_mensaje_telegram(texto)
+
+
+@app.get("/api/probar-telegram")
+async def probar_telegram(request: Request):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_ADMIN_SEGURIDAD:
+        return JSONResponse({"telegram_ok": False, "error": "No autorizado."}, status_code=403)
+    hora_ve = datetime.now(timezone(timedelta(hours=-4))).strftime("%d/%m/%Y %H:%M:%S HLV")
+    hora_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    mensaje = (
+        f"✅ PRUEBA DE ENLACE OPERATIVO UTEE SUCRE (ESTÁNDAR INSARAG)\n"
+        f"Canal de alertas Telegram conectado correctamente.\n"
+        f"Hora Local: {hora_ve} | Hora UTC: {hora_utc}"
+    )
+    return await despachar_mensaje_telegram(mensaje)
+
 if __name__ == "__main__":
     import os
     import uvicorn
