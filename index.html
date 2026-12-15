@@ -5579,7 +5579,6 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
         if (!m || !mapEl) return;
         mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
 
-        const coords = await resolverCoordsConGeocoder(ev);
         let coords = await resolverCoordsConGeocoder(ev);
 if (!coords) {
   const mTexto = `${ev.ubicacion || ""} ${ev.titulo || ""} ${txt}`.toLowerCase();
