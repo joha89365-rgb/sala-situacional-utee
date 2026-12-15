@@ -6690,75 +6690,91 @@ if (!coords) {
   setTimeout(limpiarContenedoresEnPantalla, 500);
   setInterval(limpiarContenedoresEnPantalla, 15000);
 })();
-</script>
-    <script id="uteeSeguridadAccesoYLimpiezaPC">
-(function reforzarSeguridadYLimpiezaCamposPC() {
-  if (window._uteeSeguridadYLimpiezaPCActivo) return;
-  window._uteeSeguridadYLimpiezaPCActivo = true;
+</script> 
+    <script id="uteePersistenciaRegistrosYCompendioPC">
+(function activarPersistenciaRegistrosYCompendioUTEE() {
+  if (window._uteePersistenciaRegistrosPCActivo) return;
+  window._uteePersistenciaRegistrosPCActivo = true;
 
-  const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
-  const CAMPOS_LOGIN_SENSIBLES = [
-    "loginUteeClave",
-    "loginUteeJerarquia",
-    "loginUteeCedula",
-    "loginUteeNombres",
-    "loginUteeApellidos",
-    "regPassword",
-    "modalPassword"
-  ];
+  const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+  const CLAVE_ARCHIVADOS = "utee_eventos_archivados_v1";
+  const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+  const CLAVE_MODELO = "utee_modelo_central_v1";
 
-  function limpiarTodosLosCamposSensibles() {
-    CAMPOS_LOGIN_SENSIBLES.forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) {
-        el.value = "";
-        el.setAttribute("autocomplete", el.type === "password" ? "new-password" : "off");
-        el.setAttribute("data-lpignore", "true");
-      }
-    });
+  function leerArr(clave) {
     try {
-      localStorage.removeItem("utee_usuario");
-      localStorage.removeItem("utee_password");
-      localStorage.removeItem("utee_sesion_guardada");
+      const raw = JSON.parse(localStorage.getItem(clave) || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function escribirArr(clave, arr) {
+    try {
+      localStorage.setItem(clave, JSON.stringify(arr));
     } catch (_) {}
   }
 
-  // Limpiar campos al cargar inicialmente y al abrir la pantalla de bloqueo
-  limpiarTodosLosCamposSensibles();
-  setTimeout(limpiarTodosLosCamposSensibles, 250);
+  window.sincronizarPersistenciaCompendioUTEE = function () {
+    const vigentes = leerArr(CLAVE_VIGENTES);
+    const archivados = leerArr(CLAVE_ARCHIVADOS);
+    const compendioPrevio = leerArr(CLAVE_COMPENDIO);
 
-  // Al hacer clic en "Cambiar Usuario / Salir" o "Relevo de Guardia", vaciar todos los campos sensibles
-  document.addEventListener("click", (e) => {
-    const btn = e.target.closest?.("button");
-    if (!btn) return;
-    if (btn.id === "btnRelevoGuardiaManualUtee" || btn.closest?.(".auth-bar")) {
-      setTimeout(limpiarTodosLosCamposSensibles, 50);
-    }
-  }, true);
+    const combinados = [...vigentes, ...archivados, ...compendioPrevio];
+    const mapaUnicos = new Map();
 
-  // Asegurar que al guardar sesión se guarde también un identificador limpio sin exponer clave en consola
-  const _origFetchSec = window.fetch.bind(window);
-  window.fetch = async function (url, opciones = {}) {
-    const urlStr = typeof url === "string" ? url : (url?.url || "");
-    const token = sessionStorage.getItem("UTEE_SESSION_TOKEN");
-    if (token && urlStr.startsWith("/api/")) {
-      const headers = new Headers(opciones.headers || {});
-      if (!headers.has("X-UTEE-Token")) {
-        headers.set("X-UTEE-Token", token);
+    combinados.forEach((ev) => {
+      if (!ev || typeof ev !== "object") return;
+      const titulo = String(ev.titulo || ev.categoria || "").trim();
+      if (!titulo) return;
+      const ts = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : 0)) || Date.now();
+      const claveId = String(ev.idUnico || ev.id || `${titulo}|${ev.ubicacion || ""}|${ts}`);
+      if (!mapaUnicos.has(claveId)) {
+        mapaUnicos.set(claveId, {
+          ...ev,
+          idUnico: ev.idUnico || ev.id || claveId,
+          titulo,
+          timestampMs: ts
+        });
       }
-      opciones = { ...opciones, headers };
+    });
+
+    const historialOrdenado = Array.from(mapaUnicos.values())
+      .sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0))
+      .slice(0, 1500);
+
+    escribirArr(CLAVE_COMPENDIO, historialOrdenado);
+
+    try {
+      if (typeof modeloCentral === "object" && modeloCentral) {
+        localStorage.setItem(CLAVE_MODELO, JSON.stringify(modeloCentral));
+      }
+    } catch (_) {}
+
+    if (typeof window.actualizarContadoresArchivoSidebar === "function") {
+      try { window.actualizarContadoresArchivoSidebar(); } catch (_) {}
     }
-    const resp = await _origFetchSec(url, opciones);
-    if (urlStr.includes("/api/repliegue/sesiones/login") && resp.ok) {
-      resp.clone().json().then((d) => {
-        if (d && d.token) {
-          try { sessionStorage.setItem("UTEE_SESSION_TOKEN", d.token); } catch (_) {}
-        }
-      }).catch(() => {});
+    if (typeof window.renderizarCalendarioEventos === "function") {
+      try { window.renderizarCalendarioEventos(); } catch (_) {}
     }
-    return resp;
+
+    return historialOrdenado.length;
   };
+
+  if (typeof window.guardarEventoVigente === "function" && !window.guardarEventoVigente._persistenciaHook) {
+    const _origGuardar = window.guardarEventoVigente;
+    guardarEventoVigente = window.guardarEventoVigente = function () {
+      const res = _origGuardar.apply(this, arguments);
+      window.sincronizarPersistenciaCompendioUTEE();
+      return res;
+    };
+    window.guardarEventoVigente._persistenciaHook = true;
+  }
+
+  setTimeout(() => { window.sincronizarPersistenciaCompendioUTEE(); }, 600);
+  setInterval(() => { window.sincronizarPersistenciaCompendioUTEE(); }, 20000);
 })();
-</script>   
+</script>
 </body>
 </html>
