@@ -1,8 +1,13 @@
 import asyncio
+import base64
 import hashlib
+import hmac
 import html as html_lib
+import io
+import json
 import os
 import re
+import secrets
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -11,14 +16,20 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
-import base64
-import hmac
-import io
-import json
-import secrets
+from fastapi.responses import FileResponse, JSONResponse, Response
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+BASE_DIR = Path(__file__).resolve().parent
+
+# Carga opcional desde archivo .env si existe en la carpeta del proyecto
+ENV_PATH = BASE_DIR / ".env"
+if ENV_PATH.exists():
+    for raw_line in ENV_PATH.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 # ==================== CIBERSEGURIDAD Y CONTROL DE SESIÓN ====================
 SECRET_KEY_UTEE = (os.getenv("UTEE_SECRET_KEY") or secrets.token_hex(32)).encode("utf-8")
@@ -173,9 +184,20 @@ def _verificar_token_sesion(request: Request) -> dict | None:
     return None
 
 
+app = FastAPI(title="UTEE Sucre - Sala Situacional")
+from modulo_repliegue import router_repliegue
+app.include_router(router_repliegue)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
 @app.middleware("http")
 async def middleware_seguridad_http(request: Request, call_next):
-    # Bloquear acceso directo por URL a archivos sensibles
     ruta_low = request.url.path.lower()
     if any(ext in ruta_low for ext in (".env", "usuarios_utee.json", "bitacora_", "registro_victimas", "worksites_insarag")):
         return JSONResponse({"detail": "Acceso denegado por política de seguridad UTEE"}, status_code=403)
@@ -192,7 +214,6 @@ def _determinar_ambito_estricto(ubicacion: str, fuente: str, lat=None, lon=None)
     f_low = (fuente or "").lower()
     u_low = (ubicacion or "").lower()
 
-    # Fuentes puramente internacionales nunca entran como nacionales salvo mención explícita de Venezuela
     fuentes_ext = ("globalquake", "emsc", "gdacs", "volcanodiscovery", "usgs h", "oms", "ops", "paho", "nhc", "noaa", "eonet")
     paises_ext = (
         "colombia", "trinidad", "tobago", "brasil", "brazil", "guyana", "aruba", "curazao", "curacao",
@@ -225,29 +246,8 @@ def _obtener_semana_mes_hlv(dt_ve: datetime) -> tuple[int, str, str]:
     nombre_mes = MESES_ES[dt_ve.month - 1]
     return dt_ve.year, nombre_mes, f"Semana {semana_num}"
 
-BASE_DIR = Path(__file__).resolve().parent
 
-# Carga opcional desde archivo .env si existe en la carpeta del proyecto
-ENV_PATH = BASE_DIR / ".env"
-if ENV_PATH.exists():
-    for raw_line in ENV_PATH.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-
-app = FastAPI(title="UTEE Sucre - Sala Situacional")
-from modulo_repliegue import router_repliegue
-app.include_router(router_repliegue)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Credenciales de Telegram y claves de acceso
+# Credenciales de Telegram
 TELEGRAM_TOKEN = (
     os.getenv("TELEGRAM_TOKEN")
     or os.getenv("TELEGRAM_BOT_TOKEN")
@@ -259,9 +259,6 @@ TELEGRAM_CHAT_ID = (
     or "-1004378764314"
 ).strip()
 
-CLAVE_COMANDANTE = os.getenv("UTEE_CLAVE_CENTRAL", "UTEE2026Central")
-CLAVE_REDI = os.getenv("UTEE_CLAVE_REDI", "UTEE2026Redi")
-
 HEADERS_NAVEGADOR = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -272,6 +269,12 @@ HEADERS_NAVEGADOR = {
 }
 
 TELEGRAM_LOCK = asyncio.Lock()
+
+HEADERS_NO_CACHE = {
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
 
 CIUDADES_SISMICAS_VE = {
     "guiria": ("Estado Sucre", 10.58, -62.30),
@@ -437,6 +440,51 @@ COORDENADAS_VOLCANES = {
     "ebeko": (50.69, 156.01, "Islas Kuriles"),
 }
 
+CUENCAS_INUNDACION_MUNDIAL = [
+    ("Río Orinoco • Ciudad Bolívar", "Venezuela • Estado Bolívar", 8.1200, -63.5500),
+    ("Río Apure • San Fernando", "Venezuela • Estado Apure", 7.8878, -67.4724),
+    ("Río Magdalena • Barrancabermeja", "Colombia", 7.0653, -73.8547),
+    ("Cuenca Amazónica • Manaos", "Brasil", -3.1190, -60.0217),
+    ("Río Paraná • Corrientes", "Argentina", -27.4692, -58.8306),
+    ("Río Misisipi • Nueva Orleans", "Estados Unidos", 29.9511, -90.0715),
+    ("Río Danubio • Budapest", "Hungría", 47.4979, 19.0402),
+    ("Río Brahmaputra • Guwahati", "India / Bangladés", 26.1445, 91.7362),
+    ("Río Mekong • Nom Pen", "Camboya / Vietnam", 11.5564, 104.9282),
+    ("Río Yangtsé • Wuhan", "China", 30.5928, 114.3055),
+]
+
+PAISES_EPIDEMIOLOGIA = {
+    "venezuela": (10.48, -66.90, "Venezuela"),
+    "colombia": (4.71, -74.07, "Colombia"),
+    "brasil": (-15.79, -47.88, "Brasil"),
+    "brazil": (-15.79, -47.88, "Brasil"),
+    "peru": (-12.04, -77.04, "Perú"),
+    "perú": (-12.04, -77.04, "Perú"),
+    "ecuador": (-0.18, -78.47, "Ecuador"),
+    "argentina": (-34.60, -58.38, "Argentina"),
+    "bolivia": (-16.50, -68.15, "Bolivia"),
+    "mexico": (19.43, -99.13, "México"),
+    "méxico": (19.43, -99.13, "México"),
+    "united states": (38.90, -77.03, "Estados Unidos"),
+    "estados unidos": (38.90, -77.03, "Estados Unidos"),
+    "congo": (-4.44, 15.26, "Rep. Dem. del Congo"),
+    "uganda": (0.34, 32.58, "Uganda"),
+    "kenya": (-1.29, 36.82, "Kenia"),
+    "nigeria": (9.07, 7.39, "Nigeria"),
+    "ethiopia": (9.03, 38.74, "Etiopía"),
+    "sudan": (15.50, 32.55, "Sudán"),
+    "india": (28.61, 77.20, "India"),
+    "bangladesh": (23.81, 90.41, "Bangladés"),
+    "indonesia": (-6.20, 106.84, "Indonesia"),
+    "philippines": (14.59, 120.98, "Filipinas"),
+    "china": (39.90, 116.40, "China"),
+    "japan": (35.67, 139.65, "Japón"),
+    "spain": (40.41, -3.70, "España"),
+    "france": (48.85, 2.35, "Francia"),
+    "united kingdom": (51.50, -0.12, "Reino Unido"),
+    "australia": (-35.28, 149.13, "Australia"),
+}
+
 
 class _TablaFunvisisParser(HTMLParser):
     def __init__(self):
@@ -530,10 +578,10 @@ def _clasificar_epicentro_funvisis(lugar_raw: str, lat=None, lon=None):
             lon_f = lon if lon is not None else lon_ref
             return f"Venezuela • {estado} • {limpio}", lat_f, lon_f
 
-    if lat is not None and lon is not None and (0.6 <= lat <= 12.5 and -73.4 <= lon <= -59.8):
+    if lat is not None and lon is not None and (0.65 <= lat <= 12.20 and -73.38 <= lon <= -59.80):
         return f"Venezuela • {limpio}", lat, lon
 
-    return f"Venezuela • {limpio}", lat, lon
+    return f"Monitoreo Sísmico • {limpio}", lat, lon
 
 
 def _fecha_hlv_reciente(fecha_str: str, hora_str: str, max_dias: int = 10):
@@ -963,547 +1011,6 @@ async def consultar_nasa_eonet_con_respaldo(client: httpx.AsyncClient) -> tuple[
     return eventos, False
 
 
-async def consultar_gdacs_mundial(client: httpx.AsyncClient) -> tuple[list, bool]:
-    eventos = []
-    enlace_ok = False
-    mapa_tipo = {
-        "FL": "INUNDACIÓN",
-        "TC": "ONDAS / VAGUADAS",
-        "VO": "VOLCÁN",
-        "TS": "TSUNAMI",
-    }
-    mapa_nivel = {"RED": "ROJA", "ORANGE": "NARANJA", "GREEN": "AMARILLA"}
-
-    # 1. Canal ligero 7 días de GDACS ONU (respuesta rápida)
-    for url_rss in (
-        "https://www.gdacs.org/xml/rss_7d.xml",
-        "https://www.gdacs.org/xml/rss.xml",
-    ):
-        try:
-            r_rss = await client.get(url_rss, timeout=12.0)
-            if r_rss.status_code == 200 and b"<rss" in r_rss.content[:400]:
-                enlace_ok = True
-                root = ET.fromstring(r_rss.content.lstrip())
-                items_xml = []
-                for item in root.findall(".//item"):
-                    datos_item = {c.tag.split("}")[-1].lower(): (c.text or "").strip() for c in item}
-                    etype = datos_item.get("eventtype", "").upper()
-                    if etype not in mapa_tipo:
-                        continue
-                    lat = _a_float_seguro(datos_item.get("lat"))
-                    lon = _a_float_seguro(datos_item.get("long"))
-                    if (lat is None or lon is None) and datos_item.get("point"):
-                        partes_pt = datos_item["point"].split()
-                        if len(partes_pt) >= 2:
-                            lat, lon = _a_float_seguro(partes_pt[0]), _a_float_seguro(partes_pt[1])
-                    alerta_raw = datos_item.get("alertlevel", "Green").upper()
-                    pais = datos_item.get("country") or "Monitoreo Global"
-                    titulo = datos_item.get("title") or f"{mapa_tipo[etype]} en {pais}"
-                    ev_id = datos_item.get("eventid") or hashlib.md5(titulo.encode("utf-8")).hexdigest()[:10]
-                    ep_id = datos_item.get("episodeid", "1")
-                    items_xml.append({
-                        "es_inundacion": 0 if etype == "FL" else 1,
-                        "ev": {
-                            "id": f"gdacs_rss_{etype}_{ev_id}_{ep_id}",
-                            "categoria": mapa_tipo[etype],
-                            "nivel": mapa_nivel.get(alerta_raw, "AMARILLA"),
-                            "titulo": titulo.split(" - ")[0].strip(),
-                            "ubicacion": pais,
-                            "magnitud": f"GDACS {alerta_raw.title()}",
-                            "lat": lat,
-                            "lon": lon,
-                            "fuente": "GDACS ONU",
-                        },
-                    })
-                items_xml.sort(key=lambda x: x["es_inundacion"])
-                if items_xml:
-                    return [x["ev"] for x in items_xml[:8]], True
-                break
-        except Exception as e:
-            print(f"[GDACS RSS] {url_rss}: {e}")
-
-    # 2. Respaldo API GeoJSON MAP activa de GDACS ONU
-    try:
-        r_map = await client.get(
-            "https://www.gdacs.org/gdacsapi/api/events/geteventlist/MAP",
-            headers={"Accept": "application/json"},
-            timeout=10.0,
-        )
-        if r_map.status_code == 200 and "json" in r_map.headers.get("content-type", "").lower():
-            enlace_ok = True
-            features = r_map.json().get("features", [])
-            features.sort(key=lambda f: 0 if str((f.get("properties") or {}).get("eventtype", "")).upper() == "FL" else 1)
-            for feat in features[:10]:
-                props = feat.get("properties") or {}
-                etype = str(props.get("eventtype") or "").upper()
-                if etype not in mapa_tipo:
-                    continue
-                coords = (feat.get("geometry") or {}).get("coordinates") or []
-                lon = _a_float_seguro(coords[0] if len(coords) > 0 else None)
-                lat = _a_float_seguro(coords[1] if len(coords) > 1 else None)
-                pais = str(props.get("country") or "Monitoreo Global").strip()
-                nombre = str(props.get("name") or props.get("eventname") or mapa_tipo[etype]).strip()
-                alerta_raw = str(props.get("alertlevel") or "Green").upper()
-                ev_id = f"gdacs_{etype}_{props.get('eventid', '')}_{props.get('episodeid', '')}"
-                eventos.append({
-                    "id": ev_id,
-                    "categoria": mapa_tipo[etype],
-                    "nivel": mapa_nivel.get(alerta_raw, "AMARILLA"),
-                    "titulo": nombre,
-                    "ubicacion": pais,
-                    "magnitud": f"GDACS {alerta_raw.title()}",
-                    "lat": lat,
-                    "lon": lon,
-                    "fuente": "GDACS ONU",
-                })
-            if eventos:
-                return eventos[:8], True
-    except Exception as e:
-        print(f"[GDACS MAP] {e}")
-
-    # 3. Respaldo adicional ReliefWeb ONU OCHA para Inundaciones Mundiales
-    try:
-        r_rw = await client.get(
-            "https://api.reliefweb.int/v1/disasters",
-            params={
-                "appname": "utee-sucre",
-                "profile": "list",
-                "preset": "latest",
-                "filter[field]": "type.code",
-                "filter[value]": "FL",
-                "limit": 5,
-            },
-            headers={"Accept": "application/json"},
-            timeout=9.0,
-        )
-        if r_rw.status_code == 200:
-            enlace_ok = True
-            for item in (r_rw.json().get("data") or [])[:5]:
-                fields = item.get("fields") or {}
-                nombre = str(fields.get("name") or "Inundación en monitoreo").strip()
-                paises = fields.get("country") or []
-                pais = str(paises[0].get("name") if paises and isinstance(paises[0], dict) else "Monitoreo Global")
-                eventos.append({
-                    "id": f"ocha_fl_{item.get('id')}",
-                    "categoria": "INUNDACIÓN",
-                    "nivel": "NARANJA",
-                    "titulo": nombre,
-                    "ubicacion": pais,
-                    "magnitud": "ONU OCHA Activo",
-                    "lat": None,
-                    "lon": None,
-                    "fuente": "GDACS / ONU OCHA",
-                })
-            if eventos:
-                return eventos, True
-    except Exception as e:
-        print(f"[ONU OCHA Floods] {e}")
-
-    return eventos, enlace_ok
-
-
-async def consultar_clima_nacional_regiones(client: httpx.AsyncClient) -> tuple[list, list, dict, bool]:
-    regiones_out = []
-    alertas_hidro = []
-    clima_central_compat = {}
-
-    try:
-        lats = ",".join(str(r[3]) for r in REGIONALES_CLIMA_VE)
-        lons = ",".join(str(r[4]) for r in REGIONALES_CLIMA_VE)
-        resp = await client.get(
-            "https://api.open-meteo.com/v1/forecast",
-            params={
-                "latitude": lats,
-                "longitude": lons,
-                "timezone": "America/Caracas",
-                "current": "temperature_2m,precipitation,weather_code,wind_speed_10m",
-                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-                "forecast_days": 1,
-            },
-            timeout=9.0,
-        )
-        if resp.status_code != 200:
-            return regiones_out, alertas_hidro, clima_central_compat, False
-
-        bloques = resp.json()
-        if isinstance(bloques, dict):
-            bloques = [bloques]
-
-        hora_clave = datetime.now().strftime("%Y%m%d_%H")
-        for idx, meta in enumerate(REGIONALES_CLIMA_VE):
-            if idx >= len(bloques):
-                break
-            id_reg, nom_redi, estados_str, lat_r, lon_r = meta
-            item = bloques[idx] or {}
-            cur = item.get("current") or {}
-            daily = item.get("daily") or {}
-
-            temp = round(float(cur.get("temperature_2m") or 0.0), 1)
-            lluvia = round(float(cur.get("precipitation") or 0.0), 2)
-            viento = round(float(cur.get("wind_speed_10m") or 0.0), 1)
-            wcode = int(cur.get("weather_code") or 0)
-            condicion = _texto_clima_codigo(wcode)
-
-            t_max_arr = daily.get("temperature_2m_max") or [temp]
-            t_min_arr = daily.get("temperature_2m_min") or [temp]
-            prob_arr = daily.get("precipitation_probability_max") or [0]
-            prob_val = int(prob_arr[0] if prob_arr and prob_arr[0] is not None else 0)
-
-            reg_obj = {
-                "id": id_reg,
-                "codigo": f"redi_{id_reg}",
-                "region": nom_redi,
-                "estados": estados_str,
-                "cobertura": estados_str,
-                "lat": lat_r,
-                "lon": lon_r,
-                "temp": temp,
-                "temp_min": round(float(t_min_arr[0] if t_min_arr and t_min_arr[0] is not None else temp), 1),
-                "temp_max": round(float(t_max_arr[0] if t_max_arr and t_max_arr[0] is not None else temp), 1),
-                "lluvia": lluvia,
-                "prob_lluvia": prob_val,
-                "prob_lluvia_max": prob_val,
-                "viento": viento,
-                "weather_code": wcode,
-                "condicion": condicion,
-            }
-            regiones_out.append(reg_obj)
-
-            if id_reg == "central":
-                clima_central_compat = {"current": cur}
-
-            ubicacion_redi = f"Venezuela • {nom_redi} ({estados_str})"
-            if lluvia >= 10.0:
-                alertas_hidro.append({
-                    "id": f"hidro_inund_{id_reg}_{hora_clave}",
-                    "categoria": "INUNDACIÓN",
-                    "nivel": "ROJA" if lluvia >= 20.0 else "NARANJA",
-                    "titulo": f"Precipitaciones intensas en {nom_redi} ({lluvia:.1f} mm)",
-                    "ubicacion": ubicacion_redi,
-                    "magnitud": f"{lluvia:.1f} mm • Viento {viento:.0f} km/h",
-                    "lat": lat_r,
-                    "lon": lon_r,
-                    "fuente": "INAMEH / Monitoreo Regional VE",
-                })
-            elif lluvia >= 2.5 or wcode in (80, 81, 82, 95, 96, 99):
-                alertas_hidro.append({
-                    "id": f"hidro_vag_{id_reg}_{hora_clave}",
-                    "categoria": "ONDAS / VAGUADAS",
-                    "nivel": "NARANJA" if wcode >= 95 else "AMARILLA",
-                    "titulo": f"{condicion} en {nom_redi} ({lluvia:.1f} mm)",
-                    "ubicacion": ubicacion_redi,
-                    "magnitud": f"{lluvia:.1f} mm • Viento {viento:.0f} km/h",
-                    "lat": lat_r,
-                    "lon": lon_r,
-                    "fuente": "INAMEH / Monitoreo Regional VE",
-                })
-
-        return regiones_out, alertas_hidro, clima_central_compat, True
-    except Exception as e:
-        print(f"[CLIMA 8 REDI VE] {e}")
-        return regiones_out, alertas_hidro, clima_central_compat, False
-
-
-async def _verificar_inameh(client: httpx.AsyncClient) -> bool:
-    try:
-        r_ina = await client.get("http://www.inameh.gob.ve/", timeout=6.0)
-        return r_ina.status_code < 400
-    except Exception:
-        return False
-
-
-async def _consultar_usgs_respaldo_ve(client: httpx.AsyncClient) -> tuple[list, bool]:
-    sismos_u = []
-    try:
-        hace_48h = (datetime.now(timezone.utc) - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%S")
-        r_usgs = await client.get(
-            "https://earthquake.usgs.gov/fdsnws/event/1/query",
-            params={
-                "format": "geojson",
-                "starttime": hace_48h,
-                "minlatitude": 0.5,
-                "maxlatitude": 12.5,
-                "minlongitude": -73.5,
-                "maxlongitude": -59.5,
-                "minmagnitude": 1.5,
-            },
-            timeout=8.0,
-        )
-        if r_usgs.status_code == 200:
-            for feat in r_usgs.json().get("features", [])[:15]:
-                props = feat.get("properties", {})
-                coords = feat.get("geometry", {}).get("coordinates", [None, None, None])
-                mag = _a_float_seguro(props.get("mag"))
-                prof = _a_float_seguro(coords[2] if len(coords) > 2 else None)
-                if mag is None:
-                    continue
-                sismos_u.append({
-                    "id": f"usgs_ve_{feat.get('id')}",
-                    "titulo": f"Sismo M {mag:.1f}",
-                    "magnitud": f"M {mag:.1f}",
-                    "mag_num": mag,
-                    "ubicacion": f"Venezuela • {props.get('place', 'Región nacional')}",
-                    "lat": coords[1] if len(coords) > 1 else None,
-                    "lon": coords[0] if len(coords) > 0 else None,
-                    "profundidad": f"{prof:.1f} km" if prof and prof > 0 else "",
-                    "fuente": "USGS / Monitoreo Sísmico VE",
-                })
-            return sismos_u, True
-    except Exception as e:
-        print(f"[USGS VE] {e}")
-    return sismos_u, False
-
-
-async def despachar_mensaje_telegram(texto: str) -> dict:
-    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
-        print(f"[TELEGRAM SIN CREDENCIALES]\n{texto}\n")
-        return {"telegram_ok": False, "detail": "Configure TELEGRAM_TOKEN y TELEGRAM_CHAT_ID"}
-
-    texto_envio = texto[:4090]
-    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
-
-    async with TELEGRAM_LOCK:
-        try:
-            async with httpx.AsyncClient(timeout=12.0) as client:
-                resp = await client.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": texto_envio})
-                data = resp.json() if resp.content else {}
-
-                # Si Telegram pide pausa breve por ráfaga (429), esperar y reintentar
-                if resp.status_code == 429:
-                    espera = float(data.get("parameters", {}).get("retry_after", 2))
-                    await asyncio.sleep(min(espera, 5.0))
-                    resp = await client.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": texto_envio})
-                    data = resp.json() if resp.content else {}
-
-                # Si el grupo migró a supergrupo
-                nuevo_id = data.get("parameters", {}).get("migrate_to_chat_id")
-                if not data.get("ok") and nuevo_id:
-                    resp = await client.post(url, json={"chat_id": str(nuevo_id), "text": texto_envio})
-                    data = resp.json() if resp.content else {}
-
-                # Si es un grupo estándar sin prefijo 100
-                desc_lower = str(data.get("description", "")).lower()
-                if (
-                    not data.get("ok")
-                    and "chat not found" in desc_lower
-                    and TELEGRAM_CHAT_ID.startswith("-100")
-                    and len(TELEGRAM_CHAT_ID) > 4
-                ):
-                    chat_id_estandar = "-" + TELEGRAM_CHAT_ID[4:]
-                    resp_alt = await client.post(url, json={"chat_id": chat_id_estandar, "text": texto_envio})
-                    data_alt = resp_alt.json() if resp_alt.content else {}
-                    if resp_alt.status_code == 200 and data_alt.get("ok"):
-                        resp, data = resp_alt, data_alt
-
-                await asyncio.sleep(0.35)
-
-                if resp.status_code == 200 and data.get("ok", False):
-                    return {"telegram_ok": True, "status": 200}
-
-                motivo = data.get("description") or f"HTTP {resp.status_code}"
-                print(f"[ERROR TELEGRAM API] {resp.status_code}: {motivo}")
-                return {
-                    "telegram_ok": False,
-                    "status": resp.status_code,
-                    "error": motivo,
-                    "detail": motivo,
-                }
-        except Exception as exc:
-            print(f"[EXCEPCIÓN TELEGRAM] {exc}")
-            return {"telegram_ok": False, "error": str(exc), "detail": str(exc)}
-
-
-from fastapi.responses import Response
-
-HEADERS_NO_CACHE = {
-    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-    "Pragma": "no-cache",
-    "Expires": "0",
-}
-
-
-def _es_solicitud_movil(request: Request) -> bool:
-    ua = (request.headers.get("user-agent") or "").lower()
-    claves_movil = (
-        "android",
-        "iphone",
-        "ipad",
-        "ipod",
-        "mobile",
-        "iemobile",
-        "opera mini",
-        "blackberry",
-        "webos",
-    )
-    return any(c in ua for c in claves_movil)
-
-
-@app.get("/")
-async def servir_inicio(request: Request):
-    forzar = (request.query_params.get("vista") or "").strip().lower()
-    ruta_movil = BASE_DIR / "movil.html"
-    ruta_pc = BASE_DIR / "index.html"
-
-    if forzar == "movil" and ruta_movil.exists():
-        return FileResponse(ruta_movil, headers=HEADERS_NO_CACHE)
-    if forzar == "pc":
-        return FileResponse(ruta_pc, headers=HEADERS_NO_CACHE)
-
-    if _es_solicitud_movil(request) and ruta_movil.exists():
-        return FileResponse(ruta_movil, headers=HEADERS_NO_CACHE)
-
-    return FileResponse(ruta_pc, headers=HEADERS_NO_CACHE)
-
-
-@app.get("/movil")
-@app.get("/movil.html")
-async def servir_vista_movil():
-    ruta_movil = BASE_DIR / "movil.html"
-    if ruta_movil.exists():
-        return FileResponse(ruta_movil, headers=HEADERS_NO_CACHE)
-    return FileResponse(BASE_DIR / "index.html", headers=HEADERS_NO_CACHE)
-
-
-@app.get("/pc")
-@app.get("/index.html")
-async def servir_vista_pc():
-    return FileResponse(BASE_DIR / "index.html", headers=HEADERS_NO_CACHE)
-
-
-@app.get("/operador-utee.jpg")
-async def servir_operador_utee_jpg():
-    for archivo in ("operador-utee.jpg", "operador-utee.png", "avatar_operador.png"):
-        ruta = BASE_DIR / archivo
-        if ruta.exists():
-            return FileResponse(ruta)
-    return JSONResponse({"detail": "No encontrado"}, status_code=404)
-
-
-@app.get("/sw.js")
-async def servir_sw_limpio():
-    js_limpio = (
-        "self.addEventListener('install', () => self.skipWaiting());\n"
-        "self.addEventListener('activate', (e) => {\n"
-        "  e.waitUntil(\n"
-        "    caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k))))\n"
-        "      .then(() => self.clients.claim())\n"
-        "  );\n"
-        "});\n"
-    )
-    return Response(content=js_limpio, media_type="application/javascript", headers=HEADERS_NO_CACHE)
-
-
-@app.get("/favicon.ico")
-async def servir_favicon():
-    for candidato in ("escudo.jpg", "operador-utee.png"):
-        ruta = BASE_DIR / candidato
-        if ruta.exists():
-            return FileResponse(ruta)
-    return JSONResponse({"detail": "Sin ícono"}, status_code=204)
-
-
-@app.get("/escudo.jpg")
-async def servir_escudo():
-    ruta = BASE_DIR / "escudo.jpg"
-    if ruta.exists():
-        return FileResponse(ruta)
-    return JSONResponse({"detail": "No encontrado"}, status_code=404)
-
-
-@app.get("/operador-utee.png")
-async def servir_operador_utee():
-    for archivo in ("operador-utee.png", "operador-utee.jpg", "avatar_operador.png"):
-        ruta = BASE_DIR / archivo
-        if ruta.exists():
-            return FileResponse(ruta)
-    return JSONResponse({"detail": "No encontrado"}, status_code=404)
-
-
-@app.get("/venezuela_geo.json")
-async def servir_geo_venezuela():
-    ruta = BASE_DIR / "venezuela_geo.json"
-    if ruta.exists():
-        return FileResponse(ruta)
-    return JSONResponse([], status_code=200)
-
-
-@app.post("/api/autenticar")
-async def autenticar_usuario(request: Request):
-    datos = await request.json()
-    rol = str(datos.get("rol", "redi")).strip().lower()
-    password = str(datos.get("password", "")).strip()
-
-    if not password:
-        return JSONResponse({"ok": False, "error": "Debe ingresar la contraseña."}, status_code=401)
-
-    if rol == "comandante":
-        if password != CLAVE_COMANDANTE:
-            return JSONResponse(
-                {"ok": False, "error": "Contraseña de Nivel Central / Comandante incorrecta."},
-                status_code=401,
-            )
-    else:
-        if password != CLAVE_REDI and password != CLAVE_COMANDANTE:
-            return JSONResponse(
-                {"ok": False, "error": "Contraseña de acceso REDI incorrecta."},
-                status_code=401,
-            )
-
-    return {"ok": True, "rol": rol}
-
-
-@app.get("/api/probar-funvisis")
-async def probar_funvisis():
-    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, verify=False, headers=HEADERS_NAVEGADOR) as client:
-        sismos, ok = await consultar_sismos_funvisis(client)
-        return {"funvisis_conectado": ok, "total_recientes": len(sismos), "sismos": sismos}
-# ==================== MONITOREO INTERNACIONAL: INUNDACIONES, EPIDEMIOLOGÍA Y HURACANES ====================
-CUENCAS_INUNDACION_MUNDIAL = [
-    ("Río Orinoco • Ciudad Bolívar", "Venezuela • Estado Bolívar", 8.1200, -63.5500),
-    ("Río Apure • San Fernando", "Venezuela • Estado Apure", 7.8878, -67.4724),
-    ("Río Magdalena • Barrancabermeja", "Colombia", 7.0653, -73.8547),
-    ("Cuenca Amazónica • Manaos", "Brasil", -3.1190, -60.0217),
-    ("Río Paraná • Corrientes", "Argentina", -27.4692, -58.8306),
-    ("Río Misisipi • Nueva Orleans", "Estados Unidos", 29.9511, -90.0715),
-    ("Río Danubio • Budapest", "Hungría", 47.4979, 19.0402),
-    ("Río Brahmaputra • Guwahati", "India / Bangladés", 26.1445, 91.7362),
-    ("Río Mekong • Nom Pen", "Camboya / Vietnam", 11.5564, 104.9282),
-    ("Río Yangtsé • Wuhan", "China", 30.5928, 114.3055),
-]
-
-PAISES_EPIDEMIOLOGIA = {
-    "venezuela": (10.48, -66.90, "Venezuela"),
-    "colombia": (4.71, -74.07, "Colombia"),
-    "brasil": (-15.79, -47.88, "Brasil"),
-    "brazil": (-15.79, -47.88, "Brasil"),
-    "peru": (-12.04, -77.04, "Perú"),
-    "perú": (-12.04, -77.04, "Perú"),
-    "ecuador": (-0.18, -78.47, "Ecuador"),
-    "argentina": (-34.60, -58.38, "Argentina"),
-    "bolivia": (-16.50, -68.15, "Bolivia"),
-    "mexico": (19.43, -99.13, "México"),
-    "méxico": (19.43, -99.13, "México"),
-    "united states": (38.90, -77.03, "Estados Unidos"),
-    "estados unidos": (38.90, -77.03, "Estados Unidos"),
-    "congo": (-4.44, 15.26, "Rep. Dem. del Congo"),
-    "uganda": (0.34, 32.58, "Uganda"),
-    "kenya": (-1.29, 36.82, "Kenia"),
-    "nigeria": (9.07, 7.39, "Nigeria"),
-    "ethiopia": (9.03, 38.74, "Etiopía"),
-    "sudan": (15.50, 32.55, "Sudán"),
-    "india": (28.61, 77.20, "India"),
-    "bangladesh": (23.81, 90.41, "Bangladés"),
-    "indonesia": (-6.20, 106.84, "Indonesia"),
-    "philippines": (14.59, 120.98, "Filipinas"),
-    "china": (39.90, 116.40, "China"),
-    "japan": (35.67, 139.65, "Japón"),
-    "spain": (40.41, -3.70, "España"),
-    "france": (48.85, 2.35, "Francia"),
-    "united kingdom": (51.50, -0.12, "Reino Unido"),
-    "australia": (-35.28, 149.13, "Australia"),
-}
-
-
 def _parsear_items_xml_gdacs(contenido_bytes: bytes, solo_inundacion: bool = False) -> list:
     mapa_tipo = {"FL": "INUNDACIÓN", "TC": "ONDAS / VAGUADAS", "VO": "VOLCÁN", "TS": "TSUNAMI"}
     mapa_nivel = {"RED": "ROJA", "ORANGE": "NARANJA", "GREEN": "AMARILLA"}
@@ -1839,6 +1346,217 @@ async def consultar_nhc_huracanes(client: httpx.AsyncClient) -> tuple[list, bool
     return eventos[:6], enlace_ok
 
 
+async def consultar_clima_nacional_regiones(client: httpx.AsyncClient) -> tuple[list, list, dict, bool]:
+    regiones_out = []
+    alertas_hidro = []
+    clima_central_compat = {}
+
+    try:
+        lats = ",".join(str(r[3]) for r in REGIONALES_CLIMA_VE)
+        lons = ",".join(str(r[4]) for r in REGIONALES_CLIMA_VE)
+        resp = await client.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": lats,
+                "longitude": lons,
+                "timezone": "America/Caracas",
+                "current": "temperature_2m,precipitation,weather_code,wind_speed_10m",
+                "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+                "forecast_days": 1,
+            },
+            timeout=9.0,
+        )
+        if resp.status_code != 200:
+            return regiones_out, alertas_hidro, clima_central_compat, False
+
+        bloques = resp.json()
+        if isinstance(bloques, dict):
+            bloques = [bloques]
+
+        hora_clave = datetime.now().strftime("%Y%m%d_%H")
+        for idx, meta in enumerate(REGIONALES_CLIMA_VE):
+            if idx >= len(bloques):
+                break
+            id_reg, nom_redi, estados_str, lat_r, lon_r = meta
+            item = bloques[idx] or {}
+            cur = item.get("current") or {}
+            daily = item.get("daily") or {}
+
+            temp = round(float(cur.get("temperature_2m") or 0.0), 1)
+            lluvia = round(float(cur.get("precipitation") or 0.0), 2)
+            viento = round(float(cur.get("wind_speed_10m") or 0.0), 1)
+            wcode = int(cur.get("weather_code") or 0)
+            condicion = _texto_clima_codigo(wcode)
+
+            t_max_arr = daily.get("temperature_2m_max") or [temp]
+            t_min_arr = daily.get("temperature_2m_min") or [temp]
+            prob_arr = daily.get("precipitation_probability_max") or [0]
+            prob_val = int(prob_arr[0] if prob_arr and prob_arr[0] is not None else 0)
+
+            reg_obj = {
+                "id": id_reg,
+                "codigo": f"redi_{id_reg}",
+                "region": nom_redi,
+                "estados": estados_str,
+                "cobertura": estados_str,
+                "lat": lat_r,
+                "lon": lon_r,
+                "temp": temp,
+                "temp_min": round(float(t_min_arr[0] if t_min_arr and t_min_arr[0] is not None else temp), 1),
+                "temp_max": round(float(t_max_arr[0] if t_max_arr and t_max_arr[0] is not None else temp), 1),
+                "lluvia": lluvia,
+                "prob_lluvia": prob_val,
+                "prob_lluvia_max": prob_val,
+                "viento": viento,
+                "weather_code": wcode,
+                "condicion": condicion,
+            }
+            regiones_out.append(reg_obj)
+
+            if id_reg == "central":
+                clima_central_compat = {"current": cur}
+
+            ubicacion_redi = f"Venezuela • {nom_redi} ({estados_str})"
+            if lluvia >= 10.0:
+                alertas_hidro.append({
+                    "id": f"hidro_inund_{id_reg}_{hora_clave}",
+                    "categoria": "INUNDACIÓN",
+                    "nivel": "ROJA" if lluvia >= 20.0 else "NARANJA",
+                    "titulo": f"Precipitaciones intensas en {nom_redi} ({lluvia:.1f} mm)",
+                    "ubicacion": ubicacion_redi,
+                    "ambito": "nacional",
+                    "magnitud": f"{lluvia:.1f} mm • Viento {viento:.0f} km/h",
+                    "lat": lat_r,
+                    "lon": lon_r,
+                    "fuente": "INAMEH / Monitoreo Regional VE",
+                })
+            elif lluvia >= 2.5 or wcode in (80, 81, 82, 95, 96, 99):
+                alertas_hidro.append({
+                    "id": f"hidro_vag_{id_reg}_{hora_clave}",
+                    "categoria": "ONDAS / VAGUADAS",
+                    "nivel": "NARANJA" if wcode >= 95 else "AMARILLA",
+                    "titulo": f"{condicion} en {nom_redi} ({lluvia:.1f} mm)",
+                    "ubicacion": ubicacion_redi,
+                    "ambito": "nacional",
+                    "magnitud": f"{lluvia:.1f} mm • Viento {viento:.0f} km/h",
+                    "lat": lat_r,
+                    "lon": lon_r,
+                    "fuente": "INAMEH / Monitoreo Regional VE",
+                })
+
+        return regiones_out, alertas_hidro, clima_central_compat, True
+    except Exception as e:
+        print(f"[CLIMA 8 REDI VE] {e}")
+        return regiones_out, alertas_hidro, clima_central_compat, False
+
+
+async def _verificar_inameh(client: httpx.AsyncClient) -> bool:
+    try:
+        r_ina = await client.get("http://www.inameh.gob.ve/", timeout=6.0)
+        return r_ina.status_code < 400
+    except Exception:
+        return False
+
+
+async def _consultar_usgs_respaldo_ve(client: httpx.AsyncClient) -> tuple[list, bool]:
+    sismos_u = []
+    try:
+        hace_48h = (datetime.now(timezone.utc) - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%S")
+        r_usgs = await client.get(
+            "https://earthquake.usgs.gov/fdsnws/event/1/query",
+            params={
+                "format": "geojson",
+                "starttime": hace_48h,
+                "minlatitude": 0.5,
+                "maxlatitude": 12.5,
+                "minlongitude": -73.5,
+                "maxlongitude": -59.5,
+                "minmagnitude": 1.5,
+            },
+            timeout=8.0,
+        )
+        if r_usgs.status_code == 200:
+            for feat in r_usgs.json().get("features", [])[:15]:
+                props = feat.get("properties", {})
+                coords = feat.get("geometry", {}).get("coordinates", [None, None, None])
+                mag = _a_float_seguro(props.get("mag"))
+                prof = _a_float_seguro(coords[2] if len(coords) > 2 else None)
+                if mag is None:
+                    continue
+                sismos_u.append({
+                    "id": f"usgs_ve_{feat.get('id')}",
+                    "titulo": f"Sismo M {mag:.1f}",
+                    "magnitud": f"M {mag:.1f}",
+                    "mag_num": mag,
+                    "ubicacion": f"Venezuela • {props.get('place', 'Región nacional')}",
+                    "ambito": "nacional",
+                    "lat": coords[1] if len(coords) > 1 else None,
+                    "lon": coords[0] if len(coords) > 0 else None,
+                    "profundidad": f"{prof:.1f} km" if prof and prof > 0 else "",
+                    "fuente": "USGS / Monitoreo Sísmico VE",
+                })
+            return sismos_u, True
+    except Exception as e:
+        print(f"[USGS VE] {e}")
+    return sismos_u, False
+
+
+async def despachar_mensaje_telegram(texto: str) -> dict:
+    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+        print(f"[TELEGRAM SIN CREDENCIALES]\n{texto}\n")
+        return {"telegram_ok": False, "detail": "Configure TELEGRAM_TOKEN y TELEGRAM_CHAT_ID"}
+
+    texto_envio = texto[:4090]
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+
+    async with TELEGRAM_LOCK:
+        try:
+            async with httpx.AsyncClient(timeout=12.0) as client:
+                resp = await client.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": texto_envio})
+                data = resp.json() if resp.content else {}
+
+                if resp.status_code == 429:
+                    espera = float(data.get("parameters", {}).get("retry_after", 2))
+                    await asyncio.sleep(min(espera, 5.0))
+                    resp = await client.post(url, json={"chat_id": TELEGRAM_CHAT_ID, "text": texto_envio})
+                    data = resp.json() if resp.content else {}
+
+                nuevo_id = data.get("parameters", {}).get("migrate_to_chat_id")
+                if not data.get("ok") and nuevo_id:
+                    resp = await client.post(url, json={"chat_id": str(nuevo_id), "text": texto_envio})
+                    data = resp.json() if resp.content else {}
+
+                desc_lower = str(data.get("description", "")).lower()
+                if (
+                    not data.get("ok")
+                    and "chat not found" in desc_lower
+                    and TELEGRAM_CHAT_ID.startswith("-100")
+                    and len(TELEGRAM_CHAT_ID) > 4
+                ):
+                    chat_id_estandar = "-" + TELEGRAM_CHAT_ID[4:]
+                    resp_alt = await client.post(url, json={"chat_id": chat_id_estandar, "text": texto_envio})
+                    data_alt = resp_alt.json() if resp_alt.content else {}
+                    if resp_alt.status_code == 200 and data_alt.get("ok"):
+                        resp, data = resp_alt, data_alt
+
+                await asyncio.sleep(0.35)
+
+                if resp.status_code == 200 and data.get("ok", False):
+                    return {"telegram_ok": True, "status": 200}
+
+                motivo = data.get("description") or f"HTTP {resp.status_code}"
+                print(f"[ERROR TELEGRAM API] {resp.status_code}: {motivo}")
+                return {
+                    "telegram_ok": False,
+                    "status": resp.status_code,
+                    "error": motivo,
+                    "detail": motivo,
+                }
+        except Exception as exc:
+            print(f"[EXCEPCIÓN TELEGRAM] {exc}")
+            return {"telegram_ok": False, "error": str(exc), "detail": str(exc)}
+
+
 # ==================== PERSISTENCIA COMPENDIO INSARAG + ESTADÍSTICAS + EXCEL ====================
 def _registrar_eventos_compendio_insarag(lista_eventos: list, operador_firma: str = "Sistema Automático UTEE"):
     if not lista_eventos:
@@ -1929,7 +1647,6 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
     ws_res["D2"] = f"Hora Local (HLV): {datetime.now(timezone(timedelta(hours=-4))).strftime('%d/%m/%Y %H:%M HLV')}"
     ws_res["F2"] = f"Total Eventos Auditados: {len(eventos)}"
 
-    # Tabla estadística por categoría
     headers_est = ["Categoría / Amenaza INSARAG", "Total", "% Incidencia", "Alerta Roja", "Alerta Naranja", "Alerta Amarilla", "Nacional / Inter."]
     ws_res.append([])
     ws_res.append(headers_est)
@@ -1961,7 +1678,6 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
         pct = round((d["tot"] / total_global) * 100, 1)
         ws_res.append([cat, d["tot"], f"{pct}%", d["R"], d["N"], d["A"], f"{d['nac']} Nac / {d['int']} Int"])
 
-    # Hojas de detalle (Semana 1..4 o Meses del Año)
     grupos = {}
     clave_agrup = "mes" if modo == "anual" else "semana"
     for ev in eventos:
@@ -2017,13 +1733,109 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
     return buf.getvalue()
 
 
+# ==================== RUTAS ESTÁTICAS Y VISTAS ====================
+def _es_solicitud_movil(request: Request) -> bool:
+    ua = (request.headers.get("user-agent") or "").lower()
+    claves_movil = (
+        "android", "iphone", "ipad", "ipod", "mobile",
+        "iemobile", "opera mini", "blackberry", "webos",
+    )
+    return any(c in ua for c in claves_movil)
+
+
+@app.get("/")
+async def servir_inicio(request: Request):
+    forzar = (request.query_params.get("vista") or "").strip().lower()
+    ruta_movil = BASE_DIR / "movil.html"
+    ruta_pc = BASE_DIR / "index.html"
+
+    if forzar == "movil" and ruta_movil.exists():
+        return FileResponse(ruta_movil, headers=HEADERS_NO_CACHE)
+    if forzar == "pc":
+        return FileResponse(ruta_pc, headers=HEADERS_NO_CACHE)
+    if _es_solicitud_movil(request) and ruta_movil.exists():
+        return FileResponse(ruta_movil, headers=HEADERS_NO_CACHE)
+    return FileResponse(ruta_pc, headers=HEADERS_NO_CACHE)
+
+
+@app.get("/movil")
+@app.get("/movil.html")
+async def servir_vista_movil():
+    ruta_movil = BASE_DIR / "movil.html"
+    if ruta_movil.exists():
+        return FileResponse(ruta_movil, headers=HEADERS_NO_CACHE)
+    return FileResponse(BASE_DIR / "index.html", headers=HEADERS_NO_CACHE)
+
+
+@app.get("/pc")
+@app.get("/index.html")
+async def servir_vista_pc():
+    return FileResponse(BASE_DIR / "index.html", headers=HEADERS_NO_CACHE)
+
+
+@app.get("/operador-utee.jpg")
+async def servir_operador_utee_jpg():
+    for archivo in ("operador-utee.jpg", "operador-utee.png", "avatar_operador.png"):
+        ruta = BASE_DIR / archivo
+        if ruta.exists():
+            return FileResponse(ruta)
+    return JSONResponse({"detail": "No encontrado"}, status_code=404)
+
+
+@app.get("/sw.js")
+async def servir_sw_limpio():
+    js_limpio = (
+        "self.addEventListener('install', () => self.skipWaiting());\n"
+        "self.addEventListener('activate', (e) => {\n"
+        "  e.waitUntil(\n"
+        "    caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k))))\n"
+        "      .then(() => self.clients.claim())\n"
+        "  );\n"
+        "});\n"
+    )
+    return Response(content=js_limpio, media_type="application/javascript", headers=HEADERS_NO_CACHE)
+
+
+@app.get("/favicon.ico")
+async def servir_favicon():
+    for candidato in ("escudo.jpg", "operador-utee.png"):
+        ruta = BASE_DIR / candidato
+        if ruta.exists():
+            return FileResponse(ruta)
+    return JSONResponse({"detail": "Sin ícono"}, status_code=204)
+
+
+@app.get("/escudo.jpg")
+async def servir_escudo():
+    ruta = BASE_DIR / "escudo.jpg"
+    if ruta.exists():
+        return FileResponse(ruta)
+    return JSONResponse({"detail": "No encontrado"}, status_code=404)
+
+
+@app.get("/operador-utee.png")
+async def servir_operador_utee():
+    for archivo in ("operador-utee.png", "operador-utee.jpg", "avatar_operador.png"):
+        ruta = BASE_DIR / archivo
+        if ruta.exists():
+            return FileResponse(ruta)
+    return JSONResponse({"detail": "No encontrado"}, status_code=404)
+
+
+@app.get("/venezuela_geo.json")
+async def servir_geo_venezuela():
+    ruta = BASE_DIR / "venezuela_geo.json"
+    if ruta.exists():
+        return FileResponse(ruta)
+    return JSONResponse([], status_code=200)
+
+
 # ==================== ENDPOINTS DE SEGURIDAD, MONITOREO Y COMPENDIOS ====================
 @app.post("/api/autenticar")
 async def autenticar_usuario(request: Request):
     ip_cliente = request.client.host if request.client else "desconocida"
     ahora_ts = datetime.now(timezone.utc).timestamp()
 
-    # Bloqueo anti-fuerza bruta (máx 5 fallos en 10 min)
     fallos = [t for t in INTENTOS_LOGIN_IP.get(ip_cliente, []) if ahora_ts - t < 600]
     INTENTOS_LOGIN_IP[ip_cliente] = fallos
     if len(fallos) >= 5:
@@ -2150,7 +1962,6 @@ async def gestionar_usuario_seguridad(request: Request):
         _guardar_json_persistente(ARCHIVO_USUARIOS, usuarios)
         return {"ok": True}
 
-    # Crear o actualizar usuario
     nombre = str(body.get("nombre") or "").strip().upper()
     grado = str(body.get("grado") or "ANALISTA").strip().upper()
     rol = str(body.get("rol") or "redi").strip().lower()
@@ -2191,6 +2002,13 @@ async def gestionar_usuario_seguridad(request: Request):
     return {"ok": True}
 
 
+@app.get("/api/probar-funvisis")
+async def probar_funvisis():
+    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, verify=False, headers=HEADERS_NAVEGADOR) as client:
+        sismos, ok = await consultar_sismos_funvisis(client)
+        return {"funvisis_conectado": ok, "total_recientes": len(sismos), "sismos": sismos}
+
+
 @app.get("/api/monitoreo-nacional")
 async def monitoreo_nacional():
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, verify=False, headers=HEADERS_NAVEGADOR) as client:
@@ -2221,7 +2039,6 @@ async def monitoreo_nacional():
     if not sismos_ve and sismos_usgs_ve:
         sismos_ve = sismos_usgs_ve
 
-    # Etiquetar ámbito estricto (nacional vs internacional) en todas las colecciones
     for s in sismos_ve:
         s["categoria"] = "SISMO"
         s["nivel"] = "ROJA" if float(s.get("mag_num") or 0) >= 4.5 else ("NARANJA" if float(s.get("mag_num") or 0) >= 3.2 else "AMARILLA")
@@ -2236,7 +2053,6 @@ async def monitoreo_nacional():
         for item in lista_cat:
             item["ambito"] = _determinar_ambito_estricto(item.get("ubicacion", ""), item.get("fuente", ""), item.get("lat"), item.get("lon"))
 
-    # Guardar automáticamente todos los eventos nuevos en el compendio INSARAG
     todos_detectados = (
         sismos_ve + sismos_globalquake + volcanes_discovery +
         eventos_gdacs + eventos_eonet + eventos_epidemiologicos +
@@ -2244,7 +2060,6 @@ async def monitoreo_nacional():
     )
     _registrar_eventos_compendio_insarag(todos_detectados)
 
-    # Impacto cruzado real desde Canje/Familia Segura y Worksites
     victimas = _cargar_json_seguro(ARCHIVO_VICTIMAS, [])
     worksites = _cargar_json_seguro(ARCHIVO_WORKSITES, [])
     impacto_real = {
@@ -2509,8 +2324,8 @@ async def probar_telegram(request: Request):
     )
     return await despachar_mensaje_telegram(mensaje)
 
+
 if __name__ == "__main__":
-    import os
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
