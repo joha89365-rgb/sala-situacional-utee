@@ -1698,8 +1698,8 @@
             cambiarVista("dashboard");
         }
 
-       function canonizarCategoriaEvento(cat = "") {
-    const c = String(cat || "").toUpperCase();
+       function canonizarCategoriaEvento(cat = "", titulo = "") {
+    const c = `${String(cat || "")} ${String(titulo || "")}`.toUpperCase();
     if (c.includes("TERREMOTO")) return "TERREMOTO";
     if (c.includes("SISMO")) return "SISMO";
     if (c.includes("TSUNAMI") || c.includes("MAREMOTO")) return "TSUNAMI";
@@ -1708,7 +1708,18 @@
     if (c.includes("INCEND")) return "INCENDIO";
     if (c.includes("VOLC")) return "VOLCÁN";
     if (c.includes("EL NIÑO") || c.includes("CLIMA") || c.includes("TEMPERATURA")) return "CLIMA / EL NIÑO";
-    if (c.includes("EPIDEM") || c.includes("BROTE") || c.includes("OMS") || c.includes("OPS")) return "EPIDEMIOLOGÍA";
+    if (
+        c.includes("EPIDEM") || c.includes("BROTE") || c.includes("OUTBREAK") ||
+        c.includes("OMS") || c.includes("OPS") || c.includes("WHO") || c.includes("PAHO") ||
+        c.includes("EBOLA") || c.includes("ÉBOLA") || c.includes("MARBURG") ||
+        c.includes("COLERA") || c.includes("CÓLERA") || c.includes("CHOLERA") ||
+        c.includes("MPOX") || c.includes("DENGUE") || c.includes("SARAMPION") ||
+        c.includes("SARAMPIÓN") || c.includes("MEASLES") || c.includes("INFLUENZA") ||
+        c.includes("H5N1") || c.includes("FIEBRE AMARILLA") || c.includes("YELLOW FEVER") ||
+        c.includes("OROPOUCHE") || c.includes("ZIKA") || c.includes("CHIKUNGUNYA")
+    ) {
+        return "EPIDEMIOLOGÍA";
+    }
     return "ONDAS / VAGUADAS";
 }
 
@@ -2611,7 +2622,7 @@
 
         function sanearEventoGuardado(ev = {}) {
             if (!ev || typeof ev !== "object") return ev;
-            const catCanon = canonizarCategoriaEvento(ev.categoria || ev.categoriaCanon || "Evento");
+            const catCanon = canonizarCategoriaEvento(ev.categoria || ev.categoriaCanon || "", ev.titulo || "");
             let tituloLimpio = deducirPalabrasConsecutivas(String(ev.titulo || "").trim());
             let ubicacionSaneada = sanearUbicacionEvento(ev.ubicacion || "", tituloLimpio, catCanon);
 
@@ -5174,10 +5185,10 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
     }
 
     function obtenerCategoriaCanon(ev = {}) {
-        return typeof window.canonizarCategoriaEvento === "function"
-            ? window.canonizarCategoriaEvento(ev.categoria || ev.titulo || "SISMO")
-            : "SISMO";
-    }
+    return typeof window.canonizarCategoriaEvento === "function"
+        ? window.canonizarCategoriaEvento(ev.categoria || "", ev.titulo || "")
+        : "SISMO";
+}
 
     function crearIconoBotonEvento(categoria, esNacional = true, destacado = false) {
         const cat = typeof window.canonizarCategoriaEvento === "function" ? window.canonizarCategoriaEvento(categoria) : "SISMO";
