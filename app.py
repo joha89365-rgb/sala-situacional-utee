@@ -2348,7 +2348,125 @@ async def probar_telegram(request: Request):
         f"Hora Local: {hora_ve} | Hora UTC: {hora_utc}"
     )
     return await despachar_mensaje_telegram(mensaje)
+async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes, caption: str) -> dict:
+    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+        return {"telegram_ok": False, "error": "Configure TELEGRAM_TOKEN y TELEGRAM_CHAT_ID"}
 
+    url_doc = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
+    async with TELEGRAM_LOCK:
+        try:
+            async with httpx.AsyncClient(timeout=25.0) as client:
+                resp = await client.post(
+                    url_doc,
+                    data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020]},
+                    files={
+                        "document": (
+                            nombre_archivo,
+                            contenido_bytes,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        )
+                    },
+                )
+                data = resp.json() if resp.content else {}
+                if resp.status_code == 200 and data.get("ok", False):
+                    return {"telegram_ok": True, "status": 200}
+                motivo = data.get("description") or f"HTTP {resp.status_code}"
+                return {"telegram_ok": False, "status": resp.status_code, "error": motivo, "detail": motivo}
+        except Exception as exc:
+            return {"telegram_ok": False, "error": str(exc), "detail": str(exc)}
+
+
+@app.post("/api/compendio-telegram-archivo")
+async def enviar_compendio_telegram_archivo(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
+
+    periodo = str(payload.get("periodo") or "mensual").lower().strip()
+    ambito = str(payload.get("ambito") or "TODOS").upper().strip()
+    resumen_texto = str(payload.get("mensaje") or payload.get("resumen") or "").strip()
+
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_ve = datetime.now(tz_ve)
+    anio_actual, mes_actual, _ = _obtener_semana_mes_hlv(ahora_ve)
+
+    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+    todos = base.get("eventos", []) if isinstance(base, dict) else base
+
+    if periodo == "anual":
+        seleccion = [e for e in todos if int(e.get("anio", anio_actual)) == anio_actual]
+        titulo = f"Compendio Anual {anio_actual} ({ambito})"
+        nombre_archivo = f"Compendio_Anual_INSARAG_UTEE_{anio_actual}_{ambito}.xlsx"
+    elif periodo == "semanal":
+        hace_7d = datetime.now(timezone.utc).timestamp() - (7 * 86400)
+        seleccion = [e for e in todos if float(e.get("timestamp", 0)) >= hace_7d]
+        titulo = f"Compendio Semanal 7d ({ambito})"
+        nombre_archivo = f"Compendio_Semanal_7d_INSARAG_UTEE_{ambito}.xlsx"
+    else:
+        seleccion = [e for e in todos if e.get("mes") == mes_actual and int(e.get("anio", anio_actual)) == anio_actual]
+        titulo = f"Compendio Mensual {mes_actual} {anio_actual} ({ambito})"
+        nombre_archivo = f"Compendio_Mensual_INSARAG_UTEE_{mes_actual}_{anio_actual}_{ambito}.xlsx"
+
+    if ambito == "NACIONAL":
+        seleccion = [e for e in seleccion if "NACIONAL" in str(e.get("ambito", "")).upper()]
+    elif ambito == "INTERNACIONAL":
+        seleccion = [e for e in seleccion if "INTERNACIONAL" in str(e.get("ambito", "")).upper()]
+
+    if resumen_texto:
+        await despachar_mensaje_telegram(resumen_texto)
+
+    excel_bytes = _generar_excel_insarag(seleccion, titulo, modo=periodo)
+    caption = (
+        f"📊 {titulo.upper()} • Estándar INSARAG\n"
+        f"Registros en compendio: {len(seleccion)}\n"
+        f"Hora HLV: {ahora_ve.strftime('%d/%m/%Y %H:%M HLV')}"
+    )
+    return await _enviar_documento_telegram(nombre_archivo, excel_bytes, caption)
+
+
+async def _bucle_cortes_diarios_telegram():
+    tz_ve = timezone(timedelta(hours=-4))
+    enviados_hoy = set()
+    while True:
+        try:
+            ahora = datetime.now(tz_ve)
+            clave_dia = ahora.strftime("%Y-%m-%d")
+            hora_min = ahora.strftime("%H:%M")
+
+            if ahora.hour == 0 and ahora.minute == 1:
+                enviados_hoy = {k for k in enviados_hoy if k.startswith(clave_dia)}
+
+            for corte_hm, etiqueta in (("06:00", "MATUTINO (06:00 HLV)"), ("21:00", "NOCTURNO (21:00 HLV)")):
+                marca = f"{clave_dia}_{corte_hm}"
+                if hora_min == corte_hm and marca not in enviados_hoy:
+                    enviados_hoy.add(marca)
+                    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+                    todos = base.get("eventos", []) if isinstance(base, dict) else base
+                    hace_24h = datetime.now(timezone.utc).timestamp() - 86400
+                    recientes = [e for e in todos if float(e.get("timestamp", 0)) >= hace_24h]
+
+                    por_cat = {}
+                    for ev in recientes:
+                        c = ev.get("categoria", "OTRO")
+                        por_cat[c] = por_cat.get(c, 0) + 1
+                    lineas_cat = "\n".join(f"- {k}: {v}" for k, v in sorted(por_cat.items(), key=lambda x: x[1], reverse=True)) or "- Sin eventos recientes"
+
+                    mensaje_corte = (
+                        f"🕒 REPORTE DIARIO {etiqueta} — UTEE SUCRE\n"
+                        f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}\n"
+                        f"Eventos últimas 24h: {len(recientes)}\n"
+                        f"Cuadro por categoría:\n{lineas_cat}"
+                    )
+                    await despachar_mensaje_telegram(mensaje_corte)
+        except Exception as e:
+            print(f"[Cron Diario Telegram] {e}")
+        await asyncio.sleep(30)
+
+
+@app.on_event("startup")
+async def iniciar_tareas_programadas_utee():
+    asyncio.create_task(_bucle_cortes_diarios_telegram())
 
 if __name__ == "__main__":
     import uvicorn
