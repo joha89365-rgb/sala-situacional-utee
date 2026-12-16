@@ -4360,8 +4360,18 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
             }
         }
 
-        window.addEventListener("DOMContentLoaded", async () => {
-            sanearHistorialAlmacenado();
+const anioActualVe = new Date().toLocaleDateString("en-CA", { timeZone: "America/Caracas", year: "numeric" });
+            const mesDiaVe = new Date().toLocaleDateString("en-CA", { timeZone: "America/Caracas", month: "2-digit", day: "2-digit" });
+            const marcaResetLocal = `utee_reset_anual_${anioActualVe}`;
+            if (mesDiaVe === "01-01" && !localStorage.getItem(marcaResetLocal)) {
+                localStorage.setItem(marcaResetLocal, "1");
+                localStorage.removeItem(CLAVE_EVENTOS_VIGENTES);
+                localStorage.removeItem(CLAVE_EVENTOS_ARCHIVADOS);
+                localStorage.removeItem("utee_compendio_historico_permanente_v2");
+                localStorage.removeItem("utee_eventos_vistos_v8");
+                modeloCentral.incidentes = [];
+                guardarModeloCentral();
+            }
             if (!leerStorageArray(CLAVE_SESIONES_UTEE).length) {
                 registrarBitacoraSesion(perfilSesion);
             } else {
