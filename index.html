@@ -6483,7 +6483,7 @@ if (!coords) {
       }
     } catch (_) {}
 
-    const headers = filas.length
+  const headers = filas.length
       ? Object.keys(filas[0])
       : ["Item", "Ámbito", "Categoría", "Nivel Alerta", "Evento / Título", "Ubicación", "Hora Local (HLV)", "Hora Universal (UTC)"];
 
@@ -6527,4 +6527,58 @@ if (!coords) {
     link.remove();
     URL.revokeObjectURL(urlXls);
     return true;
+    }
   };
+})();
+</script>
+
+<script id="uteeCompendioMenuLateral">
+(function activarCompendioEnMenuLateralUTEE() {
+  if (window._uteeCompendioMenuLateralActivo) return;
+  window._uteeCompendioMenuLateralActivo = true;
+
+  function insertarBotonesCompendioSidebar() {
+    const navComp = document.getElementById("navCompendio");
+    const liComp = navComp ? navComp.closest("li") : null;
+    if (!liComp || !liComp.parentElement || document.getElementById("liCompendioSemanal")) return;
+
+    const periodos = [
+      { id: "liCompendioSemanal", key: "semanal", texto: "Compendio Semanal (7d)", icono: "fa-calendar-week" },
+      { id: "liCompendioMensual", key: "mensual", texto: "Compendio Mensual (30d)", icono: "fa-calendar-alt" },
+      { id: "liCompendioAnual",   key: "anual",   texto: "Compendio Anual (365d)", icono: "fa-calendar" }
+    ];
+
+    let referencia = liComp;
+    periodos.forEach((p) => {
+      const li = document.createElement("li");
+      li.id = p.id;
+      const a = document.createElement("a");
+      a.className = "nav-item";
+      a.id = "navCompendio_" + p.key;
+      a.innerHTML = `<span class="nav-item-left"><i class="fas ${p.icono}"></i> ${p.texto}</span>`;
+      a.onclick = function () {
+        document.querySelectorAll(".nav-menu .nav-item").forEach((el) => el.classList.remove("active"));
+        a.classList.add("active");
+        if (typeof window.cambiarVista === "function") {
+          window.cambiarVista("compendio");
+        }
+        if (typeof window.seleccionarPeriodoInsarag === "function") {
+          window.seleccionarPeriodoInsarag(p.key);
+        }
+      };
+      li.appendChild(a);
+      referencia.insertAdjacentElement("afterend", li);
+      referencia = li;
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", insertarBotonesCompendioSidebar);
+  } else {
+    insertarBotonesCompendioSidebar();
+  }
+  setTimeout(insertarBotonesCompendioSidebar, 500);
+})();
+</script>
+</body>
+</html>
