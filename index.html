@@ -7810,17 +7810,57 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
     return enviadoAlgunaParte;
   };
 
-  window.enviarCompendioActualTelegramUTEE = async function () {
-    const periodo = typeof window.obtenerPeriodoInsaragActual === "function"
-      ? window.obtenerPeriodoInsaragActual()
-      : "mensual";
-    const ambito = typeof window.obtenerAmbitoCompendioActual === "function"
-      ? window.obtenerAmbitoCompendioActual()
-      : "TODOS";
-    const texto = window.formatearCompendioTelegramTextoUTEE(periodo, ambito);
-    return await window.enviarTextoTelegramUTEE(texto, { tipo: "compendio_insarag", periodo, ambito });
+ window.enviarCompendioActualTelegramUTEE = async function () {
+    const btn = document.getElementById("btnEnviarCompendioTelegramTexto");
+    const txtOrig = btn ? btn.innerHTML : "";
+    try {
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Enviando Documento...`;
+      }
+
+      const periodo = typeof window.obtenerPeriodoInsaragActual === "function"
+        ? window.obtenerPeriodoInsaragActual()
+        : "mensual";
+      const ambito = typeof window.obtenerAmbitoCompendioActual === "function"
+        ? window.obtenerAmbitoCompendioActual()
+        : "TODOS";
+      const filas = typeof window.construirFilasCompendioINSARAG === "function"
+        ? window.construirFilasCompendioINSARAG(periodo, ambito)
+        : [];
+
+      const resp = await fetch("/api/compendio-telegram-archivo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tipo: "compendio_insarag",
+          solo_documento: true,
+          periodo,
+          ambito,
+          filas
+        })
+      });
+
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.telegram_ok) {
+        alert("✅ Documento Excel (.xlsx) con Compendio y Cuadros Estadísticos enviado a Telegram.");
+        return true;
+      } else {
+        const err = data.error || data.detail || `HTTP ${resp.status}`;
+        alert(`⚠️ No se pudo enviar el documento a Telegram: ${err}`);
+        return false;
+      }
+    } catch (e) {
+      alert(`⚠️ Error de red al enviar documento a Telegram: ${e.message || e}`);
+      return false;
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = txtOrig || `<i class="fab fa-telegram-plane"></i> Enviar Documento a Telegram (.xlsx)`;
+      }
+    }
   };
-    
+
   function insertarBotonTelegramEnCompendio() {
     const barra = document.querySelector(".utee-compendio-barra-vigente");
     const grupo = barra ? barra.querySelector(".utee-selector-ambito-inline") : null;
@@ -7831,7 +7871,7 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
     btn.id = "btnEnviarCompendioTelegramTexto";
     btn.className = "btn-mini";
     btn.style.cssText = "padding:6px 11px; font-size:0.72rem; border-color:rgba(56,189,248,0.55); color:#7dd3fc;";
-    btn.innerHTML = `<i class="fab fa-telegram-plane"></i> Enviar Telegram (Texto)`;
+    btn.innerHTML = `<i class="fab fa-telegram-plane"></i> Enviar Documento a Telegram (.xlsx)`;
     btn.onclick = function () {
       window.enviarCompendioActualTelegramUTEE();
     };
