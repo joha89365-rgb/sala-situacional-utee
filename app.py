@@ -1657,63 +1657,200 @@ def _registrar_eventos_compendio_insarag(lista_eventos: list, operador_firma: st
 
 
 def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mensual") -> bytes:
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.utils import get_column_letter
+
     wb = Workbook()
     ws_res = wb.active
     ws_res.title = "Resumen Estadístico INSARAG"
 
     fill_azul = PatternFill("solid", fgColor="0F294A")
     fill_sub = PatternFill("solid", fgColor="1E3A5F")
-    font_blanco = Font(color="FFFFFF", bold=True, size=11)
-    font_titulo = Font(color="FFFFFF", bold=True, size=13)
+    fill_zebra = PatternFill("solid", fgColor="F1F5F9")
+    fill_meta = PatternFill("solid", fgColor="E2E8F0")
+    font_blanco = Font(color="FFFFFF", bold=True, size=10)
+    font_titulo = Font(color="FFFFFF", bold=True, size=12)
+    font_meta = Font(color="0F172A", bold=True, size=10)
+    font_dato = Font(color="0F172A", size=10)
     borde = Border(
-        left=Side(style="thin", color="CBD5E1"),
-        right=Side(style="thin", color="CBD5E1"),
-        top=Side(style="thin", color="CBD5E1"),
-        bottom=Side(style="thin", color="CBD5E1"),
+        left=Side(style="thin", color="94A3B8"),
+        right=Side(style="thin", color="94A3B8"),
+        top=Side(style="thin", color="94A3B8"),
+        bottom=Side(style="thin", color="94A3B8"),
     )
 
+    # Encabezado institucional ancho y legible
     ws_res.merge_cells("A1:G1")
     ws_res["A1"] = f"UNIDAD DE TAREA ESPECIAL DE EMERGENCIAS (UTEE SUCRE) • COMPENDIO INSARAG ({titulo_periodo.upper()})"
     ws_res["A1"].fill = fill_azul
     ws_res["A1"].font = font_titulo
-    ws_res["A1"].alignment = Alignment(horizontal="center", vertical="center")
-    ws_res.row_dimensions[1].height = 28
+    ws_res["A1"].alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws_res.row_dimensions[1].height = 34
 
+    ws_res.merge_cells("A2:B2")
     ws_res["A2"] = f"Generado (UTC): {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
-    ws_res["D2"] = f"Hora Local (HLV): {datetime.now(timezone(timedelta(hours=-4))).strftime('%d/%m/%Y %H:%M HLV')}"
+    ws_res.merge_cells("C2:E2")
+    ws_res["C2"] = f"Hora Local (HLV): {datetime.now(timezone(timedelta(hours=-4))).strftime('%d/%m/%Y %H:%M HLV')}"
+    ws_res.merge_cells("F2:G2")
     ws_res["F2"] = f"Total Eventos Auditados: {len(eventos)}"
+    ws_res.row_dimensions[2].height = 24
+    for col_i in range(1, 8):
+        cel_m = ws_res.cell(row=2, column=col_i)
+        cel_m.fill = fill_meta
+        cel_m.font = font_meta
+        cel_m.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cel_m.border = borde
 
-    headers_est = ["Categoría / Amenaza INSARAG", "Total", "% Incidencia", "Alerta Roja", "Alerta Naranja", "Alerta Amarilla", "Nacional / Inter."]
+    # ==================== CUADRO 1: POR CATEGORÍA / AMENAZA INSARAG ====================
+    headers_est = [
+        "Categoría / Amenaza INSARAG",
+        "Total",
+        "% Incidencia",
+        "Alerta Roja",
+        "Alerta Naranja",
+        "Alerta Amarilla",
+        "Nacional / Internacional",
+    ]
     ws_res.append([])
     ws_res.append(headers_est)
+    ws_res.row_dimensions[4].height = 28
     for col_idx in range(1, 8):
         c = ws_res.cell(row=4, column=col_idx)
         c.fill = fill_sub
         c.font = font_blanco
-        c.alignment = Alignment(horizontal="center")
+        c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        c.border = borde
 
     cats = {}
+    niveles_tot = {"ALERTA ROJA": 0, "ALERTA NARANJA": 0, "ALERTA AMARILLA": 0}
+    semanas_tot = {}
+    nac_tot = 0
+    int_tot = 0
+
     for ev in eventos:
-        cat = ev.get("categoria", "OTRO")
+        cat = str(ev.get("categoria") or "OTRO").upper()
         d = cats.setdefault(cat, {"tot": 0, "R": 0, "N": 0, "A": 0, "nac": 0, "int": 0})
         d["tot"] += 1
-        niv = ev.get("nivel", "AMARILLA")
-        if niv == "ROJA":
+
+        niv = str(ev.get("nivel") or "AMARILLA").upper()
+        if "ROJ" in niv:
             d["R"] += 1
-        elif niv == "NARANJA":
+            niveles_tot["ALERTA ROJA"] += 1
+        elif "NARAN" in niv:
             d["N"] += 1
+            niveles_tot["ALERTA NARANJA"] += 1
         else:
             d["A"] += 1
-        if "NACIONAL" in ev.get("ambito", ""):
+            niveles_tot["ALERTA AMARILLA"] += 1
+
+        if "NACIONAL" in str(ev.get("ambito") or "").upper():
             d["nac"] += 1
+            nac_tot += 1
         else:
             d["int"] += 1
+            int_tot += 1
+
+        sem_lbl = str(ev.get("semana") or "Semana 1")
+        semanas_tot[sem_lbl] = semanas_tot.get(sem_lbl, 0) + 1
 
     total_global = max(len(eventos), 1)
-    for cat, d in sorted(cats.items(), key=lambda x: x[1]["tot"], reverse=True):
-        pct = round((d["tot"] / total_global) * 100, 1)
-        ws_res.append([cat, d["tot"], f"{pct}%", d["R"], d["N"], d["A"], f"{d['nac']} Nac / {d['int']} Int"])
+    cats_ordenadas = sorted(cats.items(), key=lambda x: x[1]["tot"], reverse=True)
+    if not cats_ordenadas:
+        cats_ordenadas = [("SIN REGISTROS", {"tot": 0, "R": 0, "N": 0, "A": 0, "nac": 0, "int": 0})]
 
+    fila_cat_inicio = 5
+    for idx_r, (cat, d) in enumerate(cats_ordenadas):
+        r_num = fila_cat_inicio + idx_r
+        pct = round((d["tot"] / total_global) * 100, 1) if eventos else 0.0
+        ws_res.append([cat, d["tot"], f"{pct}%", d["R"], d["N"], d["A"], f"{d['nac']} Nac / {d['int']} Int"])
+        ws_res.row_dimensions[r_num].height = 22
+        for c_i in range(1, 8):
+            cel = ws_res.cell(row=r_num, column=c_i)
+            cel.font = font_dato
+            cel.border = borde
+            if idx_r % 2 == 1:
+                cel.fill = fill_zebra
+            cel.alignment = Alignment(horizontal="left" if c_i == 1 else "center", vertical="center", wrap_text=True)
+
+    fila_cat_fin = fila_cat_inicio + len(cats_ordenadas) - 1
+
+    # ==================== CUADRO 2: POR NIVEL DE ALERTA Y ÁMBITO ====================
+    fila_c2_hdr = fila_cat_fin + 2
+    ws_res.cell(row=fila_c2_hdr, column=1, value="Clasificación por Nivel de Alerta")
+    ws_res.cell(row=fila_c2_hdr, column=2, value="Cantidad")
+    ws_res.cell(row=fila_c2_hdr, column=3, value="% Incidencia")
+    ws_res.cell(row=fila_c2_hdr, column=5, value="Distribución por Ámbito / Período")
+    ws_res.cell(row=fila_c2_hdr, column=6, value="Cantidad")
+    ws_res.cell(row=fila_c2_hdr, column=7, value="% Incidencia")
+    ws_res.row_dimensions[fila_c2_hdr].height = 26
+    for c_i in (1, 2, 3, 5, 6, 7):
+        cel = ws_res.cell(row=fila_c2_hdr, column=c_i)
+        cel.fill = fill_sub
+        cel.font = font_blanco
+        cel.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cel.border = borde
+
+    filas_niv = list(niveles_tot.items())
+    filas_amb = [("NACIONAL (VE)", nac_tot), ("INTERNACIONAL", int_tot)] + sorted(semanas_tot.items())
+    max_filas_c2 = max(len(filas_niv), len(filas_amb))
+
+    for i in range(max_filas_c2):
+        r_num = fila_c2_hdr + 1 + i
+        ws_res.row_dimensions[r_num].height = 21
+        if i < len(filas_niv):
+            etq_n, val_n = filas_niv[i]
+            pct_n = round((val_n / total_global) * 100, 1) if eventos else 0.0
+            for col_c, val_c in ((1, etq_n), (2, val_n), (3, f"{pct_n}%")):
+                cel = ws_res.cell(row=r_num, column=col_c, value=val_c)
+                cel.font = font_dato
+                cel.border = borde
+                cel.alignment = Alignment(horizontal="left" if col_c == 1 else "center", vertical="center")
+        if i < len(filas_amb):
+            etq_a, val_a = filas_amb[i]
+            pct_a = round((val_a / total_global) * 100, 1) if eventos else 0.0
+            for col_c, val_c in ((5, etq_a), (6, val_a), (7, f"{pct_a}%")):
+                cel = ws_res.cell(row=r_num, column=col_c, value=val_c)
+                cel.font = font_dato
+                cel.border = borde
+                cel.alignment = Alignment(horizontal="left" if col_c == 5 else "center", vertical="center")
+
+    # ==================== GRÁFICOS DE BARRAS NATIVOS EN EXCEL ====================
+    chart_cat = BarChart()
+    chart_cat.type = "col"
+    chart_cat.style = 10
+    chart_cat.title = "Eventos por Categoría / Amenaza INSARAG"
+    chart_cat.y_axis.title = "Cantidad"
+    chart_cat.x_axis.title = "Categoría"
+    chart_cat.legend = None
+    data_ref_cat = Reference(ws_res, min_col=2, min_row=4, max_row=fila_cat_fin)
+    cats_ref_cat = Reference(ws_res, min_col=1, min_row=fila_cat_inicio, max_row=fila_cat_fin)
+    chart_cat.add_data(data_ref_cat, titles_from_data=True)
+    chart_cat.set_categories(cats_ref_cat)
+    chart_cat.width = 16
+    chart_cat.height = 9
+    ws_res.add_chart(chart_cat, f"A{fila_c2_hdr + max_filas_c2 + 2}")
+
+    chart_niv = BarChart()
+    chart_niv.type = "col"
+    chart_niv.style = 11
+    chart_niv.title = "Distribución por Nivel de Alerta"
+    chart_niv.y_axis.title = "Cantidad"
+    chart_niv.x_axis.title = "Nivel"
+    chart_niv.legend = None
+    data_ref_niv = Reference(ws_res, min_col=2, min_row=fila_c2_hdr, max_row=fila_c2_hdr + len(filas_niv))
+    cats_ref_niv = Reference(ws_res, min_col=1, min_row=fila_c2_hdr + 1, max_row=fila_c2_hdr + len(filas_niv))
+    chart_niv.add_data(data_ref_niv, titles_from_data=True)
+    chart_niv.set_categories(cats_ref_niv)
+    chart_niv.width = 14
+    chart_niv.height = 9
+    ws_res.add_chart(chart_niv, f"E{fila_c2_hdr + max_filas_c2 + 2}")
+
+    # Anchos amplios en la hoja de resumen para que no se corte ningún texto
+    anchos_resumen = {1: 34, 2: 14, 3: 16, 4: 15, 5: 28, 6: 16, 7: 26}
+    for col_idx, ancho in anchos_resumen.items():
+        ws_res.column_dimensions[get_column_letter(col_idx)].width = ancho
+
+    # ==================== HOJAS DETALLADAS POR SEMANA / MES ====================
     grupos = {}
     clave_agrup = "mes" if modo == "anual" else "semana"
     for ev in eventos:
@@ -1731,16 +1868,21 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
         "Fuente Verificada", "Operador Responsable",
     ]
 
+    anchos_detalle = [20, 20, 20, 20, 18, 22, 15, 38, 36, 15, 15, 22, 18, 13, 14, 14, 14, 15, 24, 26]
+
     for nombre_hoja, lista_h in grupos.items():
         ws = wb.create_sheet(title=nombre_hoja[:30])
         ws.append(columnas_insarag)
+        ws.row_dimensions[1].height = 28
         for col_idx in range(1, len(columnas_insarag) + 1):
             cel = ws.cell(row=1, column=col_idx)
             cel.fill = fill_azul
             cel.font = font_blanco
             cel.border = borde
+            cel.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+            ws.column_dimensions[get_column_letter(col_idx)].width = anchos_detalle[col_idx - 1]
 
-        for ev in lista_h:
+        for r_idx, ev in enumerate(lista_h, start=2):
             ws.append([
                 ev.get("ref_osocc", ""),
                 ev.get("fecha_hlv", ""),
@@ -1763,6 +1905,14 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
                 ev.get("fuente", ""),
                 ev.get("operador", ""),
             ])
+            ws.row_dimensions[r_idx].height = 24
+            for c_i in range(1, len(columnas_insarag) + 1):
+                cel = ws.cell(row=r_idx, column=c_i)
+                cel.font = font_dato
+                cel.border = borde
+                if r_idx % 2 == 1:
+                    cel.fill = fill_zebra
+                cel.alignment = Alignment(horizontal="left" if c_i in (8, 9, 19, 20) else "center", vertical="center", wrap_text=True)
 
     buf = io.BytesIO()
     wb.save(buf)
