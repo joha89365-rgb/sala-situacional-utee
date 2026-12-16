@@ -7103,5 +7103,1383 @@ if (!coords) {
   }, 15000);
 })();
 </script>
+    <script id="uteeRefuerzoGeocercaRediPunto8">
+(function activarRefuerzoGeocercaRediUTEE() {
+  if (window._uteeRefuerzoGeocercaRediActivo) return;
+  window._uteeRefuerzoGeocercaRediActivo = true;
+
+  const MAPA_REDI_ESTADOS_PUNTO8 = {
+    redi_capital: {
+      nombre: "REDI Capital",
+      estados: ["Distrito Capital", "Miranda", "La Guaira"],
+      bbox: { minLat: 9.85, maxLat: 10.75, minLon: -67.35, maxLon: -65.40 }
+    },
+    redi_central: {
+      nombre: "REDI Central",
+      estados: ["Aragua", "Carabobo", "Cojedes", "Yaracuy"],
+      bbox: { minLat: 8.70, maxLat: 10.85, minLon: -69.25, maxLon: -66.95 }
+    },
+    redi_llanos: {
+      nombre: "REDI Los Llanos",
+      estados: ["Apure", "Barinas", "Guárico", "Portuguesa"],
+      bbox: { minLat: 6.05, maxLat: 10.05, minLon: -71.35, maxLon: -64.75 }
+    },
+    redi_occidental: {
+      nombre: "REDI Occidental",
+      estados: ["Falcón", "Lara", "Zulia"],
+      bbox: { minLat: 8.35, maxLat: 12.30, minLon: -73.40, maxLon: -68.20 }
+    },
+    redi_andes: {
+      nombre: "REDI Los Andes",
+      estados: ["Mérida", "Táchira", "Trujillo"],
+      bbox: { minLat: 7.00, maxLat: 9.85, minLon: -72.60, maxLon: -70.00 }
+    },
+    redi_oriental: {
+      nombre: "REDI Oriental",
+      estados: ["Anzoátegui", "Monagas", "Sucre"],
+      bbox: { minLat: 7.65, maxLat: 10.85, minLon: -65.75, maxLon: -61.75 }
+    },
+    redi_guayana: {
+      nombre: "REDI Guayana",
+      estados: ["Amazonas", "Bolívar", "Delta Amacuro"],
+      bbox: { minLat: 0.60, maxLat: 10.05, minLon: -68.00, maxLon: -59.50 }
+    },
+    redi_maritima: {
+      nombre: "REDI Marítima e Insular",
+      estados: ["Nueva Esparta", "Dependencias Federales"],
+      bbox: { minLat: 10.65, maxLat: 12.50, minLon: -68.00, maxLon: -61.80 }
+    }
+  };
+
+  function normalizarTextoGeo(txt) {
+    return String(txt || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+  }
+
+  function obtenerConfigRediActiva() {
+    let ses = null;
+    try {
+      ses = JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null");
+    } catch (_) {}
+
+    const rol = normalizarTextoGeo(ses?.rolReal || ses?.rol || (typeof perfilSesion !== "undefined" ? perfilSesion?.rol : ""));
+    const usuario = normalizarTextoGeo(ses?.usuario || "");
+    const rediCampo = normalizarTextoGeo(ses?.redi || (typeof perfilSesion !== "undefined" ? perfilSesion?.redi : ""));
+
+    if (rol === "creadora" || rol === "comandante" || rediCampo.includes("nivel central")) {
+      return null;
+    }
+
+    if (MAPA_REDI_ESTADOS_PUNTO8[usuario]) {
+      return { clave: usuario, ...MAPA_REDI_ESTADOS_PUNTO8[usuario] };
+    }
+
+    for (const [clave, cfg] of Object.entries(MAPA_REDI_ESTADOS_PUNTO8)) {
+      if (rediCampo && rediCampo.includes(normalizarTextoGeo(cfg.nombre))) {
+        return { clave, ...cfg };
+      }
+    }
+
+    return null;
+  }
+
+  window.validarJurisdiccionRediUTEE = function (estadoSel = "", ubicacionTxt = "", lat = null, lon = null) {
+    const cfg = obtenerConfigRediActiva();
+    if (!cfg) return { permitido: true, cfg: null, motivo: "" };
+
+    const permitidosNorm = cfg.estados.map(normalizarTextoGeo);
+    const estNorm = normalizarTextoGeo(estadoSel);
+    const ubiNorm = normalizarTextoGeo(ubicacionTxt);
+
+    if (estNorm && !permitidosNorm.includes(estNorm)) {
+      return {
+        permitido: false,
+        cfg,
+        motivo: `El estado "${estadoSel}" no pertenece a ${cfg.nombre} (${cfg.estados.join(", ")}).`
+      };
+    }
+
+    // Si la ubicación menciona explícitamente otro estado venezolano fuera de su REDI
+    const todosLosEstados = Object.values(MAPA_REDI_ESTADOS_PUNTO8).flatMap((r) => r.estados);
+    for (const st of todosLosEstados) {
+      const stNorm = normalizarTextoGeo(st);
+      if (!permitidosNorm.includes(stNorm) && ubiNorm && new RegExp(`\\b${stNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(ubiNorm)) {
+        return {
+          permitido: false,
+          cfg,
+          motivo: `La ubicación "${ubicacionTxt}" corresponde a un estado fuera de ${cfg.nombre}.`
+        };
+      }
+    }
+
+    const latNum = lat !== null && lat !== undefined && lat !== "" ? Number(lat) : NaN;
+    const lonNum = lon !== null && lon !== undefined && lon !== "" ? Number(lon) : NaN;
+    if (Number.isFinite(latNum) && Number.isFinite(lonNum) && (latNum !== 0 || lonNum !== 0)) {
+      const b = cfg.bbox;
+      const dentro = latNum >= b.minLat && latNum <= b.maxLat && lonNum >= b.minLon && lonNum <= b.maxLon;
+      if (!dentro) {
+        return {
+          permitido: false,
+          cfg,
+          motivo: `Las coordenadas (${latNum.toFixed(4)}, ${lonNum.toFixed(4)}) están fuera de la geocerca de ${cfg.nombre}.`
+        };
+      }
+    }
+
+    return { permitido: true, cfg, motivo: "" };
+  };
+
+  function aplicarBlindajeVisualRedi() {
+    const cfg = obtenerConfigRediActiva();
+    const selRepEstado = document.getElementById("repEstado");
+    const selFiltroSen = document.getElementById("filtroEstadoSen");
+
+    if (!cfg) {
+      if (selRepEstado) {
+        Array.from(selRepEstado.options).forEach((opt) => {
+          opt.hidden = false;
+          opt.disabled = false;
+        });
+      }
+      if (selFiltroSen) {
+        Array.from(selFiltroSen.options).forEach((opt) => {
+          opt.hidden = false;
+          opt.disabled = false;
+        });
+      }
+      const badge = document.getElementById("cintilloJurisdiccionRediRep");
+      if (badge) badge.style.display = "none";
+      return;
+    }
+
+    const permitidosNorm = cfg.estados.map(normalizarTextoGeo);
+
+    if (selRepEstado) {
+      Array.from(selRepEstado.options).forEach((opt) => {
+        if (!opt.value) return;
+        const ok = permitidosNorm.includes(normalizarTextoGeo(opt.value));
+        opt.hidden = !ok;
+        opt.disabled = !ok;
+      });
+      if (selRepEstado.value && !permitidosNorm.includes(normalizarTextoGeo(selRepEstado.value))) {
+        selRepEstado.value = "";
+      }
+    }
+
+    if (selFiltroSen) {
+      Array.from(selFiltroSen.options).forEach((opt) => {
+        if (!opt.value || opt.value === "TODOS") return;
+        const ok = permitidosNorm.includes(normalizarTextoGeo(opt.value));
+        opt.hidden = !ok;
+        opt.disabled = !ok;
+      });
+      if (selFiltroSen.value && selFiltroSen.value !== "TODOS" && !permitidosNorm.includes(normalizarTextoGeo(selFiltroSen.value))) {
+        selFiltroSen.value = "TODOS";
+      }
+    }
+  }
+
+  if (typeof window.emitirReporteTactico === "function" && !window.emitirReporteTactico._punto8Blindado) {
+    const _origEmitir = window.emitirReporteTactico;
+    window.emitirReporteTactico = async function () {
+      const est = document.getElementById("repEstado")?.value || "";
+      const ubi = document.getElementById("repUbicacion")?.value || document.getElementById("repLocalidad")?.value || "";
+      const lat = document.getElementById("repLat")?.value || null;
+      const lon = document.getElementById("repLon")?.value || null;
+
+      const check = window.validarJurisdiccionRediUTEE(est, ubi, lat, lon);
+      if (!check.permitido) {
+        alert(`⛔ Geocerca / Jurisdicción REDI: ${check.motivo}`);
+        return;
+      }
+      return await _origEmitir.apply(this, arguments);
+    };
+    window.emitirReporteTactico._punto8Blindado = true;
+  }
+
+  setTimeout(aplicarBlindajeVisualRedi, 500);
+  setInterval(aplicarBlindajeVisualRedi, 2000);
+})();
+</script>
+    <script id="uteePermisosYAccesosPorRolPunto9">
+(function activarPermisosPorRolUTEE() {
+  if (window._uteePermisosPorRolActivo) return;
+  window._uteePermisosPorRolActivo = true;
+
+  function normalizarRolUTEE(rawRol) {
+    return String(rawRol || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+  }
+
+  function obtenerSesionYRolActual() {
+    let ses = null;
+    try {
+      ses = JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null");
+    } catch (_) {}
+
+    const rolDetectado = normalizarRolUTEE(
+      ses?.rolReal ||
+      ses?.rol ||
+      (typeof perfilSesion !== "undefined" ? perfilSesion?.rol : "") ||
+      "comandante"
+    );
+
+    const esMandoPleno = ["creadora", "comandante", "comandante de sala", "admin", "administrador"].some(
+      (r) => rolDetectado.includes(r)
+    );
+
+    return {
+      sesion: ses,
+      rol: rolDetectado || "comandante",
+      esMandoPleno
+    };
+  }
+
+  window.tienePermisoRolUTEE = function (accion = "lectura") {
+    const { esMandoPleno, rol } = obtenerSesionYRolActual();
+    const act = normalizarRolUTEE(accion);
+
+    if (esMandoPleno) return true;
+
+    const accionesRestringidas = [
+      "reiniciar_contadores",
+      "reset_contadores",
+      "borrar_eventos",
+      "archivar_masivo",
+      "gestion_sesiones",
+      "config_sistema"
+    ];
+
+    if (accionesRestringidas.includes(act)) {
+      return false;
+    }
+
+    if (rol.includes("invitado") || rol.includes("lectura") || rol.includes("solo lectura")) {
+      return act === "lectura" || act === "ver_compendio";
+    }
+
+    return true;
+  };
+
+  function aplicarRestriccionesVisualesPorRol() {
+    const { esMandoPleno } = obtenerSesionYRolActual();
+
+    const selectoresSensibles = [
+      "#btnReiniciarContadores",
+      "[onclick*='reiniciarContadores']",
+      "[onclick*='resetContadores']"
+    ];
+
+    document.querySelectorAll(selectoresSensibles.join(",")).forEach((el) => {
+      if (!el) return;
+      if (esMandoPleno) {
+        el.style.display = "";
+        el.disabled = false;
+        el.title = "";
+      } else {
+        el.disabled = true;
+        el.style.opacity = "0.45";
+        el.style.pointerEvents = "none";
+        el.title = "Acción restringida a rol de Mando / Creadora";
+      }
+    });
+  }
+
+  // Interceptar reinicio de contadores si el rol no tiene permiso
+  ["reiniciarContadores", "resetContadores"].forEach((fnNombre) => {
+    const fnOrig = window[fnNombre];
+    if (typeof fnOrig === "function" && !fnOrig._punto9Protegido) {
+      const wrapped = function () {
+        if (!window.tienePermisoRolUTEE("reiniciar_contadores")) {
+          alert("⛔ Acceso restringido por rol: solo Creadora / Comandante puede reiniciar contadores.");
+          return false;
+        }
+        return fnOrig.apply(this, arguments);
+      };
+      wrapped._punto9Protegido = true;
+      window[fnNombre] = wrapped;
+    }
+  });
+
+  setTimeout(aplicarRestriccionesVisualesPorRol, 400);
+  setInterval(aplicarRestriccionesVisualesPorRol, 2000);
+})();
+</script>
+    <script id="uteeEtiquetaMapaAuto60sPunto10">
+(function activarEtiquetaMapaAuto60sUTEE() {
+  if (window._uteeEtiquetaMapaAuto60sActivo) return;
+  window._uteeEtiquetaMapaAuto60sActivo = true;
+
+  const DURACION_ETIQUETA_MS = 60 * 1000; // 1 minuto exacto (60s)
+  const timersPorCapa = new WeakMap();
+  const idsYaMostradosAuto = new Set();
+  let ultimaCapaAutoAbierta = null;
+
+  function obtenerMapaActivo() {
+    if (window.mapaUTEE && typeof window.mapaUTEE.eachLayer === "function") return window.mapaUTEE;
+    if (window.map && typeof window.map.eachLayer === "function") return window.map;
+    return null;
+  }
+
+  function programarCierre60s(capa, esTooltip) {
+    if (!capa) return;
+    const prevTimer = timersPorCapa.get(capa);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+      timersPorCapa.delete(capa);
+    }
+
+    const timerId = setTimeout(() => {
+      try {
+        if (esTooltip && typeof capa.closeTooltip === "function") {
+          capa.closeTooltip();
+        } else if (typeof capa.closePopup === "function") {
+          capa.closePopup();
+        }
+      } catch (_) {}
+      timersPorCapa.delete(capa);
+      if (ultimaCapaAutoAbierta === capa) {
+        ultimaCapaAutoAbierta = null;
+      }
+    }, DURACION_ETIQUETA_MS);
+
+    timersPorCapa.set(capa, timerId);
+  }
+
+  window.abrirEtiquetaMapaPorUnMinutoUTEE = function (capa) {
+    if (!capa) return false;
+    try {
+      if (ultimaCapaAutoAbierta && ultimaCapaAutoAbierta !== capa) {
+        const prev = timersPorCapa.get(ultimaCapaAutoAbierta);
+        if (prev) clearTimeout(prev);
+        if (typeof ultimaCapaAutoAbierta.closeTooltip === "function") {
+          ultimaCapaAutoAbierta.closeTooltip();
+        }
+      }
+
+      if (typeof capa.getTooltip === "function" && capa.getTooltip() && typeof capa.openTooltip === "function") {
+        capa.openTooltip();
+        ultimaCapaAutoAbierta = capa;
+        programarCierre60s(capa, true);
+        return true;
+      }
+
+      if (typeof capa.getPopup === "function" && capa.getPopup() && typeof capa.openPopup === "function") {
+        capa.openPopup();
+        ultimaCapaAutoAbierta = capa;
+        programarCierre60s(capa, false);
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  };
+
+  function escanearNuevosMarcadoresParaAutoEtiqueta() {
+    const mapa = obtenerMapaActivo();
+    if (!mapa) return;
+
+    let candidato = null;
+    let claveCandidato = "";
+
+    mapa.eachLayer((layer) => {
+      if (!layer || typeof layer.getLatLng !== "function") return;
+      const tieneTooltip = typeof layer.getTooltip === "function" && Boolean(layer.getTooltip());
+      const tienePopup = typeof layer.getPopup === "function" && Boolean(layer.getPopup());
+      if (!tieneTooltip && !tienePopup) return;
+
+      const ll = layer.getLatLng();
+      const titulo =
+        layer.options?.title ||
+        (tieneTooltip ? layer.getTooltip().getContent() : "") ||
+        "";
+      const clave = `${Number(ll.lat).toFixed(4)}|${Number(ll.lng).toFixed(4)}|${String(titulo).slice(0, 50)}`;
+
+      if (!idsYaMostradosAuto.has(clave)) {
+        idsYaMostradosAuto.add(clave);
+        candidato = layer;
+        claveCandidato = clave;
+      }
+    });
+
+    if (candidato && claveCandidato) {
+      window.abrirEtiquetaMapaPorUnMinutoUTEE(candidato);
+    }
+  }
+
+  // Si el usuario abre manualmente un tooltip/popup, cancelar cualquier cierre automático pendiente en esa capa
+  document.addEventListener("click", function (ev) {
+    const target = ev.target;
+    if (!target) return;
+    if (target.closest && target.closest(".leaflet-marker-icon")) {
+      if (ultimaCapaAutoAbierta) {
+        const t = timersPorCapa.get(ultimaCapaAutoAbierta);
+        if (t) clearTimeout(t);
+        timersPorCapa.delete(ultimaCapaAutoAbierta);
+        ultimaCapaAutoAbierta = null;
+      }
+    }
+  }, true);
+
+  setTimeout(escanearNuevosMarcadoresParaAutoEtiqueta, 900);
+  setInterval(escanearNuevosMarcadoresParaAutoEtiqueta, 2500);
+})();
+</script>
+    <script id="uteeAutolimpiezaEscalonadaMapaPunto11">
+(function activarAutolimpiezaEscalonadaMapaUTEE() {
+  if (window._uteeAutolimpiezaEscalonadaMapaActivo) return;
+  window._uteeAutolimpiezaEscalonadaMapaActivo = true;
+
+  const HORA_MS = 60 * 60 * 1000;
+  const VIGENCIA_POR_NIVEL_MS = {
+    AMARILLA: 12 * HORA_MS,
+    NARANJA: 24 * HORA_MS,
+    ROJA: 72 * HORA_MS,
+    CRITICA: 72 * HORA_MS,
+    CRÍTICA: 72 * HORA_MS
+  };
+
+  function obtenerMapaLeaflet() {
+    if (window.mapaUTEE && typeof window.mapaUTEE.eachLayer === "function") return window.mapaUTEE;
+    if (window.map && typeof window.map.eachLayer === "function") return window.map;
+    return null;
+  }
+
+  function normalizarNivelAlerta(nivelRaw) {
+    return String(nivelRaw || "")
+      .toUpperCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+  }
+
+  function obtenerLimiteVigenciaMs(nivelRaw) {
+    const n = normalizarNivelAlerta(nivelRaw);
+    for (const [clave, ms] of Object.entries(VIGENCIA_POR_NIVEL_MS)) {
+      if (n.includes(clave)) return ms;
+    }
+    return 24 * HORA_MS;
+  }
+
+  function extraerTimestampMsCapa(layer, eventoMatch) {
+    if (eventoMatch) {
+      const tsEv = eventoMatch.timestampMs || (eventoMatch.timestamp ? Number(eventoMatch.timestamp) * 1000 : 0);
+      if (Number.isFinite(Number(tsEv)) && Number(tsEv) > 0) return Number(tsEv);
+    }
+    const opTs = layer?.options?.timestampMs || layer?.options?.timestamp;
+    if (Number.isFinite(Number(opTs)) && Number(opTs) > 0) {
+      return Number(opTs) > 1e12 ? Number(opTs) : Number(opTs) * 1000;
+    }
+    return null;
+  }
+
+  function buscarEventoCoincidente(layer) {
+    if (typeof layer?.getLatLng !== "function") return null;
+    const ll = layer.getLatLng();
+    const lista = Array.isArray(window.bitacoraEventos) ? window.bitacoraEventos : [];
+    if (!lista.length || !ll) return null;
+
+    let mejor = null;
+    let menorDist = 0.03; // ~3 km de tolerancia
+    for (const ev of lista) {
+      const evLat = Number(ev?.lat);
+      const evLon = Number(ev?.lon);
+      if (!Number.isFinite(evLat) || !Number.isFinite(evLon)) continue;
+      const dist = Math.hypot(evLat - ll.lat, evLon - ll.lng);
+      if (dist <= menorDist) {
+        menorDist = dist;
+        mejor = ev;
+      }
+    }
+    return mejor;
+  }
+
+  window.ejecutarAutolimpiezaEscalonadaMapaUTEE = function () {
+    const mapa = obtenerMapaLeaflet();
+    if (!mapa) return 0;
+
+    const ahora = Date.now();
+    let limpiadas = 0;
+
+    mapa.eachLayer((layer) => {
+      if (!layer || typeof layer.getLatLng !== "function") return;
+      const ev = buscarEventoCoincidente(layer);
+      const tsMs = extraerTimestampMsCapa(layer, ev);
+      if (!tsMs) return;
+
+      const nivel = ev?.nivel || layer?.options?.nivel || layer?.options?.alerta || "";
+      const limiteMs = obtenerLimiteVigenciaMs(nivel);
+      const antiguedadMs = ahora - tsMs;
+
+      if (antiguedadMs > limiteMs) {
+        try {
+          if (typeof layer.closeTooltip === "function") layer.closeTooltip();
+          if (typeof layer.closePopup === "function") layer.closePopup();
+          if (typeof mapa.removeLayer === "function") {
+            mapa.removeLayer(layer);
+            limpiadas += 1;
+          }
+        } catch (_) {}
+      }
+    });
+
+    return limpiadas;
+  };
+
+  setTimeout(() => window.ejecutarAutolimpiezaEscalonadaMapaUTEE(), 1200);
+  setInterval(() => window.ejecutarAutolimpiezaEscalonadaMapaUTEE(), 60 * 1000);
+})();
+</script>
+    <script id="uteeEnvioTelegramSoloTextoPunto12">
+(function activarEnvioTelegramSoloTextoUTEE() {
+  if (window._uteeEnvioTelegramSoloTextoActivo) return;
+  window._uteeEnvioTelegramSoloTextoActivo = true;
+
+  const MAX_CHARS_TELEGRAM = 3600;
+
+  function limpiarTextoPlanoTelegram(texto) {
+    return String(texto ?? "")
+      .replace(/<[^>]*>/g, "")
+      .replace(/\r\n/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .trim();
+  }
+
+  function fragmentarMensajeTelegram(textoPlano) {
+    const limpio = limpiarTextoPlanoTelegram(textoPlano);
+    if (!limpio) return [];
+    if (limpio.length <= MAX_CHARS_TELEGRAM) return [limpio];
+
+    const partes = [];
+    const lineas = limpio.split("\n");
+    let bloqueActual = "";
+
+    for (const linea of lineas) {
+      const candidata = bloqueActual ? `${bloqueActual}\n${linea}` : linea;
+      if (candidata.length > MAX_CHARS_TELEGRAM) {
+        if (bloqueActual) {
+          partes.push(bloqueActual);
+          bloqueActual = linea;
+        } else {
+          for (let i = 0; i < linea.length; i += MAX_CHARS_TELEGRAM) {
+            partes.push(linea.slice(i, i + MAX_CHARS_TELEGRAM));
+          }
+          bloqueActual = "";
+        }
+      } else {
+        bloqueActual = candidata;
+      }
+    }
+
+    if (bloqueActual) partes.push(bloqueActual);
+    return partes.map((parte, idx) =>
+      partes.length > 1 ? `[Parte ${idx + 1}/${partes.length}]\n${parte}` : parte
+    );
+  }
+
+  window.formatearCompendioTelegramTextoUTEE = function (periodo = "mensual", ambito = "TODOS") {
+    const p = ["semanal", "mensual", "anual"].includes(String(periodo || "").toLowerCase())
+      ? String(periodo).toLowerCase()
+      : (typeof window.obtenerPeriodoInsaragActual === "function" ? window.obtenerPeriodoInsaragActual() : "mensual");
+    const amb = typeof window.obtenerAmbitoCompendioActual === "function" && !ambito
+      ? window.obtenerAmbitoCompendioActual()
+      : String(ambito || "TODOS").toUpperCase();
+
+    const filas = typeof window.construirFilasCompendioINSARAG === "function"
+      ? window.construirFilasCompendioINSARAG(p, amb)
+      : [];
+
+    const lineas = [
+      `UTEE SALA SITUACIONAL - COMPENDIO INSARAG`,
+      `Periodo: ${p.toUpperCase()} | Ambito: ${amb} | Registros: ${filas.length}`,
+      `----------------------------------------`
+    ];
+
+    if (!filas.length) {
+      lineas.push("Sin registros en el periodo y clasificacion seleccionados.");
+      return lineas.join("\n");
+    }
+
+    filas.slice(0, 60).forEach((f, i) => {
+      lineas.push(
+        `#${i + 1} [${f["Ámbito"] || "N/D"} | ${f["Nivel Alerta"] || "N/D"}] ${f["Evento / Título"] || "Evento"}`,
+        `Categoria: ${f["Categoría"] || "N/D"} | Fuente: ${f["Fuente"] || "N/D"}`,
+        `Ubicacion: ${f["Ubicación"] || "N/D"} (${f["Coordenadas WGS84"] || "N/D"})`,
+        `Hora HLV: ${f["Hora Local (HLV)"] || "N/D"} | UTC: ${f["Hora Universal (UTC)"] || "N/D"}`,
+        `INSARAG -> Vivos/Les: ${f["Lesionados / Vivos"] ?? 0} (${f["Destino Vivos"] || "N/A"}) | Fall: ${f["Fallecidos"] ?? 0} (${f["Identificación / NN Fallecidos"] || "N/A"}) | Dam: ${f["Damnificados"] ?? 0} | Infra: ${f["Infraestructuras"] ?? 0}`,
+        `----------------------------------------`
+      );
+    });
+
+    return lineas.join("\n");
+  };
+
+  window.enviarTextoTelegramUTEE = async function (mensajeTexto, metadatos = {}) {
+    const fragmentos = fragmentarMensajeTelegram(mensajeTexto);
+    if (!fragmentos.length) {
+      alert("⚠️ No hay contenido de texto para enviar a Telegram.");
+      return false;
+    }
+
+    const endpoints = ["/api/alerta-telegram", "/api/telegram/enviar", "/api/compendio/telegram"];
+    let enviadoAlgunaParte = false;
+
+    for (const parte of fragmentos) {
+      let okParte = false;
+      for (const ep of endpoints) {
+        try {
+          const resp = await fetch(ep, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mensaje: parte,
+              texto: parte,
+              solo_texto: true,
+              formato: "texto",
+              ...metadatos
+            })
+          });
+          if (resp.ok) {
+            okParte = true;
+            enviadoAlgunaParte = true;
+            break;
+          }
+        } catch (_) {}
+      }
+      if (!okParte && !enviadoAlgunaParte) {
+        // Fallback si el entorno no expone ruta HTTP activa
+        console.info("Telegram (solo texto listo para envío):", parte);
+      }
+    }
+
+    if (enviadoAlgunaParte) {
+      alert(`✅ Enviado a Telegram en texto plano (${fragmentos.length} mensaje(s)).`);
+    } else {
+      alert("ℹ️ Mensaje formateado en solo texto; verifique la conexión del servicio Telegram en el servidor.");
+    }
+    return enviadoAlgunaParte;
+  };
+
+  window.enviarCompendioActualTelegramUTEE = async function () {
+    const periodo = typeof window.obtenerPeriodoInsaragActual === "function"
+      ? window.obtenerPeriodoInsaragActual()
+      : "mensual";
+    const ambito = typeof window.obtenerAmbitoCompendioActual === "function"
+      ? window.obtenerAmbitoCompendioActual()
+      : "TODOS";
+    const texto = window.formatearCompendioTelegramTextoUTEE(periodo, ambito);
+    return await window.enviarTextoTelegramUTEE(texto, { tipo: "compendio_insarag", periodo, ambito });
+  };
+
+  function insertarBotonTelegramEnCompendio() {
+    const barra = document.querySelector(".utee-compendio-barra-vigente");
+    const grupo = barra ? barra.querySelector(".utee-selector-ambito-inline") : null;
+    if (!grupo || document.getElementById("btnEnviarCompendioTelegramTexto")) return;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "btnEnviarCompendioTelegramTexto";
+    btn.className = "btn-mini";
+    btn.style.cssText = "padding:6px 11px; font-size:0.72rem; border-color:rgba(56,189,248,0.55); color:#7dd3fc;";
+    btn.innerHTML = `<i class="fab fa-telegram-plane"></i> Enviar Telegram (Texto)`;
+    btn.onclick = function () {
+      window.enviarCompendioActualTelegramUTEE();
+    };
+    grupo.appendChild(btn);
+  }
+
+  setTimeout(insertarBotonTelegramEnCompendio, 700);
+  setInterval(insertarBotonTelegramEnCompendio, 3000);
+})();
+</script>
+    <script id="uteeRegistroVictimasVivosDestinoPunto13">
+(function activarRegistroVictimasVivosDestinoUTEE() {
+  if (window._uteeRegistroVictimasVivosDestinoActivo) return;
+  window._uteeRegistroVictimasVivosDestinoActivo = true;
+
+  const DESTINOS_VIVOS_INSARAG = [
+    "Refugio Temporal / Albergue",
+    "Centro Asistencial / REDSALUD",
+    "Puesto de Comando / PCA Triage",
+    "Reunificado con Familia",
+    "Alta en Sitio / Atención Primaria",
+    "Otro Destino Especificado"
+  ];
+
+  function buscarCampoLesionados() {
+    return (
+      document.getElementById("repLesionados") ||
+      document.getElementById("repVivos") ||
+      document.querySelector("input[id*='lesionad' i], input[name*='lesionad' i]") ||
+      null
+    );
+  }
+
+  function asegurarControlesDestinoVivos() {
+    const inputLes = buscarCampoLesionados();
+    if (!inputLes || document.getElementById("uteeBloqueDestinoVivosInsarag")) return;
+
+    const contenedorPadre = inputLes.closest(".form-group, .field-group, .col, div") || inputLes.parentElement;
+    if (!contenedorPadre) return;
+
+    const wrap = document.createElement("div");
+    wrap.id = "uteeBloqueDestinoVivosInsarag";
+    wrap.style.cssText = "margin-top:8px; display:flex; flex-direction:column; gap:6px;";
+
+    const opcionesHtml = DESTINOS_VIVOS_INSARAG
+      .map((d) => `<option value="${d}">${d}</option>`)
+      .join("");
+
+    wrap.innerHTML =
+      `<label for="repDestinoVivosInsarag" style="font-size:0.72rem; font-weight:700; color:#fde047;">` +
+        `Destino de Vivos / Lesionados (Obligatorio si hay heridos/vivos > 0)` +
+      `</label>` +
+      `<select id="repDestinoVivosInsarag" class="form-control" style="padding:7px 9px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid #334155; font-size:0.78rem;">` +
+        `<option value="">-- Seleccione destino INSARAG --</option>` +
+        opcionesHtml +
+      `</select>` +
+      `<input type="text" id="repDestinoVivosDetalleInsarag" placeholder="Especifique hospital, refugio, sector o detalle de traslado..." style="display:none; padding:7px 9px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid #38bdf8; font-size:0.78rem;">`;
+
+    contenedorPadre.insertAdjacentElement("afterend", wrap);
+
+    const selDestino = document.getElementById("repDestinoVivosInsarag");
+    const inpDetalle = document.getElementById("repDestinoVivosDetalleInsarag");
+    if (selDestino && inpDetalle) {
+      selDestino.addEventListener("change", function () {
+        inpDetalle.style.display = selDestino.value === "Otro Destino Especificado" ? "block" : "none";
+      });
+    }
+  }
+
+  window.obtenerYValidarDestinoVivosUTEE = function () {
+    asegurarControlesDestinoVivos();
+    const inputLes = buscarCampoLesionados();
+    const vivos = inputLes ? Number(inputLes.value || 0) : 0;
+
+    const selDestino = document.getElementById("repDestinoVivosInsarag");
+    const inpDetalle = document.getElementById("repDestinoVivosDetalleInsarag");
+
+    const baseSel = String(selDestino?.value || "").trim();
+    const detTxt = String(inpDetalle?.value || "").trim();
+    const destinoFinal = baseSel === "Otro Destino Especificado" ? detTxt : (detTxt ? `${baseSel} - ${detTxt}` : baseSel);
+
+    if (vivos > 0) {
+      const invalido =
+        !destinoFinal ||
+        /^(n\/a|pendiente|sin asignar|desconocido)$/i.test(destinoFinal) ||
+        (baseSel === "Otro Destino Especificado" && !detTxt);
+
+      if (invalido) {
+        return {
+          valido: false,
+          vivos,
+          destino: "",
+          mensaje: "⚠️ Estándar INSARAG: si registra personas vivas o lesionadas (> 0), el destino es obligatorio."
+        };
+      }
+    }
+
+    return {
+      valido: true,
+      vivos,
+      destino: vivos > 0 ? destinoFinal : (destinoFinal || "N/A"),
+      mensaje: ""
+    };
+  };
+
+  function adjuntarDestinoAlUltimoEvento(destinoTxt) {
+    if (!destinoTxt || destinoTxt === "N/A") return;
+    try {
+      if (Array.isArray(window.bitacoraEventos) && window.bitacoraEventos.length) {
+        window.bitacoraEventos[0].destinoVivos = destinoTxt;
+        window.bitacoraEventos[0].destino = destinoTxt;
+      }
+      const raw = JSON.parse(localStorage.getItem("utee_eventos_vigentes_v1") || "[]");
+      if (Array.isArray(raw) && raw.length) {
+        raw[0].destinoVivos = destinoTxt;
+        raw[0].destino = destinoTxt;
+        localStorage.setItem("utee_eventos_vigentes_v1", JSON.stringify(raw));
+      }
+    } catch (_) {}
+  }
+
+  if (typeof window.emitirReporteTactico === "function" && !window.emitirReporteTactico._punto13Victimas) {
+    const _origEmitir = window.emitirReporteTactico;
+    window.emitirReporteTactico = async function () {
+      const check = window.obtenerYValidarDestinoVivosUTEE();
+      if (!check.valido) {
+        alert(check.mensaje);
+        const sel = document.getElementById("repDestinoVivosInsarag");
+        if (sel) sel.focus();
+        return false;
+      }
+      const res = await _origEmitir.apply(this, arguments);
+      if (check.vivos > 0) {
+        adjuntarDestinoAlUltimoEvento(check.destino);
+      }
+      return res;
+    };
+    window.emitirReporteTactico._punto13Victimas = true;
+  }
+
+  setTimeout(asegurarControlesDestinoVivos, 600);
+  setInterval(asegurarControlesDestinoVivos, 2500);
+})();
+</script>
+    <script id="uteeRegistroFallecidosNNPunto14">
+(function activarRegistroFallecidosNNUTEE() {
+  if (window._uteeRegistroFallecidosNNActivo) return;
+  window._uteeRegistroFallecidosNNActivo = true;
+
+  function buscarCampoFallecidos() {
+    return (
+      document.getElementById("repFallecidos") ||
+      document.querySelector("input[id*='fallecid' i], input[name*='fallecid' i]") ||
+      null
+    );
+  }
+
+  function asegurarControlesFallecidosNN() {
+    const inputFall = buscarCampoFallecidos();
+    if (!inputFall || document.getElementById("uteeBloqueFallecidosNNInsarag")) return;
+
+    const contenedorPadre = inputFall.closest(".form-group, .field-group, .col, div") || inputFall.parentElement;
+    if (!contenedorPadre) return;
+
+    const wrap = document.createElement("div");
+    wrap.id = "uteeBloqueFallecidosNNInsarag";
+    wrap.style.cssText = "margin-top:8px; display:flex; flex-direction:column; gap:6px;";
+
+    wrap.innerHTML =
+      `<label for="repCodigoSectorNN" style="font-size:0.72rem; font-weight:700; color:#f87171;">` +
+        `Registro Fallecidos NN — Código de Sector (Obligatorio si fallecidos > 0)` +
+      `</label>` +
+      `<input type="text" id="repCodigoSectorNN" placeholder="Ej: SEC-01 / ZONA-N / EDIF-A" style="padding:7px 9px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid #334155; font-size:0.78rem;">` +
+      `<label for="repRasgosNN" style="font-size:0.72rem; font-weight:700; color:#fca5a5;">` +
+        `Rasgos / Vestimenta / Señas Descriptivas (Obligatorio si fallecidos > 0)` +
+      `</label>` +
+      `<input type="text" id="repRasgosNN" placeholder="Ej: Sexo/edad aprox., contextura, franela azul, pantalón jean, seña visible..." style="padding:7px 9px; border-radius:6px; background:#0f172a; color:#f8fafc; border:1px solid #334155; font-size:0.78rem;">`;
+
+    contenedorPadre.insertAdjacentElement("afterend", wrap);
+  }
+
+  window.obtenerYValidarFallecidosNNUTEE = function () {
+    asegurarControlesFallecidosNN();
+    const inputFall = buscarCampoFallecidos();
+    const fallecidos = inputFall ? Number(inputFall.value || 0) : 0;
+
+    const codigoSector = String(document.getElementById("repCodigoSectorNN")?.value || "").trim();
+    const rasgos = String(document.getElementById("repRasgosNN")?.value || "").trim();
+
+    if (fallecidos > 0) {
+      const codigoInvalido = !codigoSector || /^(n\/a|pendiente|nn-sector|sin asignar)$/i.test(codigoSector);
+      const rasgosInvalidos = !rasgos || rasgos.length < 4 || /^(n\/a|pendiente|rasgos por registrar|sin datos)$/i.test(rasgos);
+
+      if (codigoInvalido || rasgosInvalidos) {
+        return {
+          valido: false,
+          fallecidos,
+          codigoSector,
+          rasgos,
+          resumen: "",
+          mensaje: "⚠️ Estándar INSARAG: si registra fallecidos (> 0), debe indicar el Código de Sector y los Rasgos/Señas descriptivas."
+        };
+      }
+    }
+
+    const resumen = fallecidos > 0 ? `${codigoSector} | Rasgos: ${rasgos}` : "N/A";
+    return {
+      valido: true,
+      fallecidos,
+      codigoSector: fallecidos > 0 ? codigoSector : "N/A",
+      rasgos: fallecidos > 0 ? rasgos : "N/A",
+      resumen,
+      mensaje: ""
+    };
+  };
+
+  function adjuntarDatosNNAlUltimoEvento(infoNN) {
+    if (!infoNN || infoNN.fallecidos <= 0) return;
+    try {
+      if (Array.isArray(window.bitacoraEventos) && window.bitacoraEventos.length) {
+        window.bitacoraEventos[0].codigoFallecido = infoNN.codigoSector;
+        window.bitacoraEventos[0].rasgosFallecido = infoNN.rasgos;
+        window.bitacoraEventos[0].identificacionNN = infoNN.resumen;
+      }
+      const raw = JSON.parse(localStorage.getItem("utee_eventos_vigentes_v1") || "[]");
+      if (Array.isArray(raw) && raw.length) {
+        raw[0].codigoFallecido = infoNN.codigoSector;
+        raw[0].rasgosFallecido = infoNN.rasgos;
+        raw[0].identificacionNN = infoNN.resumen;
+        localStorage.setItem("utee_eventos_vigentes_v1", JSON.stringify(raw));
+      }
+    } catch (_) {}
+  }
+
+  if (typeof window.emitirReporteTactico === "function" && !window.emitirReporteTactico._punto14FallecidosNN) {
+    const _origEmitir = window.emitirReporteTactico;
+    window.emitirReporteTactico = async function () {
+      const check = window.obtenerYValidarFallecidosNNUTEE();
+      if (!check.valido) {
+        alert(check.mensaje);
+        const inp = !check.codigoSector
+          ? document.getElementById("repCodigoSectorNN")
+          : document.getElementById("repRasgosNN");
+        if (inp) inp.focus();
+        return false;
+      }
+      const res = await _origEmitir.apply(this, arguments);
+      if (check.fallecidos > 0) {
+        adjuntarDatosNNAlUltimoEvento(check);
+      }
+      return res;
+    };
+    window.emitirReporteTactico._punto14FallecidosNN = true;
+  }
+
+  setTimeout(asegurarControlesFallecidosNN, 600);
+  setInterval(asegurarControlesFallecidosNN, 2500);
+})();
+</script>
+    <script id="uteeContadoresCruzadosUsarTerrenoPunto15">
+(function activarContadoresCruzadosUsarTerrenoUTEE() {
+  if (window._uteeContadoresCruzadosUsarTerrenoActivo) return;
+  window._uteeContadoresCruzadosUsarTerrenoActivo = true;
+
+  function normalizarTextoUsar(v) {
+    return String(v || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+  }
+
+  function esPerfilUsarTerrenoActivo() {
+    let ses = null;
+    try {
+      ses = JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null");
+    } catch (_) {}
+
+    const rol = normalizarTextoUsar(ses?.rolReal || ses?.rol || (typeof perfilSesion !== "undefined" ? perfilSesion?.rol : ""));
+    const usuario = normalizarTextoUsar(ses?.usuario || "");
+    const cargo = normalizarTextoUsar(ses?.cargo || ses?.unidad || "");
+    const combinado = `${rol} ${usuario} ${cargo}`;
+
+    return combinado.includes("usar") || combinado.includes("terreno") || combinado.includes("rescate");
+  }
+
+  function recolectarEventosImpacto() {
+    const lista = [];
+    const pushArr = (arr) => {
+      if (Array.isArray(arr)) lista.push(...arr);
+    };
+
+    pushArr(window.bitacoraEventos);
+    try {
+      pushArr(JSON.parse(localStorage.getItem("utee_eventos_vigentes_v1") || "[]"));
+      pushArr(JSON.parse(localStorage.getItem("utee_compendio_historico_permanente_v2") || "[]"));
+    } catch (_) {}
+
+    if (typeof modeloCentral === "object" && Array.isArray(modeloCentral.incidentes)) {
+      modeloCentral.incidentes.forEach((inc) => {
+        lista.push({
+          id: inc.id,
+          lesionados: inc.lesionados || 0,
+          fallecidos: inc.fallecidos || 0,
+          damnificados: inc.damnificados || 0,
+          infraestructuras: inc.infraestructuras || 0,
+          destinoVivos: inc.destinoVivos || "",
+          codigoFallecido: inc.codigoFallecido || "",
+          rasgosFallecido: inc.rasgosFallecido || "",
+          timestampMs: Date.parse(inc.fecha_hora || "") || Date.now()
+        });
+      });
+    }
+
+    const vistos = new Set();
+    return lista.filter((ev) => {
+      if (!ev || typeof ev !== "object") return false;
+      const clave = `${ev.idUnico || ev.id || ""}|${ev.titulo || ""}|${ev.ubicacion || ""}|${ev.timestampMs || ev.timestamp || ""}`;
+      if (vistos.has(clave)) return false;
+      vistos.add(clave);
+      return true;
+    });
+  }
+
+  window.calcularContadoresCruzadosImpactoUTEE = function () {
+    const eventos = recolectarEventosImpacto();
+    let totalVivos = 0;
+    let vivosConDestino = 0;
+    let totalFallecidos = 0;
+    let fallecidosConRegistroNN = 0;
+    let totalDamnificados = 0;
+    let totalInfraestructuras = 0;
+    let eventosConImpacto = 0;
+
+    eventos.forEach((ev) => {
+      const vivos = Number(ev.lesionados || 0);
+      const fall = Number(ev.fallecidos || 0);
+      const dam = Number(ev.damnificados || 0);
+      const inf = Number(ev.infraestructuras || 0);
+
+      totalVivos += vivos;
+      totalFallecidos += fall;
+      totalDamnificados += dam;
+      totalInfraestructuras += inf;
+
+      if (vivos > 0 || fall > 0 || dam > 0 || inf > 0) {
+        eventosConImpacto += 1;
+      }
+
+      if (vivos > 0) {
+        const dest = String(ev.destinoVivos || ev.destino || "").trim();
+        if (dest && !/^(n\/a|pendiente|sin asignar)$/i.test(dest)) {
+          vivosConDestino += vivos;
+        }
+      }
+
+      if (fall > 0) {
+        const cod = String(ev.codigoFallecido || "").trim();
+        const ras = String(ev.rasgosFallecido || "").trim();
+        if (cod && ras && !/^(n\/a|pendiente|nn-sector)$/i.test(cod)) {
+          fallecidosConRegistroNN += fall;
+        }
+      }
+    });
+
+    return {
+      totalEventos: eventos.length,
+      eventosConImpacto,
+      totalVivos,
+      vivosConDestino,
+      vivosSinDestino: Math.max(0, totalVivos - vivosConDestino),
+      totalFallecidos,
+      fallecidosConRegistroNN,
+      fallecidosPendientesNN: Math.max(0, totalFallecidos - fallecidosConRegistroNN),
+      totalDamnificados,
+      totalInfraestructuras
+    };
+  };
+
+  function renderizarPanelUsarTerreno() {
+    const esUsar = esPerfilUsarTerrenoActivo();
+    let tarjeta = document.getElementById("uteePanelContadoresCruzadosUsar");
+
+    if (!esUsar) {
+      if (tarjeta) tarjeta.style.display = "none";
+      return;
+    }
+
+    const host =
+      document.getElementById("viewDashboard") ||
+      document.querySelector(".view-section.active-view") ||
+      document.querySelector(".main-content") ||
+      document.body;
+
+    if (!tarjeta) {
+      tarjeta = document.createElement("div");
+      tarjeta.id = "uteePanelContadoresCruzadosUsar";
+      tarjeta.className = "panel-box";
+      tarjeta.style.marginBottom = "12px";
+      host.prepend(tarjeta);
+    }
+
+    tarjeta.style.display = "block";
+    const c = window.calcularContadoresCruzadosImpactoUTEE();
+
+    tarjeta.innerHTML =
+      `<div class="panel-header">` +
+        `<span><i class="fas fa-hard-hat text-yellow"></i> PERFIL USAR TERRENO — CONTADORES CRUZADOS DE IMPACTO</span>` +
+        `<span style="font-size:0.72rem; color:var(--accent-green);">${c.eventosConImpacto} / ${c.totalEventos} REPORTE(S) CON IMPACTO</span>` +
+      `</div>` +
+      `<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px;">` +
+        `<div class="utee-compendio-stat">` +
+          `<span class="utee-compendio-stat-titulo">Vivos / Lesionados (Destino OK / Pend.)</span>` +
+          `<div class="utee-compendio-stat-valor text-yellow">${c.totalVivos} <small style="font-size:0.72rem; color:#cbd5e1;">(${c.vivosConDestino} OK / ${c.vivosSinDestino} Pend.)</small></div>` +
+        `</div>` +
+        `<div class="utee-compendio-stat">` +
+          `<span class="utee-compendio-stat-titulo">Fallecidos (NN Cod./Rasgos / Pend.)</span>` +
+          `<div class="utee-compendio-stat-valor text-red">${c.totalFallecidos} <small style="font-size:0.72rem; color:#cbd5e1;">(${c.fallecidosConRegistroNN} Reg. / ${c.fallecidosPendientesNN} Pend.)</small></div>` +
+        `</div>` +
+        `<div class="utee-compendio-stat">` +
+          `<span class="utee-compendio-stat-titulo">Damnificados Acumulados</span>` +
+          `<div class="utee-compendio-stat-valor">${c.totalDamnificados}</div>` +
+        `</div>` +
+        `<div class="utee-compendio-stat">` +
+          `<span class="utee-compendio-stat-titulo">Infraestructuras Afectadas</span>` +
+          `<div class="utee-compendio-stat-valor text-blue">${c.totalInfraestructuras}</div>` +
+        `</div>` +
+      `</div>`;
+  }
+
+  setTimeout(renderizarPanelUsarTerreno, 700);
+  setInterval(renderizarPanelUsarTerreno, 5000);
+})();
+</script>
+    <script id="uteeCambioInstantaneoMapaEventosReplieguePunto16">
+(function activarCambioInstantaneoMapaUTEE() {
+  if (window._uteeCambioInstantaneoMapaActivo) return;
+  window._uteeCambioInstantaneoMapaActivo = true;
+
+  let modoMapaActual = "eventos"; // "eventos" | "repliegue"
+  let grupoCapaRepliegue = null;
+  const capasEventosOcultas = [];
+
+  function obtenerMapaLeaflet() {
+    if (window.mapaUTEE && typeof window.mapaUTEE.eachLayer === "function") return window.mapaUTEE;
+    if (window.map && typeof window.map.eachLayer === "function") return window.map;
+    return null;
+  }
+
+  function asegurarCapaRepliegue(mapa) {
+    if (!mapa || typeof L === "undefined") return null;
+    if (grupoCapaRepliegue) return grupoCapaRepliegue;
+
+    grupoCapaRepliegue = L.layerGroup();
+
+    // Puntos de referencia de repliegue operativo si no existen capas propias previas
+    const puntosRepliegueBase = [
+      { nombre: "Punto de Repliegue Norte — REDI Capital", coords: [10.5061, -66.9146], detalle: "Zona abierta / Concentración y triage" },
+      { nombre: "Punto de Repliegue Centro — Aragua / Palo Negro", coords: [10.1750, -67.5650], detalle: "Área segura / Enlace logístico" },
+      { nombre: "Punto de Repliegue Oriente — Sucre / Cumaná", coords: [10.4539, -64.1826], detalle: "Punto de reunión / Apoyo USAR" },
+      { nombre: "Punto de Repliegue Occidente — Zulia / Maracaibo", coords: [10.6427, -71.6125], detalle: "Zona de resguardo / Reagrupamiento" }
+    ];
+
+    puntosRepliegueBase.forEach((pt) => {
+      const marcador = L.circleMarker(pt.coords, {
+        radius: 9,
+        color: "#00e676",
+        weight: 2,
+        fillColor: "#00e676",
+        fillOpacity: 0.35
+      });
+      marcador.bindTooltip(`<b>REPLIEGUE:</b> ${pt.nombre}<br><small>${pt.detalle}</small>`, {
+        direction: "top"
+      });
+      marcador.addTo(grupoCapaRepliegue);
+    });
+
+    return grupoCapaRepliegue;
+  }
+
+  function actualizarEstiloBotonesMapa() {
+    const btnEv = document.getElementById("btnModoMapaEventos");
+    const btnRep = document.getElementById("btnModoMapaRepliegue");
+
+    if (btnEv) {
+      const activo = modoMapaActual === "eventos";
+      btnEv.style.background = activo ? "rgba(0, 168, 255, 0.22)" : "var(--bg-card)";
+      btnEv.style.color = activo ? "var(--accent-blue)" : "var(--text-muted)";
+      btnEv.style.borderColor = activo ? "var(--accent-blue)" : "var(--border-color)";
+      btnEv.style.fontWeight = activo ? "700" : "600";
+    }
+
+    if (btnRep) {
+      const activo = modoMapaActual === "repliegue";
+      btnRep.style.background = activo ? "rgba(0, 230, 118, 0.20)" : "var(--bg-card)";
+      btnRep.style.color = activo ? "var(--accent-green)" : "var(--text-muted)";
+      btnRep.style.borderColor = activo ? "var(--accent-green)" : "var(--border-color)";
+      btnRep.style.fontWeight = activo ? "700" : "600";
+    }
+  }
+
+  window.cambiarModoMapaInstantaneoUTEE = function (modo = "eventos") {
+    const objetivo = String(modo || "").toLowerCase().trim() === "repliegue" ? "repliegue" : "eventos";
+    modoMapaActual = objetivo;
+
+    const mapa = obtenerMapaLeaflet();
+    if (mapa && typeof L !== "undefined") {
+      const capaRep = asegurarCapaRepliegue(mapa);
+
+      if (objetivo === "repliegue") {
+        // Ocultar temporalmente capas de marcadores de eventos y mostrar repliegue
+        mapa.eachLayer((layer) => {
+          if (!layer || layer === capaRep) return;
+          if (typeof layer.getLatLng === "function" && typeof mapa.removeLayer === "function") {
+            capasEventosOcultas.push(layer);
+            mapa.removeLayer(layer);
+          }
+        });
+        if (capaRep && !mapa.hasLayer(capaRep)) {
+          capaRep.addTo(mapa);
+        }
+      } else {
+        // Quitar capa de repliegue y restaurar marcadores de eventos al instante
+        if (capaRep && mapa.hasLayer(capaRep)) {
+          mapa.removeLayer(capaRep);
+        }
+        while (capasEventosOcultas.length) {
+          const cap = capasEventosOcultas.pop();
+          if (cap && typeof cap.addTo === "function") {
+            try { cap.addTo(mapa); } catch (_) {}
+          }
+        }
+      }
+    }
+
+    actualizarEstiloBotonesMapa();
+    return modoMapaActual;
+  };
+
+  function insertarDosBotonesConIcono() {
+    if (document.getElementById("uteeSelectorModoMapaInstantaneo")) return;
+
+    const contenedorMapa =
+      document.getElementById("map") ||
+      document.getElementById("mapaUTEE") ||
+      document.querySelector(".leaflet-container")?.parentElement ||
+      null;
+
+    if (!contenedorMapa || !contenedorMapa.parentElement) return;
+
+    const barra = document.createElement("div");
+    barra.id = "uteeSelectorModoMapaInstantaneo";
+    barra.style.cssText =
+      "display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;";
+
+    barra.innerHTML =
+      `<div style="display:flex; gap:8px; flex-wrap:wrap;">` +
+        `<button type="button" id="btnModoMapaEventos" class="btn-mini" onclick="window.cambiarModoMapaInstantaneoUTEE('eventos')" style="padding:7px 12px; font-size:0.76rem; display:inline-flex; align-items:center; gap:7px;">` +
+          `<i class="fas fa-map-marker-alt"></i> Mapa Eventos` +
+        `</button>` +
+        `<button type="button" id="btnModoMapaRepliegue" class="btn-mini" onclick="window.cambiarModoMapaInstantaneoUTEE('repliegue')" style="padding:7px 12px; font-size:0.76rem; display:inline-flex; align-items:center; gap:7px;">` +
+          `<i class="fas fa-shield-alt"></i> Mapa Repliegue` +
+        `</button>` +
+      `</div>`;
+
+    contenedorMapa.parentElement.insertBefore(barra, contenedorMapa);
+    actualizarEstiloBotonesMapa();
+  }
+
+  setTimeout(insertarDosBotonesConIcono, 700);
+  setInterval(insertarDosBotonesConIcono, 3000);
+})();
+</script>
+    <script id="uteeLimpiezaFuenteOficialYGeolocalizacionPunto17">
+(function activarLimpiezaFuenteOficialYGeoUTEE() {
+  if (window._uteeLimpiezaFuenteOficialYGeoActivo) return;
+  window._uteeLimpiezaFuenteOficialYGeoActivo = true;
+
+  const FUENTES_OFICIALES_VALIDAS = [
+    "funvisis",
+    "inameh",
+    "gdacs",
+    "glofas",
+    "usgs",
+    "emsc",
+    "globalquake",
+    "oms",
+    "who",
+    "ops",
+    "paho",
+    "nhc",
+    "noaa",
+    "utee",
+    "sala situacional",
+    "inparques",
+    "proteccion civil",
+    "protección civil",
+    "sen",
+    "redsalud"
+  ];
+
+  function normalizarGeoStr(v) {
+    return String(v || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .trim();
+  }
+
+  window.tieneFuenteOficialYGeolocalizacionUTEE = function (ev = {}) {
+    if (!ev || typeof ev !== "object") return false;
+
+    const fuenteNorm = normalizarGeoStr(ev.fuente || ev.source || ev.origen || "");
+    const esFuenteOficial = FUENTES_OFICIALES_VALIDAS.some((f) => fuenteNorm.includes(f));
+    if (!esFuenteOficial) return false;
+
+    const lat = Number(ev.lat);
+    const lon = Number(ev.lon);
+    const coordsValidas =
+      Number.isFinite(lat) &&
+      Number.isFinite(lon) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lon >= -180 &&
+      lon <= 180 &&
+      !(lat === 0 && lon === 0);
+
+    const ubicacionStr = String(ev.ubicacion || ev.lugar || "").trim();
+    const ubicacionValida =
+      ubicacionStr.length >= 3 &&
+      !/^(n\/a|sin ubicacion|sin ubicación|desconocida|no especificada|0, 0|nan, nan)$/i.test(ubicacionStr);
+
+    return coordsValidas && ubicacionValida;
+  };
+
+  function obtenerMapaLeaflet() {
+    if (window.mapaUTEE && typeof window.mapaUTEE.eachLayer === "function") return window.mapaUTEE;
+    if (window.map && typeof window.map.eachLayer === "function") return window.map;
+    return null;
+  }
+
+  window.limpiarEventosNoOficialesMapaYFeedUTEE = function () {
+    let removidos = 0;
+
+    // 1. Depurar arreglos en memoria del feed activo si existen
+    if (Array.isArray(window.bitacoraEventos)) {
+      const antes = window.bitacoraEventos.length;
+      const filtrados = window.bitacoraEventos.filter((ev) => window.tieneFuenteOficialYGeolocalizacionUTEE(ev));
+      if (filtrados.length !== antes) {
+        removidos += antes - filtrados.length;
+        window.bitacoraEventos.length = 0;
+        window.bitacoraEventos.push(...filtrados);
+      }
+    }
+
+    // 2. Retirar marcadores del mapa sin coordenadas válidas o sin coincidencia oficial
+    const mapa = obtenerMapaLeaflet();
+    if (mapa && typeof mapa.eachLayer === "function" && typeof mapa.removeLayer === "function") {
+      mapa.eachLayer((layer) => {
+        if (!layer || typeof layer.getLatLng !== "function") return;
+        const ll = layer.getLatLng();
+        const lat = Number(ll?.lat);
+        const lon = Number(ll?.lng);
+        const latLonOk =
+          Number.isFinite(lat) &&
+          Number.isFinite(lon) &&
+          lat >= -90 &&
+          lat <= 90 &&
+          lon >= -180 &&
+          lon <= 180 &&
+          !(lat === 0 && lon === 0);
+
+        if (!latLonOk) {
+          try {
+            mapa.removeLayer(layer);
+            removidos += 1;
+          } catch (_) {}
+        }
+      });
+    }
+
+    // 3. Ocultar tarjetas del feed si algún elemento HTML marcado carece de fuente oficial o geolocalización
+    document.querySelectorAll("[data-fuente-oficial='false'], [data-geo-valida='false']").forEach((el) => {
+      el.style.display = "none";
+      removidos += 1;
+    });
+
+    return removidos;
+  };
+
+  setTimeout(() => window.limpiarEventosNoOficialesMapaYFeedUTEE(), 900);
+  setInterval(() => window.limpiarEventosNoOficialesMapaYFeedUTEE(), 10000);
+})();
+</script>
 </body>
 </html>
