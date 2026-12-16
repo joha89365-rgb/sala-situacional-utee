@@ -6936,5 +6936,149 @@ if (!coords) {
   setInterval(renderizarTablaInsarag, 15000);
 })();
 </script>
+    <script id="uteeFuncionesSeparadasCompendio">
+(function activarFuncionesPorSeparadoCompendioUTEE() {
+  if (window._uteeFuncionesSeparadasCompendioActivo) return;
+  window._uteeFuncionesSeparadasCompendioActivo = true;
+
+  const CONFIG_PERIODOS_INSARAG = {
+    semanal: {
+      key: "semanal",
+      dias: 7,
+      tituloMenu: "Compendio Semanal (7d)",
+      etiquetaBadge: "SEGUIMIENTO TÁCTICO SEMANAL (7 DÍAS)",
+      sufijoArchivo: "Semanal_7d"
+    },
+    mensual: {
+      key: "mensual",
+      dias: 30,
+      tituloMenu: "Compendio Mensual (30d)",
+      etiquetaBadge: "CONSOLIDADO OPERATIVO MENSUAL (30 DÍAS)",
+      sufijoArchivo: "Mensual_30d"
+    },
+    anual: {
+      key: "anual",
+      dias: 365,
+      tituloMenu: "Compendio Anual (365d)",
+      etiquetaBadge: "HISTÓRICO Y BALANCE ANUAL (365 DÍAS)",
+      sufijoArchivo: "Anual_365d"
+    }
+  };
+
+  let periodoSeleccionadoIndependiente = "mensual";
+
+  function normalizarClavePeriodo(p) {
+    const k = String(p || "").toLowerCase().trim();
+    return CONFIG_PERIODOS_INSARAG[k] ? k : "mensual";
+  }
+
+  function marcarEstadoVisualPeriodo(clave) {
+    const cfg = CONFIG_PERIODOS_INSARAG[clave];
+    ["semanal", "mensual", "anual"].forEach((k) => {
+      const linkMenu = document.getElementById("navCompendio_" + k);
+      if (linkMenu) {
+        linkMenu.classList.toggle("active", k === clave);
+      }
+      const btnPanel = document.getElementById("btnIndependiente_" + k);
+      if (btnPanel) {
+        const esSel = k === clave;
+        btnPanel.style.background = esSel ? "rgba(0, 168, 255, 0.35)" : "";
+        btnPanel.style.color = esSel ? "#ffffff" : "";
+        btnPanel.style.borderColor = esSel ? "#00a8ff" : "";
+      }
+    });
+
+    const badge = document.getElementById("insaragResumenPeriodoBadge");
+    if (badge && typeof window.construirFilasCompendioINSARAG === "function") {
+      const filas = window.construirFilasCompendioINSARAG(clave);
+      badge.innerText = `${cfg.etiquetaBadge} • ${filas.length} REGISTRO(S) • INSARAG`;
+    }
+  }
+
+  function asegurarBotonesIndependientesEnPanel() {
+    const panel = document.getElementById("panelCompendioInsaragControles");
+    if (!panel || document.getElementById("barraBotonesIndependientesCompendio")) return;
+
+    const contenedorBotones = panel.querySelector("div[style*='display:flex']");
+    if (!contenedorBotones) return;
+
+    contenedorBotones.id = "barraBotonesIndependientesCompendio";
+    contenedorBotones.innerHTML =
+      `<button type="button" class="btn-mini" id="btnIndependiente_semanal" onclick="window.ejecutarCompendioSemanal()"><i class="fas fa-calendar-week"></i> Semanal (7d)</button>` +
+      `<button type="button" class="btn-mini" id="btnIndependiente_mensual" onclick="window.ejecutarCompendioMensual()"><i class="fas fa-calendar-alt"></i> Mensual (30d)</button>` +
+      `<button type="button" class="btn-mini" id="btnIndependiente_anual" onclick="window.ejecutarCompendioAnual()"><i class="fas fa-calendar"></i> Anual (365d)</button>` +
+      `<button type="button" class="btn-mini" id="btnExportarCompendioActivo" style="border-color:var(--accent-green); color:var(--accent-green);" onclick="window.exportarCompendioExcelUTEE(window.obtenerPeriodoInsaragActual())"><i class="fas fa-file-excel"></i> Exportar Excel (.xls)</button>`;
+  }
+
+  function ejecutarAccionPeriodo(clave) {
+    const k = normalizarClavePeriodo(clave);
+    periodoSeleccionadoIndependiente = k;
+
+    document.querySelectorAll(".view-section").forEach((s) => {
+      s.classList.remove("active-view");
+      s.style.display = "none";
+    });
+    const vistaComp = document.getElementById("viewCompendio");
+    if (vistaComp) {
+      vistaComp.classList.add("active-view");
+      vistaComp.style.display = "block";
+    }
+    const kpi = document.getElementById("kpiBarraFija");
+    if (kpi) kpi.style.display = "none";
+
+    if (typeof window.seleccionarPeriodoInsarag === "function") {
+      window.seleccionarPeriodoInsarag(k);
+    }
+    asegurarBotonesIndependientesEnPanel();
+    marcarEstadoVisualPeriodo(k);
+  }
+
+  window.ejecutarCompendioSemanal = function () { ejecutarAccionPeriodo("semanal"); };
+  window.ejecutarCompendioMensual = function () { ejecutarAccionPeriodo("mensual"); };
+  window.ejecutarCompendioAnual   = function () { ejecutarAccionPeriodo("anual"); };
+
+  window.obtenerPeriodoInsaragActual = function () {
+    return periodoSeleccionadoIndependiente;
+  };
+
+  window.seleccionarPeriodoInsarag = function (periodo = "mensual") {
+    periodoSeleccionadoIndependiente = normalizarClavePeriodo(periodo);
+    asegurarBotonesIndependientesEnPanel();
+    marcarEstadoVisualPeriodo(periodoSeleccionadoIndependiente);
+  };
+
+  // Enlazar cada botón del menú lateral a su función propia
+  function enlazarMenuLateralPorSeparado() {
+    const mapaEnlaces = {
+      navCompendio_semanal: window.ejecutarCompendioSemanal,
+      navCompendio_mensual: window.ejecutarCompendioMensual,
+      navCompendio_anual:   window.ejecutarCompendioAnual
+    };
+
+    Object.entries(mapaEnlaces).forEach(([idEnlace, fnAccion]) => {
+      const el = document.getElementById(idEnlace);
+      if (!el || el.dataset.fnSeparada === "1") return;
+      el.dataset.fnSeparada = "1";
+      el.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        fnAccion();
+      }, true);
+    });
+  }
+
+  setTimeout(() => {
+    enlazarMenuLateralPorSeparado();
+    asegurarBotonesIndependientesEnPanel();
+    marcarEstadoVisualPeriodo(periodoSeleccionadoIndependiente);
+  }, 650);
+
+  setInterval(() => {
+    enlazarMenuLateralPorSeparado();
+    asegurarBotonesIndependientesEnPanel();
+    marcarEstadoVisualPeriodo(periodoSeleccionadoIndependiente);
+  }, 3000);
+})();
+</script>
 </body>
 </html>
