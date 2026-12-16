@@ -628,24 +628,6 @@
     </div>
 </section>
 
-        <div class="panel-box">
-            <div class="panel-header">
-                <span><i class="fab fa-x-twitter text-blue"></i> MONITOREO X (TWITTER)</span>
-                <span style="font-size: 0.68rem; color: var(--accent-blue);">LATERAL PC</span>
-            </div>
-            <div style="max-height: 420px; overflow-y: auto; border-radius: 8px; background: #070d1a; border: 1px solid var(--border-color); padding: 8px;">
-                <a class="twitter-timeline"
-                   data-lang="es"
-                   data-height="390"
-                   data-theme="dark"
-                   href="https://twitter.com/FUNVISIS?ref_src=twsrc%5Etfw">
-                    Cargando publicaciones oficiales de @FUNVISIS...
-                </a>
-            </div>
-        </div>
-    </div>
-</section>
-
             <section class="cronologia-diaria-stack">
                 <div class="calendario-lineal-barra">
                     <button type="button" class="btn-mini" onclick="desplazarVentanaCalendario(-7)" title="Semana anterior">◀</button>
@@ -4887,7 +4869,7 @@ window.addEventListener("DOMContentLoaded", async () => {
             cintillo.style.display = "none";
         }
 
-        const formCol = document.getElementById("tituloFormInventario")?.parentElement;
+      const formCol = document.getElementById("tituloFormInventario")?.parentElement;
         const thAcciones = vInv.querySelector("thead th:last-child");
         if (!es2do) {
             if (formCol) { formCol.removeAttribute("data-utee-ro-hidden"); formCol.style.display = ""; }
@@ -4903,6 +4885,178 @@ window.addEventListener("DOMContentLoaded", async () => {
         });
         vInv.querySelectorAll("input, select, textarea").forEach(c => {
             if (!esInputBusqueda(c)) c.setAttribute("data-utee-ro-hidden", "1");
+        });
+    }
+
+    (function activarLimpiezaTotalSesionYCamposUTEE() {
+        if (window._uteeLimpiezaTotalSesionActivo) return;
+        window._uteeLimpiezaTotalSesionActivo = true;
+
+        const CLAVES_SESSION_STORAGE = [
+            "utee_sesion_activa_v4",
+            "utee_sesion_inicio_ms_v1"
+        ];
+
+        const PREFIJOS_LOCAL_STORAGE_SESION = [
+            "utee_sesion_",
+            "utee_auth_",
+            "utee_usuario_activo"
+        ];
+
+        const IDS_CAMPOS_ACCESO = [
+            "loginUteeClave",
+            "loginUteeJerarquia",
+            "loginUteeCedula",
+            "loginUteeNombres",
+            "loginUteeApellidos",
+            "modalNombres",
+            "modalApellidos",
+            "modalJerarquia",
+            "modalPassword"
+        ];
+
+        function aplicarAtributosSinAutocompletado() {
+            IDS_CAMPOS_ACCESO.forEach((id) => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.setAttribute("autocomplete", el.type === "password" ? "new-password" : "off");
+                el.setAttribute("autocorrect", "off");
+                el.setAttribute("autocapitalize", "off");
+                el.setAttribute("spellcheck", "false");
+                if (!el.dataset.uteeRandomName) {
+                    el.dataset.uteeRandomName = "utee_fld_" + Math.random().toString(36).slice(2, 9);
+                    el.setAttribute("name", el.dataset.uteeRandomName);
+                }
+            });
+        }
+
+        function purgarAlmacenamientoSesion() {
+            CLAVES_SESSION_STORAGE.forEach((clave) => {
+                try { sessionStorage.removeItem(clave); } catch (_) {}
+                try { localStorage.removeItem(clave); } catch (_) {}
+            });
+
+            try {
+                Object.keys(localStorage).forEach((clave) => {
+                    const k = String(clave || "").toLowerCase();
+                    if (PREFIJOS_LOCAL_STORAGE_SESION.some((p) => k.startsWith(p))) {
+                        localStorage.removeItem(clave);
+                    }
+                });
+            } catch (_) {}
+
+            try {
+                Object.keys(sessionStorage).forEach((clave) => {
+                    const k = String(clave || "").toLowerCase();
+                    if (PREFIJOS_LOCAL_STORAGE_SESION.some((p) => k.startsWith(p))) {
+                        sessionStorage.removeItem(clave);
+                    }
+                });
+            } catch (_) {}
+        }
+
+        function vaciarTodosLosCamposAcceso() {
+            aplicarAtributosSinAutocompletado();
+            IDS_CAMPOS_ACCESO.forEach((id) => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.value = "";
+                    if (el.tagName === "INPUT") el.defaultValue = "";
+                }
+            });
+            const err = document.getElementById("loginUteeError");
+            if (err) err.textContent = "";
+        }
+
+        window.limpiarEstadoSesionYCamposUTEE = function (mostrarOverlay = false) {
+            purgarAlmacenamientoSesion();
+            vaciarTodosLosCamposAcceso();
+
+            try {
+                if (typeof perfilSesion === "object" && perfilSesion) {
+                    perfilSesion.nombres = "";
+                    perfilSesion.apellidos = "";
+                    perfilSesion.jerarquia = "";
+                    perfilSesion.cedula = "";
+                }
+            } catch (_) {}
+
+            if (mostrarOverlay) {
+                const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+                if (ov) ov.style.display = "flex";
+            }
+        };
+
+        function ejecutarEstadoInicialLimpio() {
+            aplicarAtributosSinAutocompletado();
+            const tieneSesionTab = Boolean(sessionStorage.getItem("utee_sesion_activa_v4"));
+            if (!tieneSesionTab) {
+                window.limpiarEstadoSesionYCamposUTEE(true);
+            } else {
+                vaciarTodosLosCamposAcceso();
+            }
+        }
+
+        if (document.readyState === "loading") {
+            window.addEventListener("DOMContentLoaded", ejecutarEstadoInicialLimpio);
+        } else {
+            ejecutarEstadoInicialLimpio();
+        }
+
+        const obs = new MutationObserver(() => {
+            const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+            if (ov && getComputedStyle(ov).display !== "none") {
+                aplicarAtributosSinAutocompletado();
+            }
+        });
+        obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
+
+        document.addEventListener("click", (e) => {
+            const btn = e.target.closest?.("button");
+            if (!btn) return;
+            const txt = (btn.textContent || "").toLowerCase();
+            if (txt.includes("cerrar sesión") || txt.includes("cambiar usuario")) {
+                setTimeout(() => {
+                    purgarAlmacenamientoSesion();
+                    vaciarTodosLosCamposAcceso();
+                }, 30);
+            }
+        }, true);
+    })();
+
+    // Limpiar campos y bloquear autocompletado al abrir/cargar la app o mostrar la pantalla de acceso
+    window.addEventListener("DOMContentLoaded", () => {
+        aplicarAtributosSinAutocompletado();
+        const tieneSesionTab = Boolean(sessionStorage.getItem("utee_sesion_activa_v4"));
+        if (!tieneSesionTab) {
+            window.limpiarEstadoSesionYCamposUTEE(true);
+        } else {
+            vaciarTodosLosCamposAcceso();
+        }
+    });
+
+    // Observar cuando aparece el overlay de acceso/relevo para garantizar que sus campos estén limpios
+    const obs = new MutationObserver(() => {
+        const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+        if (ov && getComputedStyle(ov).display !== "none") {
+            aplicarAtributosSinAutocompletado();
+        }
+    });
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
+
+    // Reforzar cierre de sesión en botones de salir/cambiar usuario
+    document.addEventListener("click", (e) => {
+        const btn = e.target.closest?.("button");
+        if (!btn) return;
+        const txt = (btn.textContent || "").toLowerCase();
+        if (txt.includes("cerrar sesión") || txt.includes("cambiar usuario")) {
+            setTimeout(() => {
+                purgarAlmacenamientoSesion();
+                vaciarTodosLosCamposAcceso();
+            }, 30);
+        }
+    }, true);
+})();    
         });
     }
 
