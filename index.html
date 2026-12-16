@@ -7898,7 +7898,7 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
     return enviadoAlgunaParte;
   };
 
- window.enviarCompendioActualTelegramUTEE = async function () {
+window.enviarCompendioActualTelegramUTEE = async function () {
     const btn = document.getElementById("btnEnviarCompendioTelegramTexto");
     const txtOrig = btn ? btn.innerHTML : "";
     try {
@@ -7909,13 +7909,102 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
 
       const periodo = typeof window.obtenerPeriodoInsaragActual === "function"
         ? window.obtenerPeriodoInsaragActual()
-        : "mensual";
+        : "semanal";
       const ambito = typeof window.obtenerAmbitoCompendioActual === "function"
         ? window.obtenerAmbitoCompendioActual()
         : "TODOS";
-      const filas = typeof window.construirFilasCompendioINSARAG === "function"
+
+      const diasVentana = periodo === "anual" ? 365 : (periodo === "mensual" ? 30 : 7);
+      const corteMs = Date.now() - diasVentana * 24 * 60 * 60 * 1000;
+
+      const filasBase = typeof window.construirFilasCompendioINSARAG === "function"
         ? window.construirFilasCompendioINSARAG(periodo, ambito)
         : [];
+
+      const leerLista = (clave) => {
+        try {
+          const raw = JSON.parse(localStorage.getItem(clave) || "[]");
+          return Array.isArray(raw) ? raw : [];
+        } catch (_) {
+          return [];
+        }
+      };
+
+      const crudos = [
+        ...(Array.isArray(window.bitacoraEventos) ? window.bitacoraEventos : []),
+        ...leerLista("utee_eventos_vigentes_v1"),
+        ...leerLista("utee_compendio_historico_permanente_v2")
+      ];
+
+      const esIntEvento = (ev) => {
+        const amb = String(ev?.ambito || "").trim().toLowerCase();
+        const ubi = String(ev?.ubicacion || "").trim().toLowerCase();
+        const fnt = String(ev?.fuente || "").trim().toLowerCase();
+        if (amb === "internacional" || /^int\b/.test(amb) || /^internacional\b/.test(ubi)) return true;
+        if (/\bvenezuela\b/.test(ubi) || amb === "nacional" || /^nac\b/.test(amb)) return false;
+        return ["usgs", "emsc", "globalquake", "gdacs", "volcanodiscovery", "oms", "who", "ops", "paho", "nhc", "noaa", "eonet"]
+          .some((k) => fnt.includes(k));
+      };
+
+      const filasMap = new Map();
+      const agregarFila = (f, idx) => {
+        const tit = String(f["Evento / Título"] || f.titulo || "").trim();
+        const ubi = String(f["Ubicación"] || f.ubicacion || "").trim();
+        if (!tit && !ubi) return;
+        const clave = `${tit.toLowerCase()}|${ubi.toLowerCase()}`;
+        if (!filasMap.has(clave)) {
+          filasMap.set(clave, {
+            "N° Reporte": f["N° Reporte"] || (filasMap.size + idx + 1),
+            "Clasificación": f["Clasificación"] || periodo.toUpperCase(),
+            "Ámbito": f["Ámbito"] || "INTERNACIONAL",
+            "Categoría": f["Categoría"] || f.categoria || "EVENTO",
+            "Nivel Alerta": f["Nivel Alerta"] || f.nivel || "AMARILLA",
+            "Evento / Título": tit || "Evento",
+            "Ubicación": ubi || "Monitoreo Global",
+            "Coordenadas WGS84": f["Coordenadas WGS84"] || f.coordenadas || "",
+            "Latitud": f.Latitud ?? f.lat ?? "",
+            "Longitud": f.Longitud ?? f.lon ?? "",
+            "Hora Local (HLV)": f["Hora Local (HLV)"] || "",
+            "Hora Universal (UTC)": f["Hora Universal (UTC)"] || "",
+            "Fuente": f["Fuente"] || f.fuente || "Sala Situacional UTEE",
+            "Lesionados / Vivos": Number(f["Lesionados / Vivos"] ?? f.lesionados ?? 0),
+            "Destino Vivos": f["Destino Vivos"] || "N/A",
+            "Fallecidos": Number(f["Fallecidos"] ?? f.fallecidos ?? 0),
+            "Identificación / NN Fallecidos": f["Identificación / NN Fallecidos"] || "N/A",
+            "Damnificados": Number(f["Damnificados"] ?? f.damnificados ?? 0),
+            "Infraestructuras": Number(f["Infraestructuras"] ?? f.infraestructuras ?? 0)
+          });
+        }
+      };
+
+      filasBase.forEach((f, idx) => agregarFila(f, idx));
+
+      if (ambito !== "NACIONAL") {
+        crudos.forEach((ev, idx) => {
+          const ts = Number(ev?.timestampMs || (ev?.timestamp ? Number(ev.timestamp) * 1000 : Date.now()));
+          if (ts < corteMs) return;
+          if (!esIntEvento(ev)) return;
+          agregarFila({
+            "N° Reporte": filasMap.size + idx + 1,
+            "Clasificación": periodo.toUpperCase(),
+            "Ámbito": "INTERNACIONAL",
+            "Categoría": ev.categoria || "EVENTO",
+            "Nivel Alerta": ev.nivel || "AMARILLA",
+            "Evento / Título": ev.titulo || ev.categoria || "Evento Internacional",
+            "Ubicación": ev.ubicacion || "Monitoreo Internacional",
+            "Coordenadas WGS84": ev.coordenadas || ((ev.lat != null && ev.lon != null) ? `${ev.lat}, ${ev.lon}` : ""),
+            "Latitud": ev.lat ?? "",
+            "Longitud": ev.lon ?? "",
+            "Fuente": ev.fuente || "Monitoreo Internacional",
+            "Lesionados / Vivos": Number(ev.lesionados || 0),
+            "Fallecidos": Number(ev.fallecidos || 0),
+            "Damnificados": Number(ev.damnificados || 0),
+            "Infraestructuras": Number(ev.infraestructuras || 0)
+          }, idx);
+        });
+      }
+
+      const filas = Array.from(filasMap.values());
 
       const resp = await fetch("/api/compendio-telegram-archivo", {
         method: "POST",
@@ -7928,6 +8017,27 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
           filas
         })
       });
+
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok && data.telegram_ok) {
+        const cantInt = filas.filter((x) => String(x["Ámbito"] || "").toUpperCase().includes("INTERNACIONAL")).length;
+        alert(`✅ Documento Excel (.xlsx) enviado a Telegram (${filas.length} registro(s) • ${cantInt} internacional(es)).`);
+        return true;
+      } else {
+        const err = data.error || data.detail || `HTTP ${resp.status}`;
+        alert(`⚠️ No se pudo enviar el documento a Telegram: ${err}`);
+        return false;
+      }
+    } catch (e) {
+      alert(`⚠️ Error de red al enviar documento a Telegram: ${e.message || e}`);
+      return false;
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = txtOrig || `<i class="fab fa-telegram-plane"></i> Enviar Documento a Telegram (.xlsx)`;
+      }
+    }
+  };
 
       const data = await resp.json().catch(() => ({}));
       if (resp.ok && data.telegram_ok) {
