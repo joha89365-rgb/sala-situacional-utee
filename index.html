@@ -5255,24 +5255,59 @@ window.addEventListener("DOMContentLoaded", async () => {
         };
     }
 
-    // Sobreescribir ubicarAlertaEnMapa para usar siempre los iconos Font Awesome y mostrar internacionales 2 min
+    // Sobreescribir ubicarAlertaEnMapa para volar a la geolocalización y abrir la etiqueta 1 minuto en pantalla
     ubicarAlertaEnMapa = window.ubicarAlertaEnMapa = function(lat, lon, titulo, subtitulo, categoria = "SISMO", ambito = "Nacional") {
         const m = obtenerMapa();
         const la = Number(lat), lo = Number(lon);
         if (!m || !Number.isFinite(la) || !Number.isFinite(lo)) return;
         pintarPinesEnMapa();
 
-        const esInt = /^int/i.test(String(ambito || "")) || /^internacional/i.test(String(subtitulo || ""));
-        if (esInt) {
-            const stMap = document.getElementById("mapStatus");
-            if (stMap) { stMap.innerText = "● EVENTO INTERNACIONAL (2 MIN)"; stMap.style.color = "var(--accent-yellow)"; }
-            try { m.invalidateSize(); m.flyTo([la, lo], 5, { duration: 1.0 }); } catch (_) {}
-            if (timerVistaInternacional) clearTimeout(timerVistaInternacional);
-            timerVistaInternacional = setTimeout(() => {
-                timerVistaInternacional = null;
-                if (typeof window.volverMapaAVenezuela === "function") window.volverMapaAVenezuela();
-            }, 120000);
+        const esNac = /^nac/i.test(String(ambito || "")) || (/\bvenezuela\b/i.test(String(subtitulo || "")) && !/^internacional/i.test(String(subtitulo || "")));
+        const cat = obtenerCategoriaCanon({ categoria, titulo });
+        const evFoco = {
+            ...(metaDisparoTemp || {}),
+            titulo: titulo || (metaDisparoTemp?.titulo) || cat,
+            ubicacion: subtitulo || (metaDisparoTemp?.ubicacion) || (esNac ? "Venezuela" : "Monitoreo Internacional"),
+            categoria: cat,
+            ambito: esNac ? "Nacional" : "Internacional",
+            coordenadas: `${la.toFixed(4)}, ${lo.toFixed(4)}`,
+            timestampMs: Date.now()
+        };
+
+        if (pinSeleccionadoMapa) {
+            try { m.removeLayer(pinSeleccionadoMapa); } catch (_) {}
+            pinSeleccionadoMapa = null;
         }
+
+        pinSeleccionadoMapa = L.marker([la, lo], { icon: crearIconoBotonEvento(cat, esNac, true) }).addTo(m);
+        pinSeleccionadoMapa.bindPopup(construirEtiquetaPuntual(evFoco, la, lo), { maxWidth: 325 });
+
+        const stMap = document.getElementById("mapStatus");
+        if (stMap) {
+            stMap.innerText = esNac ? "● FOCO REPORTE NACIONAL (1 MIN)" : "● FOCO EVENTO INTERNACIONAL (1 MIN)";
+            stMap.style.color = "var(--accent-yellow)";
+        }
+
+        try {
+            m.invalidateSize();
+            m.flyTo([la, lo], esNac ? 9 : 5, { duration: 0.9 });
+            setTimeout(() => {
+                try { pinSeleccionadoMapa?.openPopup(); } catch (_) {}
+            }, 950);
+        } catch (_) {}
+
+        if (timerVistaInternacional) clearTimeout(timerVistaInternacional);
+        timerVistaInternacional = setTimeout(() => {
+            timerVistaInternacional = null;
+            if (pinSeleccionadoMapa) {
+                try { pinSeleccionadoMapa.closePopup(); } catch (_) {}
+                try { m.removeLayer(pinSeleccionadoMapa); } catch (_) {}
+                pinSeleccionadoMapa = null;
+            }
+            if (typeof window.volverMapaAVenezuela === "function") {
+                window.volverMapaAVenezuela();
+            }
+        }, 60000);
     };
 
     function resolverCoordsLocal(ev = {}) {
