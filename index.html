@@ -6384,9 +6384,43 @@ if (!coords) {
 </script>
 
 <script id="uteeCompendioInsaragExcelPC">
-(function activarCompendioInsaragExcelPC() {
-  if (window._uteeCompendioInsaragExcelPCActivo) return;
-  window._uteeCompendioInsaragExcelPCActivo = true;
+(function activarCompendioInsaragUnificadoUTEE() {
+  if (window._uteeCompendioInsaragUnificadoActivo) return;
+  window._uteeCompendioInsaragUnificadoActivo = true;
+
+  const CONFIG_PERIODOS = {
+    semanal: {
+      key: "semanal",
+      dias: 7,
+      tituloMenu: "Compendio Semanal (7d)",
+      clasificacion: "SEMANAL (7D • GUARDIA Y NOVEDADES)",
+      descripcion: "Reportes de los últimos 7 días clasificados para control semanal de guardia.",
+      sufijo: "Semanal_7d"
+    },
+    mensual: {
+      key: "mensual",
+      dias: 30,
+      tituloMenu: "Compendio Mensual (30d)",
+      clasificacion: "MENSUAL (30D • CONSOLIDADO OPERATIVO)",
+      descripcion: "Reportes de los últimos 30 días clasificados para balance operativo mensual.",
+      sufijo: "Mensual_30d"
+    },
+    anual: {
+      key: "anual",
+      dias: 365,
+      tituloMenu: "Compendio Anual (365d)",
+      clasificacion: "ANUAL (365D • HISTÓRICO Y BALANCE ANUAL)",
+      descripcion: "Reportes de los últimos 365 días clasificados para consolidado histórico anual.",
+      sufijo: "Anual_365d"
+    }
+  };
+
+  let periodoActivo = "mensual";
+
+  function normalizarPeriodo(p) {
+    const k = String(p || "").toLowerCase().trim();
+    return CONFIG_PERIODOS[k] ? k : "mensual";
+  }
 
   function formatearHorasInsarag(ts) {
     const fecha = ts ? new Date(Number(ts) > 1e12 ? Number(ts) : Number(ts) * 1000) : new Date();
@@ -6406,271 +6440,21 @@ if (!coords) {
   }
 
   function obtenerRegistrosBaseCompendio() {
-    if (Array.isArray(window.bitacoraEventos) && window.bitacoraEventos.length) {
-      return window.bitacoraEventos;
-    }
-    try {
-      const guardados = JSON.parse(localStorage.getItem("utee_eventos_vigentes_v1") || "[]");
-      if (Array.isArray(guardados) && guardados.length) return guardados;
-    } catch (_) {}
-    return [];
-  }
-
-  window.construirFilasCompendioINSARAG = function (periodo = "mensual") {
-    const ahora = Date.now();
-    const diasLimite = periodo === "semanal" ? 7 : periodo === "anual" ? 365 : 30;
-    const corteMs = ahora - diasLimite * 24 * 60 * 60 * 1000;
-
-    return obtenerRegistrosBaseCompendio()
-      .filter((ev) => {
-        const tsMs = ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : ahora);
-        return tsMs >= corteMs;
-      })
-      .map((ev, idx) => {
-        const horas = formatearHorasInsarag(ev.timestampMs || ev.timestamp);
-        const esNac = typeof window.esEventoNacionalEstrictoUTEE === "function"
-          ? window.esEventoNacionalEstrictoUTEE(ev)
-          : String(ev.ubicacion || "").toLowerCase().includes("venezuela");
-        const lat = ev.lat !== undefined && ev.lat !== null && ev.lat !== "" ? Number(ev.lat).toFixed(4) : "N/D";
-        const lon = ev.lon !== undefined && ev.lon !== null && ev.lon !== "" ? Number(ev.lon).toFixed(4) : "N/D";
-        const vivosDestino = ev.destinoVivos || ev.destino || (Number(ev.lesionados || 0) > 0 ? "Pendiente de asignar (Refugio / REDSALUD / PCA / Reunificado)" : "N/A");
-        const fallecidoDetalle = Number(ev.fallecidos || 0) > 0
-          ? (ev.codigoFallecido || ev.rasgosFallecido || "NN-SECTOR / Rasgos por registrar")
-          : "N/A";
-
-        return {
-          "Item": idx + 1,
-          "Ámbito": esNac ? "NACIONAL (VE)" : "INTERNACIONAL",
-          "Categoría": ev.categoria || "EVENTO",
-          "Nivel Alerta": ev.nivel || "AMARILLA",
-          "Evento / Título": ev.titulo || "Sin título",
-          "Ubicación": ev.ubicacion || "No especificada",
-          "Coordenadas WGS84": `${lat}, ${lon}`,
-          "Hora Local (HLV)": horas.hlv,
-          "Hora Universal (UTC)": horas.utc,
-          "Fuente": ev.fuente || "UTEE Sala Situacional",
-          "Lesionados / Vivos": Number(ev.lesionados || 0),
-          "Destino Vivos": vivosDestino,
-          "Fallecidos": Number(ev.fallecidos || 0),
-          "Identificación / NN Fallecidos": fallecidoDetalle,
-          "Damnificados": Number(ev.damnificados || 0),
-          "Infraestructuras": Number(ev.infraestructuras || 0)
-        };
-      });
-  };
-
- window.exportarCompendioExcelUTEE = async function (periodo = "mensual") {
-    const filas = window.construirFilasCompendioINSARAG(periodo);
-    const fechaEtiqueta = new Date().toISOString().slice(0, 10);
-
-    try {
-      const resp = await fetch(`/api/compendio/exportar?periodo=${encodeURIComponent(periodo)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ periodo, formato: "xlsx", formatoInsarag: true, registros: filas })
-      });
-      if (resp.ok) {
-        const blob = await resp.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `Compendio_INSARAG_UTEE_${periodo}_${fechaEtiqueta}.xlsx`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-        return true;
-      }
-    } catch (_) {}
-
-  const headers = filas.length
-      ? Object.keys(filas[0])
-      : ["Item", "Ámbito", "Categoría", "Nivel Alerta", "Evento / Título", "Ubicación", "Hora Local (HLV)", "Hora Universal (UTC)"];
-
-    const escHtml = (v) => String(v ?? "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-
-    const thHtml = headers.map(h =>
-      `<th style="background:#0f294a;color:#ffffff;font-weight:bold;border:1px solid #1e3a5f;padding:8px;text-align:left;">${escHtml(h)}</th>`
-    ).join("");
-
-    const trHtml = filas.map((f, i) => {
-      const bg = i % 2 === 0 ? "#ffffff" : "#f4f7fb";
-      return `<tr>` + headers.map(h =>
-        `<td style="background:${bg};color:#111827;border:1px solid #cbd5e1;padding:6px 8px;vertical-align:top;">${escHtml(f[h])}</td>`
-      ).join("") + `</tr>`;
-    }).join("");
-
-    const tablaHtml = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office"
-            xmlns:x="urn:schemas-microsoft-com:office:excel"
-            xmlns="http://www.w3.org/TR/REC-html40">
-      <head><meta charset="UTF-8"></head>
-      <body>
-        <table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt;">
-          <thead><tr>${thHtml}</tr></thead>
-          <tbody>${trHtml}</tbody>
-        </table>
-      </body>
-      </html>`;
-
-    const blobXls = new Blob(["\uFEFF" + tablaHtml], { type: "application/vnd.ms-excel;charset=utf-8;" });
-    const urlXls = URL.createObjectURL(blobXls);
-    const link = document.createElement("a");
-    link.href = urlXls;
-    link.download = `Compendio_INSARAG_UTEE_${periodo}_${fechaEtiqueta}.xls`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(urlXls);
-    return true;
-    }
-  };
-})();
-</script>
-
-<script id="uteeCompendioMenuLateral">
-(function activarCompendioEnMenuLateralUTEE() {
-  if (window._uteeCompendioMenuLateralActivo) return;
-  window._uteeCompendioMenuLateralActivo = true;
-
-  function insertarBotonesCompendioSidebar() {
-    const navComp = document.getElementById("navCompendio");
-    const liComp = navComp ? navComp.closest("li") : null;
-    if (!liComp || !liComp.parentElement || document.getElementById("liCompendioSemanal")) return;
-
-    const periodos = [
-      { id: "liCompendioSemanal", key: "semanal", texto: "Compendio Semanal (7d)", icono: "fa-calendar-week" },
-      { id: "liCompendioMensual", key: "mensual", texto: "Compendio Mensual (30d)", icono: "fa-calendar-alt" },
-      { id: "liCompendioAnual",   key: "anual",   texto: "Compendio Anual (365d)", icono: "fa-calendar" }
-    ];
-
-    let referencia = liComp;
-    periodos.forEach((p) => {
-      const li = document.createElement("li");
-      li.id = p.id;
-      const a = document.createElement("a");
-      a.className = "nav-item";
-      a.id = "navCompendio_" + p.key;
-      a.innerHTML = `<span class="nav-item-left"><i class="fas ${p.icono}"></i> ${p.texto}</span>`;
-      a.onclick = function () {
-        document.querySelectorAll(".nav-menu .nav-item").forEach((el) => el.classList.remove("active"));
-        a.classList.add("active");
-        if (typeof window.cambiarVista === "function") {
-          window.cambiarVista("compendio");
-        }
-        if (typeof window.seleccionarPeriodoInsarag === "function") {
-          window.seleccionarPeriodoInsarag(p.key);
-        }
-      };
-      li.appendChild(a);
-      referencia.insertAdjacentElement("afterend", li);
-      referencia = li;
-    });
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", insertarBotonesCompendioSidebar);
-  } else {
-    insertarBotonesCompendioSidebar();
-  }
-  setTimeout(insertarBotonesCompendioSidebar, 500);
-})();
-</script>
-    <style id="uteeCompendioInsaragFinalEstilo">
-  #navArchivarMes,
-  #navCompendio,
-  #liArchivarMes,
-  #liCompendio {
-    display: none !important;
-  }
-  #liCompendioSemanal .nav-item,
-  #liCompendioMensual .nav-item,
-  #liCompendioAnual .nav-item {
-    color: #e2e8f0 !important;
-    background: rgba(15, 23, 42, 0.9) !important;
-    border: 1px solid rgba(56, 189, 248, 0.3) !important;
-    opacity: 1 !important;
-    visibility: visible !important;
-  }
-  #liCompendioSemanal .nav-item:hover,
-  #liCompendioMensual .nav-item:hover,
-  #liCompendioAnual .nav-item:hover,
-  #liCompendioSemanal .nav-item.active,
-  #liCompendioMensual .nav-item.active,
-  #liCompendioAnual .nav-item.active {
-    color: #ffffff !important;
-    background: rgba(0, 168, 255, 0.28) !important;
-    border-color: #00a8ff !important;
-  }
-  #viewCompendio.active-view {
-    display: block !important;
-    opacity: 1 !important;
-    visibility: visible !important;
-  }
-</style>
-
-<script id="uteeCompendioInsaragFinalScript">
-(function activarCompendioInsaragUnificadoUTEE() {
-  if (window._uteeCompendioInsaragUnificadoActivo) return;
-  window._uteeCompendioInsaragUnificadoActivo = true;
-
-  let periodoActual = "mensual";
-
-  function ocultarOpcionesAntiguasYCrearTres() {
-    ["navArchivarMes", "navCompendio"].forEach((id) => {
-      const el = document.getElementById(id);
-      const li = el ? el.closest("li") : null;
-      if (li) li.style.display = "none";
-      else if (el) el.style.display = "none";
-    });
-
-    const navComp = document.getElementById("navCompendio");
-    const liComp = navComp ? navComp.closest("li") : null;
-    if (!liComp || !liComp.parentElement || document.getElementById("liCompendioSemanal")) return;
-
-    const botones = [
-      { id: "liCompendioSemanal", key: "semanal", label: "Compendio Semanal (7d)", icon: "fa-calendar-week" },
-      { id: "liCompendioMensual", key: "mensual", label: "Compendio Mensual (30d)", icon: "fa-calendar-alt" },
-      { id: "liCompendioAnual",   key: "anual",   label: "Compendio Anual (365d)", icon: "fa-calendar" }
-    ];
-
-    let ref = liComp;
-    botones.forEach((b) => {
-      const li = document.createElement("li");
-      li.id = b.id;
-      const a = document.createElement("a");
-      a.className = "nav-item";
-      a.id = "navCompendio_" + b.key;
-      a.innerHTML = `<span class="nav-item-left"><i class="fas ${b.icon}"></i> ${b.label}</span>`;
-      a.addEventListener("click", function (e) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        document.querySelectorAll(".nav-menu .nav-item").forEach((item) => item.classList.remove("active"));
-        a.classList.add("active");
-        abrirCompendioPeriodo(b.key);
-      }, true);
-      li.appendChild(a);
-      ref.insertAdjacentElement("afterend", li);
-      ref = li;
-    });
-  }
-
-  function leerEventosGenerados() {
     const fuentes = [];
-    const leerClave = (k) => {
+    const leerClave = (clave) => {
       try {
-        const arr = JSON.parse(localStorage.getItem(k) || "[]");
-        if (Array.isArray(arr)) fuentes.push(...arr);
+        const raw = JSON.parse(localStorage.getItem(clave) || "[]");
+        if (Array.isArray(raw)) fuentes.push(...raw);
       } catch (_) {}
     };
+
+    if (Array.isArray(window.bitacoraEventos) && window.bitacoraEventos.length) {
+      fuentes.push(...window.bitacoraEventos);
+    }
     leerClave("utee_eventos_vigentes_v1");
     leerClave("utee_compendio_historico_permanente_v2");
     leerClave("utee_eventos_archivados_v1");
-    if (Array.isArray(window.bitacoraEventos)) fuentes.push(...window.bitacoraEventos);
+
     if (typeof modeloCentral === "object" && Array.isArray(modeloCentral.incidentes)) {
       modeloCentral.incidentes.forEach((inc) => {
         fuentes.push({
@@ -6695,170 +6479,343 @@ if (!coords) {
     return fuentes
       .filter((ev) => ev && typeof ev === "object")
       .filter((ev) => {
-        const clave = `${ev.idUnico || ev.id || ""}|${ev.titulo || ev.categoria || ""}|${ev.ubicacion || ""}|${ev.timestampMs || ""}`;
-        if (vistos.has(clave)) return false;
-        vistos.add(clave);
+        const claveUnica = `${ev.idUnico || ev.id || ""}|${ev.titulo || ev.categoria || ""}|${ev.ubicacion || ""}|${ev.timestampMs || ev.timestamp || ""}`;
+        if (vistos.has(claveUnica)) return false;
+        vistos.add(claveUnica);
         return true;
       })
-      .sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0));
-  }
-
-  function formatoHoras(ts) {
-    const d = ts ? new Date(Number(ts) > 1e12 ? Number(ts) : Number(ts) * 1000) : new Date();
-    if (isNaN(d.getTime())) return { hlv: "N/D", utc: "N/D" };
-    return {
-      hlv: d.toLocaleString("es-VE", {
-        timeZone: "America/Caracas",
-        year: "numeric", month: "2-digit", day: "2-digit",
-        hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
-      }),
-      utc: d.toISOString().replace("T", " ").slice(0, 19) + " UTC"
-    };
+      .sort((a, b) => {
+        const tsA = Number(a.timestampMs || (a.timestamp ? Number(a.timestamp) * 1000 : 0));
+        const tsB = Number(b.timestampMs || (b.timestamp ? Number(b.timestamp) * 1000 : 0));
+        return tsB - tsA;
+      });
   }
 
   window.construirFilasCompendioINSARAG = function (periodo = "mensual") {
-    const dias = periodo === "semanal" ? 7 : periodo === "anual" ? 365 : 30;
-    const corte = Date.now() - dias * 24 * 60 * 60 * 1000;
+    const k = normalizarPeriodo(periodo);
+    const cfg = CONFIG_PERIODOS[k];
+    const ahora = Date.now();
+    const corteMs = ahora - cfg.dias * 24 * 60 * 60 * 1000;
 
-    return leerEventosGenerados()
+    return obtenerRegistrosBaseCompendio()
       .filter((ev) => {
-        const tsMs = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : Date.now()));
-        return tsMs >= corte;
+        const tsMs = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : ahora));
+        return tsMs >= corteMs;
       })
-      .map((ev, i) => {
-        const h = formatoHoras(ev.timestampMs || ev.timestamp);
-        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
+      .map((ev, idx) => {
+        const horas = formatearHorasInsarag(ev.timestampMs || ev.timestamp);
+        const esNac = typeof window.esEventoNacionalEstrictoUTEE === "function"
+          ? window.esEventoNacionalEstrictoUTEE(ev)
+          : /^nac/i.test(String(ev.ambito || "")) || String(ev.ubicacion || "").toLowerCase().includes("venezuela");
         const lat = ev.lat !== undefined && ev.lat !== null && ev.lat !== "" ? Number(ev.lat).toFixed(4) : "N/D";
         const lon = ev.lon !== undefined && ev.lon !== null && ev.lon !== "" ? Number(ev.lon).toFixed(4) : "N/D";
         const vivos = Number(ev.lesionados || 0);
         const fall = Number(ev.fallecidos || 0);
+        const vivosDestino = ev.destinoVivos || ev.destino || (vivos > 0 ? "Pendiente de asignar (Refugio / REDSALUD / PCA / Reunificado)" : "N/A");
+        const fallecidoDetalle = fall > 0
+          ? (ev.codigoFallecido || ev.rasgosFallecido || "NN-SECTOR / Rasgos por registrar")
+          : "N/A";
 
         return {
-          "Item": i + 1,
+          "Item": idx + 1,
+          "Clasificación": cfg.clasificacion,
           "Ámbito": esNac ? "NACIONAL (VE)" : "INTERNACIONAL",
           "Categoría": ev.categoria || "EVENTO",
           "Nivel Alerta": ev.nivel || "AMARILLA",
           "Evento / Título": ev.titulo || "Sin título",
           "Ubicación": ev.ubicacion || "No especificada",
           "Coordenadas WGS84": ev.coordenadas || `${lat}, ${lon}`,
-          "Hora Local (HLV)": h.hlv,
-          "Hora Universal (UTC)": h.utc,
+          "Hora Local (HLV)": horas.hlv,
+          "Hora Universal (UTC)": horas.utc,
           "Fuente": ev.fuente || "UTEE Sala Situacional",
           "Lesionados / Vivos": vivos,
-          "Destino Vivos": ev.destinoVivos || ev.destino || (vivos > 0 ? "Refugio / REDSALUD / PCA / Reunificado" : "N/A"),
+          "Destino Vivos": vivosDestino,
           "Fallecidos": fall,
-          "Identificación / NN Fallecidos": fall > 0 ? (ev.codigoFallecido || ev.rasgosFallecido || "NN-SECTOR / Rasgos por registrar") : "N/A",
+          "Identificación / NN Fallecidos": fallecidoDetalle,
           "Damnificados": Number(ev.damnificados || 0),
           "Infraestructuras": Number(ev.infraestructuras || 0)
         };
       });
   };
 
-  function renderizarTablaInsarag() {
+  function asegurarEstilosUnificados() {
+    if (document.getElementById("uteeCompendioEstiloUnificado")) return;
+    const style = document.createElement("style");
+    style.id = "uteeCompendioEstiloUnificado";
+    style.textContent = `
+      #navArchivarMes,
+      #navCompendio,
+      #liArchivarMes,
+      #liCompendio {
+        display: none !important;
+      }
+      #liCompendioSemanal .nav-item,
+      #liCompendioMensual .nav-item,
+      #liCompendioAnual .nav-item {
+        padding: 9px 11px;
+        border-radius: 8px;
+        color: var(--text-muted);
+        background: transparent;
+        border: 1px solid transparent;
+        font-size: 0.82rem;
+        transition: 0.2s;
+      }
+      #liCompendioSemanal .nav-item:hover,
+      #liCompendioMensual .nav-item:hover,
+      #liCompendioAnual .nav-item:hover {
+        background: rgba(0, 168, 255, 0.12);
+        color: var(--accent-blue);
+        border-color: rgba(0, 168, 255, 0.3);
+      }
+      #liCompendioSemanal .nav-item.active,
+      #liCompendioMensual .nav-item.active,
+      #liCompendioAnual .nav-item.active {
+        background: rgba(0, 168, 255, 0.14);
+        color: var(--accent-blue);
+        border: 1px solid var(--accent-blue);
+        font-weight: 700;
+      }
+      .utee-btn-periodo-compendio {
+        padding: 8px 12px;
+        border-radius: 8px;
+        color: var(--text-muted);
+        background: var(--bg-card);
+        border: 1px solid var(--border-color);
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        transition: 0.2s;
+      }
+      .utee-btn-periodo-compendio:hover {
+        background: rgba(0, 168, 255, 0.12);
+        color: var(--accent-blue);
+        border-color: rgba(0, 168, 255, 0.35);
+      }
+      .utee-btn-periodo-compendio.activo {
+        background: rgba(0, 168, 255, 0.15);
+        color: var(--accent-blue);
+        border: 1px solid var(--accent-blue);
+        font-weight: 700;
+      }
+      .utee-compendio-grid-resumen {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .utee-compendio-stat {
+        background: var(--bg-panel);
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 10px 12px;
+      }
+      .utee-compendio-stat span {
+        display: block;
+        font-size: 0.65rem;
+        color: var(--text-muted);
+        font-weight: 700;
+        text-transform: uppercase;
+      }
+      .utee-compendio-stat strong {
+        display: block;
+        margin-top: 4px;
+        font-size: 1.05rem;
+        color: #ffffff;
+      }
+      .utee-badge-clasificacion {
+        display: inline-block;
+        padding: 2px 7px;
+        border-radius: 5px;
+        font-size: 0.66rem;
+        font-weight: 800;
+        background: rgba(0, 168, 255, 0.14);
+        color: #7dd3fc;
+        border: 1px solid rgba(0, 168, 255, 0.35);
+        margin-bottom: 4px;
+      }
+      #viewCompendio.active-view {
+        display: block !important;
+        opacity: 1 !important;
+        visibility: visible !important;
+      }
+    `;
+    document.head.appendChild(style);
+  }
+
+  function prepararMenuLateralUnico() {
+    ["navArchivarMes", "navCompendio"].forEach((id) => {
+      const el = document.getElementById(id);
+      const li = el ? el.closest("li") : null;
+      if (li) li.style.display = "none";
+      else if (el) el.style.display = "none";
+    });
+
+    const navComp = document.getElementById("navCompendio");
+    const liComp = navComp ? navComp.closest("li") : null;
+    if (!liComp || !liComp.parentElement || document.getElementById("liCompendioSemanal")) return;
+
+    let referencia = liComp;
+    ["semanal", "mensual", "anual"].forEach((key) => {
+      const cfg = CONFIG_PERIODOS[key];
+      const li = document.createElement("li");
+      li.id = "liCompendio" + key.charAt(0).toUpperCase() + key.slice(1);
+      const a = document.createElement("a");
+      a.className = "nav-item";
+      a.id = "navCompendio_" + key;
+      const iconClass = key === "semanal" ? "fa-calendar-week" : key === "mensual" ? "fa-calendar-alt" : "fa-calendar";
+      a.innerHTML = `<span class="nav-item-left"><i class="fas ${iconClass}"></i> ${cfg.tituloMenu}</span>`;
+      a.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        window.abrirCompendioPorPeriodo(key);
+      }, true);
+      li.appendChild(a);
+      referencia.insertAdjacentElement("afterend", li);
+      referencia = li;
+    });
+  }
+
+  function marcarSoloBotonActivo(k) {
+    ["semanal", "mensual", "anual"].forEach((itemKey) => {
+      const linkLateral = document.getElementById("navCompendio_" + itemKey);
+      if (linkLateral) linkLateral.classList.toggle("active", itemKey === k);
+      const btnInterno = document.getElementById("btnPeriodoComp_" + itemKey);
+      if (btnInterno) btnInterno.classList.toggle("activo", itemKey === k);
+    });
+  }
+
+  function renderizarVistaCompendio(periodo) {
+    const k = normalizarPeriodo(periodo);
+    periodoActivo = k;
+    const cfg = CONFIG_PERIODOS[k];
     const vistaComp = document.getElementById("viewCompendio");
     if (!vistaComp) return;
 
-    if (!document.getElementById("panelCompendioInsaragControles")) {
-      const box = document.createElement("div");
-      box.id = "panelCompendioInsaragControles";
-      box.className = "panel-box";
-      box.innerHTML =
-        `<div class="panel-header">` +
-          `<span><i class="fas fa-table text-blue"></i> COMPENDIO OPERATIVO INSARAG</span>` +
-          `<span id="insaragResumenPeriodoBadge" style="font-size:0.72rem; color:var(--accent-green);"></span>` +
-        `</div>` +
-        `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">` +
-          `<button type="button" class="btn-mini" onclick="window.abrirCompendioPeriodo('semanal')">Semanal (7d)</button>` +
-          `<button type="button" class="btn-mini" onclick="window.abrirCompendioPeriodo('mensual')">Mensual (30d)</button>` +
-          `<button type="button" class="btn-mini" onclick="window.abrirCompendioPeriodo('anual')">Anual (365d)</button>` +
-          `<button type="button" class="btn-mini" style="border-color:var(--accent-green); color:var(--accent-green);" onclick="window.exportarCompendioExcelUTEE(window.obtenerPeriodoInsaragActual())"><i class="fas fa-file-excel"></i> Exportar Excel (.xls)</button>` +
-        `</div>` +
-        `<div style="overflow-x:auto; max-height:460px; overflow-y:auto;">` +
-          `<table class="inventory-table">` +
-            `<thead>` +
-              `<tr>` +
-                `<th>#</th>` +
-                `<th>Ámbito / Alerta</th>` +
-                `<th>Categoría y Evento</th>` +
-                `<th>Ubicación / Coords</th>` +
-                `<th>Hora HLV / UTC</th>` +
-                `<th>Fuente</th>` +
-                `<th>Vivos / Destino</th>` +
-                `<th>Fallecidos / NN</th>` +
-                `<th>Damnif. / Infraest.</th>` +
-              `</tr>` +
-            `</thead>` +
-            `<tbody id="tablaVistaPreviaInsarag"></tbody>` +
-          `</table>` +
-        `</div>`;
-      vistaComp.prepend(box);
+    let panel = document.getElementById("panelCompendioInsaragControles");
+    if (!panel) {
+      panel = document.createElement("div");
+      panel.id = "panelCompendioInsaragControles";
+      panel.className = "panel-box";
+      vistaComp.prepend(panel);
     }
 
-    const filas = window.construirFilasCompendioINSARAG(periodoActual);
-    const badge = document.getElementById("insaragResumenPeriodoBadge");
-    if (badge) badge.innerText = `PERÍODO: ${periodoActual.toUpperCase()} • ${filas.length} REGISTRO(S) • ESTÁNDAR INSARAG`;
+    const filas = window.construirFilasCompendioINSARAG(k);
+    const totalNac = filas.filter((f) => String(f["Ámbito"] || "").includes("NACIONAL")).length;
+    const totalInt = filas.length - totalNac;
+    const totalLes = filas.reduce((acc, f) => acc + Number(f["Lesionados / Vivos"] || 0), 0);
+    const totalFall = filas.reduce((acc, f) => acc + Number(f["Fallecidos"] || 0), 0);
+
+    panel.innerHTML =
+      `<div class="panel-header">` +
+        `<span><i class="fas fa-layer-group text-blue"></i> COMPENDIO OPERATIVO INSARAG — ${cfg.clasificacion}</span>` +
+        `<span id="insaragResumenPeriodoBadge" style="font-size:0.72rem; color:var(--accent-green);">${filas.length} REGISTRO(S)</span>` +
+      `</div>` +
+      `<div style="font-size:0.74rem; color:var(--text-muted); margin-bottom:10px;">${cfg.descripcion}</div>` +
+      `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">` +
+        `<button type="button" class="utee-btn-periodo-compendio" id="btnPeriodoComp_semanal" onclick="window.abrirCompendioPorPeriodo('semanal')"><i class="fas fa-calendar-week"></i> Compendio Semanal (7d)</button>` +
+        `<button type="button" class="utee-btn-periodo-compendio" id="btnPeriodoComp_mensual" onclick="window.abrirCompendioPorPeriodo('mensual')"><i class="fas fa-calendar-alt"></i> Compendio Mensual (30d)</button>` +
+        `<button type="button" class="utee-btn-periodo-compendio" id="btnPeriodoComp_anual" onclick="window.abrirCompendioPorPeriodo('anual')"><i class="fas fa-calendar"></i> Compendio Anual (365d)</button>` +
+        `<button type="button" class="utee-btn-periodo-compendio" style="border-color:rgba(0,230,118,0.45); color:var(--accent-green);" onclick="window.exportarCompendioExcelUTEE(window.obtenerPeriodoInsaragActual())"><i class="fas fa-file-excel"></i> Exportar Excel (.xml)</button>` +
+      `</div>` +
+      `<div class="utee-compendio-grid-resumen">` +
+        `<div class="utee-compendio-stat"><span>Clasificación Activa</span><strong style="font-size:0.82rem; color:#7dd3fc;">${k.toUpperCase()} (${cfg.dias}d)</strong></div>` +
+        `<div class="utee-compendio-stat"><span>Nacionales / Internacionales</span><strong>${totalNac} / ${totalInt}</strong></div>` +
+        `<div class="utee-compendio-stat"><span>Lesionados / Vivos</span><strong class="text-yellow">${totalLes}</strong></div>` +
+        `<div class="utee-compendio-stat"><span>Fallecidos</span><strong class="text-red">${totalFall}</strong></div>` +
+      `</div>` +
+      `<div style="overflow-x:auto; max-height:460px; overflow-y:auto;">` +
+        `<table class="inventory-table">` +
+          `<thead>` +
+            `<tr>` +
+              `<th>#</th>` +
+              `<th>Clasificación y Ámbito</th>` +
+              `<th>Categoría y Evento</th>` +
+              `<th>Ubicación / Coords</th>` +
+              `<th>Hora HLV / UTC</th>` +
+              `<th>Fuente</th>` +
+              `<th>Vivos / Destino</th>` +
+              `<th>Fallecidos / NN</th>` +
+              `<th>Damnif. / Infraest.</th>` +
+            `</tr>` +
+          `</thead>` +
+          `<tbody id="tablaVistaPreviaInsarag"></tbody>` +
+        `</table>` +
+      `</div>`;
 
     const tbody = document.getElementById("tablaVistaPreviaInsarag");
-    if (!tbody) return;
-
-    if (!filas.length) {
-      tbody.innerHTML = `<tr><td colspan="9" style="color:var(--text-muted); text-align:center;">Sin registros generados en este período.</td></tr>`;
-      return;
+    if (tbody) {
+      if (!filas.length) {
+        tbody.innerHTML = `<tr><td colspan="9" style="color:var(--text-muted); text-align:center;">Sin reportes clasificados en ${cfg.clasificacion}.</td></tr>`;
+      } else {
+        tbody.innerHTML = filas.slice(0, 150).map((f) =>
+          `<tr>` +
+            `<td>${f["Item"]}</td>` +
+            `<td>` +
+              `<span class="utee-badge-clasificacion">${f["Clasificación"]}</span><br>` +
+              `<strong>${f["Ámbito"]}</strong> • <small style="color:#fde047;">${f["Nivel Alerta"]}</small>` +
+            `</td>` +
+            `<td><strong>${f["Evento / Título"]}</strong><br><small style="color:var(--text-muted);">${f["Categoría"]}</small></td>` +
+            `<td>${f["Ubicación"]}<br><small style="font-family:monospace; color:#7dd3fc;">${f["Coordenadas WGS84"]}</small></td>` +
+            `<td><small>HLV: ${f["Hora Local (HLV)"]}</small><br><small style="color:#94a3b8;">UTC: ${f["Hora Universal (UTC)"]}</small></td>` +
+            `<td>${f["Fuente"]}</td>` +
+            `<td><strong>${f["Lesionados / Vivos"]}</strong><br><small style="color:#cbd5e1;">${f["Destino Vivos"]}</small></td>` +
+            `<td><strong>${f["Fallecidos"]}</strong><br><small style="color:#cbd5e1;">${f["Identificación / NN Fallecidos"]}</small></td>` +
+            `<td>Dam: <strong>${f["Damnificados"]}</strong> • Infra: <strong>${f["Infraestructuras"]}</strong></td>` +
+          `</tr>`
+        ).join("");
+      }
     }
 
-    tbody.innerHTML = filas.slice(0, 150).map((f) =>
-      `<tr>` +
-        `<td>${f["Item"]}</td>` +
-        `<td><strong>${f["Ámbito"]}</strong><br><small style="color:#fde047;">${f["Nivel Alerta"]}</small></td>` +
-        `<td><strong>${f["Evento / Título"]}</strong><br><small style="color:var(--text-muted);">${f["Categoría"]}</small></td>` +
-        `<td>${f["Ubicación"]}<br><small style="font-family:monospace; color:#7dd3fc;">${f["Coordenadas WGS84"]}</small></td>` +
-        `<td><small>HLV: ${f["Hora Local (HLV)"]}</small><br><small style="color:#94a3b8;">UTC: ${f["Hora Universal (UTC)"]}</small></td>` +
-        `<td>${f["Fuente"]}</td>` +
-        `<td><strong>${f["Lesionados / Vivos"]}</strong><br><small style="color:#cbd5e1;">${f["Destino Vivos"]}</small></td>` +
-        `<td><strong>${f["Fallecidos"]}</strong><br><small style="color:#cbd5e1;">${f["Identificación / NN Fallecidos"]}</small></td>` +
-        `<td>Dam: <strong>${f["Damnificados"]}</strong> • Infra: <strong>${f["Infraestructuras"]}</strong></td>` +
-      `</tr>`
-    ).join("");
+    marcarSoloBotonActivo(k);
   }
 
   window.obtenerPeriodoInsaragActual = function () {
-    return periodoActual;
+    return periodoActivo;
   };
 
   window.seleccionarPeriodoInsarag = function (periodo = "mensual") {
-    periodoActual = ["semanal", "mensual", "anual"].includes(periodo) ? periodo : "mensual";
-    renderizarTablaInsarag();
+    renderizarVistaCompendio(periodo);
   };
 
-  window.abrirCompendioPeriodo = function (periodo = "mensual") {
-    periodoActual = ["semanal", "mensual", "anual"].includes(periodo) ? periodo : "mensual";
-    document.querySelectorAll(".view-section").forEach((s) => {
-      s.classList.remove("active-view");
-      s.style.display = "none";
+  window.abrirCompendioPorPeriodo = function (periodo = "mensual") {
+    const k = normalizarPeriodo(periodo);
+    periodoActivo = k;
+
+    document.querySelectorAll(".view-section").forEach((sec) => {
+      sec.classList.remove("active-view");
+      sec.style.display = "none";
     });
     const vistaComp = document.getElementById("viewCompendio");
     if (vistaComp) {
       vistaComp.classList.add("active-view");
       vistaComp.style.display = "block";
     }
-    const kpi = document.getElementById("kpiBarraFija");
-    if (kpi) kpi.style.display = "none";
-    renderizarTablaInsarag();
+    const kpiBarra = document.getElementById("kpiBarraFija");
+    if (kpiBarra) kpiBarra.style.display = "none";
+
+    renderizarVistaCompendio(k);
   };
 
-  // Excel real por celdas (SpreadsheetML XML) para que nunca caiga todo en una sola columna
+  window.ejecutarCompendioSemanal = function () { window.abrirCompendioPorPeriodo("semanal"); };
+  window.ejecutarCompendioMensual = function () { window.abrirCompendioPorPeriodo("mensual"); };
+  window.ejecutarCompendioAnual   = function () { window.abrirCompendioPorPeriodo("anual"); };
+
   window.exportarCompendioExcelUTEE = async function (periodo = "mensual") {
-    const pSel = ["semanal", "mensual", "anual"].includes(periodo) ? periodo : periodoActual;
-    const filas = window.construirFilasCompendioINSARAG(pSel);
+    const k = normalizarPeriodo(periodo);
+    const cfg = CONFIG_PERIODOS[k];
+    const filas = window.construirFilasCompendioINSARAG(k);
     const fechaEtiqueta = new Date().toISOString().slice(0, 10);
 
     const headers = filas.length
       ? Object.keys(filas[0])
       : [
-          "Item", "Ámbito", "Categoría", "Nivel Alerta", "Evento / Título",
-          "Ubicación", "Coordenadas WGS84", "Hora Local (HLV)", "Hora Universal (UTC)",
-          "Fuente", "Lesionados / Vivos", "Destino Vivos", "Fallecidos",
-          "Identificación / NN Fallecidos", "Damnificados", "Infraestructuras"
+          "Item", "Clasificación", "Ámbito", "Categoría", "Nivel Alerta",
+          "Evento / Título", "Ubicación", "Coordenadas WGS84", "Hora Local (HLV)",
+          "Hora Universal (UTC)", "Fuente", "Lesionados / Vivos", "Destino Vivos",
+          "Fallecidos", "Identificación / NN Fallecidos", "Damnificados", "Infraestructuras"
         ];
 
     const escXml = (v) => String(v ?? "")
@@ -6867,7 +6824,7 @@ if (!coords) {
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
 
-    const colXml = headers.map(() => `<Column ss:AutoFitWidth="1" ss:Width="150"/>`).join("");
+    const colXml = headers.map(() => `<Column ss:AutoFitWidth="1" ss:Width="155"/>`).join("");
     const headerCells = headers.map((h) =>
       `<Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">${escXml(h)}</Data></Cell>`
     ).join("");
@@ -6907,7 +6864,7 @@ if (!coords) {
           `<Alignment ss:Horizontal="Left" ss:Vertical="Top" ss:WrapText="1"/>` +
         `</Style>` +
       `</Styles>` +
-      `<Worksheet ss:Name="Compendio_INSARAG">` +
+      `<Worksheet ss:Name="Compendio_${cfg.sufijo}">` +
         `<Table>${colXml}<Row ss:AutoFitHeight="1">${headerCells}</Row>${dataRows}</Table>` +
       `</Worksheet>` +
       `</Workbook>`;
@@ -6916,7 +6873,7 @@ if (!coords) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `Compendio_INSARAG_UTEE_${pSel}_${fechaEtiqueta}.xls`;
+    a.download = `Compendio_INSARAG_${cfg.sufijo}_${fechaEtiqueta}.xml`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -6924,160 +6881,25 @@ if (!coords) {
     return true;
   };
 
+  function inicializarModulo() {
+    asegurarEstilosUnificados();
+    prepararMenuLateralUnico();
+    renderizarVistaCompendio(periodoActivo);
+  }
+
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", ocultarOpcionesAntiguasYCrearTres);
+    document.addEventListener("DOMContentLoaded", inicializarModulo);
   } else {
-    ocultarOpcionesAntiguasYCrearTres();
+    inicializarModulo();
   }
-  setTimeout(() => {
-    ocultarOpcionesAntiguasYCrearTres();
-    renderizarTablaInsarag();
-  }, 600);
-  setInterval(renderizarTablaInsarag, 15000);
-})();
-</script>
-    <script id="uteeFuncionesSeparadasCompendio">
-(function activarFuncionesPorSeparadoCompendioUTEE() {
-  if (window._uteeFuncionesSeparadasCompendioActivo) return;
-  window._uteeFuncionesSeparadasCompendioActivo = true;
-
-  const CONFIG_PERIODOS_INSARAG = {
-    semanal: {
-      key: "semanal",
-      dias: 7,
-      tituloMenu: "Compendio Semanal (7d)",
-      etiquetaBadge: "SEGUIMIENTO TÁCTICO SEMANAL (7 DÍAS)",
-      sufijoArchivo: "Semanal_7d"
-    },
-    mensual: {
-      key: "mensual",
-      dias: 30,
-      tituloMenu: "Compendio Mensual (30d)",
-      etiquetaBadge: "CONSOLIDADO OPERATIVO MENSUAL (30 DÍAS)",
-      sufijoArchivo: "Mensual_30d"
-    },
-    anual: {
-      key: "anual",
-      dias: 365,
-      tituloMenu: "Compendio Anual (365d)",
-      etiquetaBadge: "HISTÓRICO Y BALANCE ANUAL (365 DÍAS)",
-      sufijoArchivo: "Anual_365d"
-    }
-  };
-
-  let periodoSeleccionadoIndependiente = "mensual";
-
-  function normalizarClavePeriodo(p) {
-    const k = String(p || "").toLowerCase().trim();
-    return CONFIG_PERIODOS_INSARAG[k] ? k : "mensual";
-  }
-
-  function marcarEstadoVisualPeriodo(clave) {
-    const cfg = CONFIG_PERIODOS_INSARAG[clave];
-    ["semanal", "mensual", "anual"].forEach((k) => {
-      const linkMenu = document.getElementById("navCompendio_" + k);
-      if (linkMenu) {
-        linkMenu.classList.toggle("active", k === clave);
-      }
-      const btnPanel = document.getElementById("btnIndependiente_" + k);
-      if (btnPanel) {
-        const esSel = k === clave;
-        btnPanel.style.background = esSel ? "rgba(0, 168, 255, 0.35)" : "";
-        btnPanel.style.color = esSel ? "#ffffff" : "";
-        btnPanel.style.borderColor = esSel ? "#00a8ff" : "";
-      }
-    });
-
-    const badge = document.getElementById("insaragResumenPeriodoBadge");
-    if (badge && typeof window.construirFilasCompendioINSARAG === "function") {
-      const filas = window.construirFilasCompendioINSARAG(clave);
-      badge.innerText = `${cfg.etiquetaBadge} • ${filas.length} REGISTRO(S) • INSARAG`;
-    }
-  }
-
-  function asegurarBotonesIndependientesEnPanel() {
-    const panel = document.getElementById("panelCompendioInsaragControles");
-    if (!panel || document.getElementById("barraBotonesIndependientesCompendio")) return;
-
-    const contenedorBotones = panel.querySelector("div[style*='display:flex']");
-    if (!contenedorBotones) return;
-
-    contenedorBotones.id = "barraBotonesIndependientesCompendio";
-    contenedorBotones.innerHTML =
-      `<button type="button" class="btn-mini" id="btnIndependiente_semanal" onclick="window.ejecutarCompendioSemanal()"><i class="fas fa-calendar-week"></i> Semanal (7d)</button>` +
-      `<button type="button" class="btn-mini" id="btnIndependiente_mensual" onclick="window.ejecutarCompendioMensual()"><i class="fas fa-calendar-alt"></i> Mensual (30d)</button>` +
-      `<button type="button" class="btn-mini" id="btnIndependiente_anual" onclick="window.ejecutarCompendioAnual()"><i class="fas fa-calendar"></i> Anual (365d)</button>` +
-      `<button type="button" class="btn-mini" id="btnExportarCompendioActivo" style="border-color:var(--accent-green); color:var(--accent-green);" onclick="window.exportarCompendioExcelUTEE(window.obtenerPeriodoInsaragActual())"><i class="fas fa-file-excel"></i> Exportar Excel (.xls)</button>`;
-  }
-
-  function ejecutarAccionPeriodo(clave) {
-    const k = normalizarClavePeriodo(clave);
-    periodoSeleccionadoIndependiente = k;
-
-    document.querySelectorAll(".view-section").forEach((s) => {
-      s.classList.remove("active-view");
-      s.style.display = "none";
-    });
-    const vistaComp = document.getElementById("viewCompendio");
-    if (vistaComp) {
-      vistaComp.classList.add("active-view");
-      vistaComp.style.display = "block";
-    }
-    const kpi = document.getElementById("kpiBarraFija");
-    if (kpi) kpi.style.display = "none";
-
-    if (typeof window.seleccionarPeriodoInsarag === "function") {
-      window.seleccionarPeriodoInsarag(k);
-    }
-    asegurarBotonesIndependientesEnPanel();
-    marcarEstadoVisualPeriodo(k);
-  }
-
-  window.ejecutarCompendioSemanal = function () { ejecutarAccionPeriodo("semanal"); };
-  window.ejecutarCompendioMensual = function () { ejecutarAccionPeriodo("mensual"); };
-  window.ejecutarCompendioAnual   = function () { ejecutarAccionPeriodo("anual"); };
-
-  window.obtenerPeriodoInsaragActual = function () {
-    return periodoSeleccionadoIndependiente;
-  };
-
-  window.seleccionarPeriodoInsarag = function (periodo = "mensual") {
-    periodoSeleccionadoIndependiente = normalizarClavePeriodo(periodo);
-    asegurarBotonesIndependientesEnPanel();
-    marcarEstadoVisualPeriodo(periodoSeleccionadoIndependiente);
-  };
-
-  // Enlazar cada botón del menú lateral a su función propia
-  function enlazarMenuLateralPorSeparado() {
-    const mapaEnlaces = {
-      navCompendio_semanal: window.ejecutarCompendioSemanal,
-      navCompendio_mensual: window.ejecutarCompendioMensual,
-      navCompendio_anual:   window.ejecutarCompendioAnual
-    };
-
-    Object.entries(mapaEnlaces).forEach(([idEnlace, fnAccion]) => {
-      const el = document.getElementById(idEnlace);
-      if (!el || el.dataset.fnSeparada === "1") return;
-      el.dataset.fnSeparada = "1";
-      el.addEventListener("click", function (e) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        fnAccion();
-      }, true);
-    });
-  }
-
-  setTimeout(() => {
-    enlazarMenuLateralPorSeparado();
-    asegurarBotonesIndependientesEnPanel();
-    marcarEstadoVisualPeriodo(periodoSeleccionadoIndependiente);
-  }, 650);
-
+  setTimeout(inicializarModulo, 600);
   setInterval(() => {
-    enlazarMenuLateralPorSeparado();
-    asegurarBotonesIndependientesEnPanel();
-    marcarEstadoVisualPeriodo(periodoSeleccionadoIndependiente);
-  }, 3000);
+    prepararMenuLateralUnico();
+    const vistaComp = document.getElementById("viewCompendio");
+    if (vistaComp && vistaComp.style.display === "block") {
+      renderizarVistaCompendio(periodoActivo);
+    }
+  }, 15000);
 })();
 </script>
 </body>
