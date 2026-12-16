@@ -2463,7 +2463,6 @@ async def _bucle_cortes_diarios_telegram():
             print(f"[Cron Diario Telegram] {e}")
         await asyncio.sleep(30)
 
-
 @app.on_event("startup")
 async def iniciar_tareas_programadas_utee():
     asyncio.create_task(_bucle_cortes_diarios_telegram())
