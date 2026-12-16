@@ -6393,33 +6393,49 @@ if (!coords) {
       key: "semanal",
       dias: 7,
       tituloMenu: "Compendio Semanal (7d)",
-      clasificacion: "SEMANAL (7D • GUARDIA Y NOVEDADES)",
-      descripcion: "Reportes de los últimos 7 días clasificados para control semanal de guardia.",
+      tituloVigente: "COMPENDIO SEMANAL (7 DÍAS • VIGENTE)",
+      clasificacion: "SEMANAL (7D)",
+      descripcion: "Registro operativo vigente de los últimos 7 días bajo estándar INSARAG.",
       sufijo: "Semanal_7d"
     },
     mensual: {
       key: "mensual",
       dias: 30,
       tituloMenu: "Compendio Mensual (30d)",
-      clasificacion: "MENSUAL (30D • CONSOLIDADO OPERATIVO)",
-      descripcion: "Reportes de los últimos 30 días clasificados para balance operativo mensual.",
+      tituloVigente: "COMPENDIO MENSUAL (30 DÍAS • VIGENTE)",
+      clasificacion: "MENSUAL (30D)",
+      descripcion: "Registro operativo vigente de los últimos 30 días bajo estándar INSARAG.",
       sufijo: "Mensual_30d"
     },
     anual: {
       key: "anual",
       dias: 365,
       tituloMenu: "Compendio Anual (365d)",
-      clasificacion: "ANUAL (365D • HISTÓRICO Y BALANCE ANUAL)",
-      descripcion: "Reportes de los últimos 365 días clasificados para consolidado histórico anual.",
+      tituloVigente: "COMPENDIO ANUAL (365 DÍAS • VIGENTE)",
+      clasificacion: "ANUAL (365D)",
+      descripcion: "Registro operativo vigente de los últimos 365 días bajo estándar INSARAG.",
       sufijo: "Anual_365d"
     }
   };
 
-  let periodoActivo = "mensual";
+  let periodoActivo = "anual";
 
   function normalizarPeriodo(p) {
     const k = String(p || "").toLowerCase().trim();
     return CONFIG_PERIODOS[k] ? k : "mensual";
+  }
+
+  function esAmbitoNacionalEstricto(ev = {}) {
+    if (typeof window.esEventoNacionalEstrictoUTEE === "function") {
+      try { return Boolean(window.esEventoNacionalEstrictoUTEE(ev)); } catch (_) {}
+    }
+    const amb = String(ev.ambito || "").trim().toLowerCase();
+    const ubi = String(ev.ubicacion || "").trim().toLowerCase();
+    if (/^int/.test(amb) || /^internacional\b/.test(ubi)) return false;
+    if (/\b(alaska|japan|california|mexico|méxico|chile|peru|perú|colombia|ecuador|argentina|brazil|brasil|usa|canada|canadá|pacific|atlantic|caribbean|indonesia|philippines|fiji|tonga|spain|españa|italy|italia|greece|turkey|china|india|australia|ocean|sea|island|islands|hawaii|puerto rico|russia|rusia|congo|iran|km\s+(?:nnw|nne|nw|ne|ssw|sse|sw|se|n|s|e|w)\s+of)\b/i.test(ubi)) {
+      return false;
+    }
+    return /^nac/.test(amb) || /\bvenezuela\b/.test(ubi);
   }
 
   function formatearHorasInsarag(ts) {
@@ -6504,14 +6520,12 @@ if (!coords) {
       })
       .map((ev, idx) => {
         const horas = formatearHorasInsarag(ev.timestampMs || ev.timestamp);
-        const esNac = typeof window.esEventoNacionalEstrictoUTEE === "function"
-          ? window.esEventoNacionalEstrictoUTEE(ev)
-          : /^nac/i.test(String(ev.ambito || "")) || String(ev.ubicacion || "").toLowerCase().includes("venezuela");
+        const esNac = esAmbitoNacionalEstricto(ev);
         const lat = ev.lat !== undefined && ev.lat !== null && ev.lat !== "" ? Number(ev.lat).toFixed(4) : "N/D";
         const lon = ev.lon !== undefined && ev.lon !== null && ev.lon !== "" ? Number(ev.lon).toFixed(4) : "N/D";
         const vivos = Number(ev.lesionados || 0);
         const fall = Number(ev.fallecidos || 0);
-        const vivosDestino = ev.destinoVivos || ev.destino || (vivos > 0 ? "Pendiente de asignar (Refugio / REDSALUD / PCA / Reunificado)" : "N/A");
+        const vivosDestino = ev.destinoVivos || ev.destino || (vivos > 0 ? "Refugio / REDSALUD / PCA / Reunificado" : "N/A");
         const fallecidoDetalle = fall > 0
           ? (ev.codigoFallecido || ev.rasgosFallecido || "NN-SECTOR / Rasgos por registrar")
           : "N/A";
@@ -6575,66 +6589,93 @@ if (!coords) {
         border: 1px solid var(--accent-blue);
         font-weight: 700;
       }
-      .utee-btn-periodo-compendio {
-        padding: 8px 12px;
-        border-radius: 8px;
-        color: var(--text-muted);
-        background: var(--bg-card);
-        border: 1px solid var(--border-color);
-        font-size: 0.78rem;
-        font-weight: 600;
-        cursor: pointer;
-        display: inline-flex;
+      .utee-compendio-barra-vigente {
+        display: flex;
+        justify-content: space-between;
         align-items: center;
-        gap: 7px;
-        transition: 0.2s;
-      }
-      .utee-btn-periodo-compendio:hover {
-        background: rgba(0, 168, 255, 0.12);
-        color: var(--accent-blue);
-        border-color: rgba(0, 168, 255, 0.35);
-      }
-      .utee-btn-periodo-compendio.activo {
-        background: rgba(0, 168, 255, 0.15);
-        color: var(--accent-blue);
-        border: 1px solid var(--accent-blue);
-        font-weight: 700;
-      }
-      .utee-compendio-grid-resumen {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
         gap: 10px;
+        flex-wrap: wrap;
         margin-bottom: 12px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--bg-panel);
+        border: 1px solid var(--border-color);
+      }
+      .utee-compendio-grid-simetrico {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      @media (max-width: 950px) {
+        .utee-compendio-grid-simetrico {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
       }
       .utee-compendio-stat {
         background: var(--bg-panel);
         border: 1px solid var(--border-color);
         border-radius: 8px;
         padding: 10px 12px;
+        min-width: 0;
       }
       .utee-compendio-stat span {
         display: block;
-        font-size: 0.65rem;
+        font-size: 0.64rem;
         color: var(--text-muted);
         font-weight: 700;
         text-transform: uppercase;
+        letter-spacing: 0.4px;
       }
       .utee-compendio-stat strong {
         display: block;
         margin-top: 4px;
-        font-size: 1.05rem;
+        font-size: 1.02rem;
         color: #ffffff;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
-      .utee-badge-clasificacion {
+      .utee-tabla-insarag-simetrica {
+        width: 100%;
+        table-layout: fixed;
+        border-collapse: collapse;
+        font-size: 0.76rem;
+      }
+      .utee-tabla-insarag-simetrica th,
+      .utee-tabla-insarag-simetrica td {
+        padding: 8px 9px;
+        text-align: left;
+        vertical-align: top;
+        border-bottom: 1px solid var(--border-color);
+        word-wrap: break-word;
+        overflow-wrap: anywhere;
+      }
+      .utee-tabla-insarag-simetrica th {
+        color: var(--text-muted);
+        font-size: 0.64rem;
+        text-transform: uppercase;
+        background: rgba(7, 11, 20, 0.65);
+      }
+      .utee-pill-ambito-nac {
         display: inline-block;
-        padding: 2px 7px;
-        border-radius: 5px;
-        font-size: 0.66rem;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 0.64rem;
         font-weight: 800;
-        background: rgba(0, 168, 255, 0.14);
+        background: rgba(0, 230, 118, 0.14);
+        color: var(--accent-green);
+        border: 1px solid rgba(0, 230, 118, 0.35);
+      }
+      .utee-pill-ambito-int {
+        display: inline-block;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 0.64rem;
+        font-weight: 800;
+        background: rgba(0, 168, 255, 0.15);
         color: #7dd3fc;
         border: 1px solid rgba(0, 168, 255, 0.35);
-        margin-bottom: 4px;
       }
       #viewCompendio.active-view {
         display: block !important;
@@ -6682,8 +6723,6 @@ if (!coords) {
     ["semanal", "mensual", "anual"].forEach((itemKey) => {
       const linkLateral = document.getElementById("navCompendio_" + itemKey);
       if (linkLateral) linkLateral.classList.toggle("active", itemKey === k);
-      const btnInterno = document.getElementById("btnPeriodoComp_" + itemKey);
-      if (btnInterno) btnInterno.classList.toggle("activo", itemKey === k);
     });
   }
 
@@ -6707,38 +6746,47 @@ if (!coords) {
     const totalInt = filas.length - totalNac;
     const totalLes = filas.reduce((acc, f) => acc + Number(f["Lesionados / Vivos"] || 0), 0);
     const totalFall = filas.reduce((acc, f) => acc + Number(f["Fallecidos"] || 0), 0);
+    const totalDam = filas.reduce((acc, f) => acc + Number(f["Damnificados"] || 0), 0);
+    const totalInf = filas.reduce((acc, f) => acc + Number(f["Infraestructuras"] || 0), 0);
 
     panel.innerHTML =
       `<div class="panel-header">` +
-        `<span><i class="fas fa-layer-group text-blue"></i> COMPENDIO OPERATIVO INSARAG — ${cfg.clasificacion}</span>` +
-        `<span id="insaragResumenPeriodoBadge" style="font-size:0.72rem; color:var(--accent-green);">${filas.length} REGISTRO(S)</span>` +
+        `<span><i class="fas fa-layer-group text-blue"></i> ${cfg.tituloVigente}</span>` +
+        `<span id="insaragResumenPeriodoBadge" style="font-size:0.72rem; color:var(--accent-green);">${filas.length} REGISTRO(S) • INSARAG</span>` +
       `</div>` +
-      `<div style="font-size:0.74rem; color:var(--text-muted); margin-bottom:10px;">${cfg.descripcion}</div>` +
-      `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">` +
-        `<button type="button" class="utee-btn-periodo-compendio" id="btnPeriodoComp_semanal" onclick="window.abrirCompendioPorPeriodo('semanal')"><i class="fas fa-calendar-week"></i> Compendio Semanal (7d)</button>` +
-        `<button type="button" class="utee-btn-periodo-compendio" id="btnPeriodoComp_mensual" onclick="window.abrirCompendioPorPeriodo('mensual')"><i class="fas fa-calendar-alt"></i> Compendio Mensual (30d)</button>` +
-        `<button type="button" class="utee-btn-periodo-compendio" id="btnPeriodoComp_anual" onclick="window.abrirCompendioPorPeriodo('anual')"><i class="fas fa-calendar"></i> Compendio Anual (365d)</button>` +
-        `<button type="button" class="utee-btn-periodo-compendio" style="border-color:rgba(0,230,118,0.45); color:var(--accent-green);" onclick="window.exportarCompendioExcelUTEE(window.obtenerPeriodoInsaragActual())"><i class="fas fa-file-excel"></i> Exportar Excel (.xml)</button>` +
+      `<div class="utee-compendio-barra-vigente">` +
+        `<div>` +
+          `<div style="font-size:0.76rem; font-weight:700; color:#e2e8f0;">Compendio vigente en pantalla: <span style="color:var(--accent-blue);">${cfg.tituloMenu}</span></div>` +
+          `<div style="font-size:0.7rem; color:var(--text-muted); margin-top:2px;">${cfg.descripcion}</div>` +
+        `</div>` +
+        `<button type="button" class="btn-mini" style="padding:7px 12px; font-size:0.74rem; border-color:rgba(0,230,118,0.5); color:var(--accent-green);" onclick="window.exportarCompendioExcelUTEE(window.obtenerPeriodoInsaragActual())"><i class="fas fa-file-excel"></i> Exportar Excel (.xml)</button>` +
       `</div>` +
-      `<div class="utee-compendio-grid-resumen">` +
-        `<div class="utee-compendio-stat"><span>Clasificación Activa</span><strong style="font-size:0.82rem; color:#7dd3fc;">${k.toUpperCase()} (${cfg.dias}d)</strong></div>` +
-        `<div class="utee-compendio-stat"><span>Nacionales / Internacionales</span><strong>${totalNac} / ${totalInt}</strong></div>` +
-        `<div class="utee-compendio-stat"><span>Lesionados / Vivos</span><strong class="text-yellow">${totalLes}</strong></div>` +
-        `<div class="utee-compendio-stat"><span>Fallecidos</span><strong class="text-red">${totalFall}</strong></div>` +
+      `<div class="utee-compendio-grid-simetrico">` +
+        `<div class="utee-compendio-stat"><span>Compendio Vigente</span><strong style="color:#7dd3fc; font-size:0.86rem;">${cfg.clasificacion}</strong></div>` +
+        `<div class="utee-compendio-stat"><span>Nacionales / Internacionales</span><strong><span class="text-green">${totalNac}</span> / <span class="text-blue">${totalInt}</span></strong></div>` +
+        `<div class="utee-compendio-stat"><span>Lesionados / Vivos • Fallecidos</span><strong><span class="text-yellow">${totalLes}</span> / <span class="text-red">${totalFall}</span></strong></div>` +
+        `<div class="utee-compendio-stat"><span>Damnificados / Infraestr.</span><strong>${totalDam} / ${totalInf}</strong></div>` +
       `</div>` +
-      `<div style="overflow-x:auto; max-height:460px; overflow-y:auto;">` +
-        `<table class="inventory-table">` +
+      `<div style="overflow-x:auto; max-height:480px; overflow-y:auto;">` +
+        `<table class="utee-tabla-insarag-simetrica">` +
+          `<colgroup>` +
+            `<col style="width:4%;">` +
+            `<col style="width:14%;">` +
+            `<col style="width:17%;">` +
+            `<col style="width:23%;">` +
+            `<col style="width:14%;">` +
+            `<col style="width:12%;">` +
+            `<col style="width:16%;">` +
+          `</colgroup>` +
           `<thead>` +
             `<tr>` +
               `<th>#</th>` +
-              `<th>Clasificación y Ámbito</th>` +
+              `<th>Ámbito / Alerta</th>` +
               `<th>Categoría y Evento</th>` +
-              `<th>Ubicación / Coords</th>` +
+              `<th>Ubicación y Coords</th>` +
               `<th>Hora HLV / UTC</th>` +
               `<th>Fuente</th>` +
-              `<th>Vivos / Destino</th>` +
-              `<th>Fallecidos / NN</th>` +
-              `<th>Damnif. / Infraest.</th>` +
+              `<th>Impacto INSARAG</th>` +
             `</tr>` +
           `</thead>` +
           `<tbody id="tablaVistaPreviaInsarag"></tbody>` +
@@ -6748,24 +6796,26 @@ if (!coords) {
     const tbody = document.getElementById("tablaVistaPreviaInsarag");
     if (tbody) {
       if (!filas.length) {
-        tbody.innerHTML = `<tr><td colspan="9" style="color:var(--text-muted); text-align:center;">Sin reportes clasificados en ${cfg.clasificacion}.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--text-muted); text-align:center; padding:16px;">Sin reportes en ${cfg.tituloMenu}.</td></tr>`;
       } else {
-        tbody.innerHTML = filas.slice(0, 150).map((f) =>
-          `<tr>` +
-            `<td>${f["Item"]}</td>` +
-            `<td>` +
-              `<span class="utee-badge-clasificacion">${f["Clasificación"]}</span><br>` +
-              `<strong>${f["Ámbito"]}</strong> • <small style="color:#fde047;">${f["Nivel Alerta"]}</small>` +
-            `</td>` +
+        tbody.innerHTML = filas.slice(0, 150).map((f) => {
+          const esNac = String(f["Ámbito"] || "").includes("NACIONAL");
+          const pillClase = esNac ? "utee-pill-ambito-nac" : "utee-pill-ambito-int";
+          return `<tr>` +
+            `<td><strong>${f["Item"]}</strong></td>` +
+            `<td><span class="${pillClase}">${f["Ámbito"]}</span><br><small style="color:#fde047; font-weight:700;">${f["Nivel Alerta"]}</small></td>` +
             `<td><strong>${f["Evento / Título"]}</strong><br><small style="color:var(--text-muted);">${f["Categoría"]}</small></td>` +
             `<td>${f["Ubicación"]}<br><small style="font-family:monospace; color:#7dd3fc;">${f["Coordenadas WGS84"]}</small></td>` +
-            `<td><small>HLV: ${f["Hora Local (HLV)"]}</small><br><small style="color:#94a3b8;">UTC: ${f["Hora Universal (UTC)"]}</small></td>` +
+            `<td><small><b>HLV:</b> ${f["Hora Local (HLV)"]}</small><br><small style="color:#94a3b8;"><b>UTC:</b> ${f["Hora Universal (UTC)"]}</small></td>` +
             `<td>${f["Fuente"]}</td>` +
-            `<td><strong>${f["Lesionados / Vivos"]}</strong><br><small style="color:#cbd5e1;">${f["Destino Vivos"]}</small></td>` +
-            `<td><strong>${f["Fallecidos"]}</strong><br><small style="color:#cbd5e1;">${f["Identificación / NN Fallecidos"]}</small></td>` +
-            `<td>Dam: <strong>${f["Damnificados"]}</strong> • Infra: <strong>${f["Infraestructuras"]}</strong></td>` +
-          `</tr>`
-        ).join("");
+            `<td>` +
+              `<small>Vivos/Les: <b>${f["Lesionados / Vivos"]}</b></small><br>` +
+              `<small style="color:#cbd5e1;">Dest: ${f["Destino Vivos"]}</small><br>` +
+              `<small>Fall: <b>${f["Fallecidos"]}</b> (${f["Identificación / NN Fallecidos"]})</small><br>` +
+              `<small style="color:#94a3b8;">Dam: <b>${f["Damnificados"]}</b> • Infra: <b>${f["Infraestructuras"]}</b></small>` +
+            `</td>` +
+          `</tr>`;
+        }).join("");
       }
     }
 
