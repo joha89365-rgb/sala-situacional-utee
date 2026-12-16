@@ -7655,7 +7655,7 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
     );
   }
 
-  window.formatearCompendioTelegramTextoUTEE = function (periodo = "mensual", ambito = "TODOS") {
+ window.formatearCompendioTelegramTextoUTEE = function (periodo = "mensual", ambito = "TODOS") {
     const p = ["semanal", "mensual", "anual"].includes(String(periodo || "").toLowerCase())
       ? String(periodo).toLowerCase()
       : (typeof window.obtenerPeriodoInsaragActual === "function" ? window.obtenerPeriodoInsaragActual() : "mensual");
@@ -7667,10 +7667,81 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
       ? window.construirFilasCompendioINSARAG(p, amb)
       : [];
 
+    let totalNac = 0;
+    let totalInt = 0;
+    let totalLes = 0;
+    let totalFall = 0;
+    let totalDam = 0;
+    let totalInfra = 0;
+
+    const porCat = {};
+    const porNivel = { ROJA: 0, NARANJA: 0, AMARILLA: 0 };
+    const porSemana = {};
+
+    filas.forEach((f) => {
+      if (String(f["Ámbito"] || "").includes("NACIONAL")) totalNac += 1;
+      else totalInt += 1;
+
+      const cat = String(f["Categoría"] || "OTRO").toUpperCase();
+      porCat[cat] = (porCat[cat] || 0) + 1;
+
+      const nivRaw = String(f["Nivel Alerta"] || "AMARILLA").toUpperCase();
+      if (nivRaw.includes("ROJ")) porNivel.ROJA += 1;
+      else if (nivRaw.includes("NARAN")) porNivel.NARANJA += 1;
+      else porNivel.AMARILLA += 1;
+
+      const hlv = String(f["Hora Local (HLV)"] || "");
+      const mDia = hlv.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+      let semLbl = "Semana 1";
+      if (mDia) {
+        const diaNum = Math.max(1, Math.min(31, parseInt(mDia[1], 10)));
+        semLbl = "Semana " + Math.min(5, Math.floor((diaNum - 1) / 7) + 1);
+      }
+      porSemana[semLbl] = (porSemana[semLbl] || 0) + 1;
+
+      totalLes += Number(f["Lesionados / Vivos"] || 0);
+      totalFall += Number(f["Fallecidos"] || 0);
+      totalDam += Number(f["Damnificados"] || 0);
+      totalInfra += Number(f["Infraestructuras"] || 0);
+    });
+
+    const baseTotal = Math.max(filas.length, 1);
+    const pct = (n) => Math.round((n / baseTotal) * 100);
+
+    const cuadroCat = Object.entries(porCat)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `  • ${k}: ${v} (${pct(v)}%)`)
+      .join("\n") || "  • Sin registros";
+
+    const cuadroNivel = [
+      `  • ALERTA ROJA: ${porNivel.ROJA} (${pct(porNivel.ROJA)}%)`,
+      `  • ALERTA NARANJA: ${porNivel.NARANJA} (${pct(porNivel.NARANJA)}%)`,
+      `  • ALERTA AMARILLA: ${porNivel.AMARILLA} (${pct(porNivel.AMARILLA)}%)`
+    ].join("\n");
+
+    const cuadroSemana = Object.entries(porSemana)
+      .sort((a, b) => a[0].localeCompare(b[0], "es"))
+      .map(([k, v]) => `  • ${k}: ${v} (${pct(v)}%)`)
+      .join("\n") || "  • Sin registros";
+
     const lineas = [
       `UTEE SALA SITUACIONAL - COMPENDIO INSARAG`,
       `Periodo: ${p.toUpperCase()} | Ambito: ${amb} | Registros: ${filas.length}`,
-      `----------------------------------------`
+      `========================================`,
+      `CUADRO ESTADISTICO GENERAL:`,
+      `- Nacionales (VE): ${totalNac} | Internacionales: ${totalInt}`,
+      `- Lesionados/Vivos: ${totalLes} | Fallecidos: ${totalFall}`,
+      `- Damnificados: ${totalDam} | Infraestructuras: ${totalInfra}`,
+      ``,
+      `DESGLOSE POR CATEGORIA:`,
+      cuadroCat,
+      ``,
+      `DESGLOSE POR NIVEL DE ALERTA:`,
+      cuadroNivel,
+      ``,
+      `DESGLOSE POR SEMANA:`,
+      cuadroSemana,
+      `========================================`
     ];
 
     if (!filas.length) {
@@ -7678,7 +7749,7 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
       return lineas.join("\n");
     }
 
-    filas.slice(0, 60).forEach((f, i) => {
+    filas.slice(0, 40).forEach((f, i) => {
       lineas.push(
         `#${i + 1} [${f["Ámbito"] || "N/D"} | ${f["Nivel Alerta"] || "N/D"}] ${f["Evento / Título"] || "Evento"}`,
         `Categoria: ${f["Categoría"] || "N/D"} | Fuente: ${f["Fuente"] || "N/D"}`,
@@ -7699,41 +7770,42 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
       return false;
     }
 
-    const endpoints = ["/api/alerta-telegram", "/api/telegram/enviar", "/api/compendio/telegram"];
     let enviadoAlgunaParte = false;
+    let ultimoError = "";
 
-    for (const parte of fragmentos) {
-      let okParte = false;
-      for (const ep of endpoints) {
-        try {
-          const resp = await fetch(ep, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              mensaje: parte,
-              texto: parte,
-              solo_texto: true,
-              formato: "texto",
-              ...metadatos
-            })
-          });
-          if (resp.ok) {
-            okParte = true;
-            enviadoAlgunaParte = true;
-            break;
-          }
-        } catch (_) {}
-      }
-      if (!okParte && !enviadoAlgunaParte) {
-        // Fallback si el entorno no expone ruta HTTP activa
-        console.info("Telegram (solo texto listo para envío):", parte);
+    for (let i = 0; i < fragmentos.length; i++) {
+      const parte = fragmentos[i];
+      try {
+        // En el primer fragmento del compendio se envía el resumen estadístico + el archivo Excel (.xlsx)
+        const usarEndpointArchivo = (i === 0 && metadatos.tipo === "compendio_insarag");
+        const urlDestino = usarEndpointArchivo ? "/api/compendio-telegram-archivo" : "/api/alerta-telegram";
+        const resp = await fetch(urlDestino, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mensaje: parte,
+            texto: parte,
+            resumen: parte,
+            solo_texto: !usarEndpointArchivo,
+            formato: "texto",
+            ...metadatos
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data.telegram_ok) {
+          enviadoAlgunaParte = true;
+        } else {
+          ultimoError = data.error || data.detail || `HTTP ${resp.status}`;
+        }
+      } catch (e) {
+        ultimoError = e.message || "Error de red";
       }
     }
 
     if (enviadoAlgunaParte) {
-      alert(`✅ Enviado a Telegram en texto plano (${fragmentos.length} mensaje(s)).`);
+      alert(`✅ Enviado a Telegram (${fragmentos.length} mensaje(s) con cuadros estadísticos + archivo Excel .xlsx).`);
     } else {
-      alert("ℹ️ Mensaje formateado en solo texto; verifique la conexión del servicio Telegram en el servidor.");
+      alert(`⚠️ No se pudo entregar a Telegram: ${ultimoError || "verifique la conexión del servicio Telegram en el servidor."}`);
     }
     return enviadoAlgunaParte;
   };
@@ -7748,7 +7820,7 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
     const texto = window.formatearCompendioTelegramTextoUTEE(periodo, ambito);
     return await window.enviarTextoTelegramUTEE(texto, { tipo: "compendio_insarag", periodo, ambito });
   };
-
+    
   function insertarBotonTelegramEnCompendio() {
     const barra = document.querySelector(".utee-compendio-barra-vigente");
     const grupo = barra ? barra.querySelector(".utee-selector-ambito-inline") : null;
