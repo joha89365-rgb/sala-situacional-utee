@@ -1065,6 +1065,7 @@ def _parsear_items_xml_gdacs(contenido_bytes: bytes, solo_inundacion: bool = Fal
         })
     return salida
 
+
 def _parsear_xml_inundaciones_gdacs(contenido_bytes: bytes) -> list:
     mapa_nivel = {"RED": "ROJA", "ORANGE": "NARANJA", "GREEN": "AMARILLA"}
     texto_xml = contenido_bytes.decode("utf-8", errors="ignore").lstrip("\ufeff \t\r\n")
@@ -1115,7 +1116,6 @@ async def consultar_gdacs_mundial(client: httpx.AsyncClient) -> tuple[list, bool
     enlace_ok = False
     ids_vistos = set()
 
-    # 1. Feed XML específico de inundaciones (FL) de GDACS ONU
     for url_rss in (
         "https://www.gdacs.org/xml/rss_fl.xml",
         "https://www.gdacs.org/xml/rss_7d.xml",
@@ -1131,7 +1131,6 @@ async def consultar_gdacs_mundial(client: httpx.AsyncClient) -> tuple[list, bool
         except Exception as e:
             print(f"[GDACS XML FL] {url_rss}: {e}")
 
-    # 2. API JSON SEARCH de GDACS filtrada a inundaciones (Green, Orange, Red)
     if len(eventos) < 4:
         try:
             r_api = await client.get(
@@ -1168,7 +1167,6 @@ async def consultar_gdacs_mundial(client: httpx.AsyncClient) -> tuple[list, bool
         except Exception as e:
             print(f"[GDACS API FL] {e}")
 
-    # 3. Respaldo hidrológico fluvial GloFAS
     try:
         lats = ",".join(str(c[2]) for c in CUENCAS_INUNDACION_MUNDIAL)
         lons = ",".join(str(c[3]) for c in CUENCAS_INUNDACION_MUNDIAL)
@@ -1658,6 +1656,8 @@ def _registrar_eventos_compendio_insarag(lista_eventos: list, operador_firma: st
 
 def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mensual") -> bytes:
     from openpyxl.chart import BarChart, Reference
+    from openpyxl.chart.label import DataLabelList
+    from openpyxl.chart.marker import DataPoint
     from openpyxl.utils import get_column_letter
 
     wb = Workbook()
@@ -1679,7 +1679,6 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
         bottom=Side(style="thin", color="94A3B8"),
     )
 
-    # Encabezado institucional ancho y legible
     ws_res.merge_cells("A1:G1")
     ws_res["A1"] = f"UNIDAD DE TAREA ESPECIAL DE EMERGENCIAS (UTEE SUCRE) • COMPENDIO INSARAG ({titulo_periodo.upper()})"
     ws_res["A1"].fill = fill_azul
@@ -1701,7 +1700,6 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
         cel_m.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cel_m.border = borde
 
-    # ==================== CUADRO 1: POR CATEGORÍA (NACIONAL VS INTERNACIONAL) ====================
     headers_est = [
         "Categoría / Amenaza INSARAG",
         "Total",
@@ -1744,7 +1742,7 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
             d["A"] += 1
             niveles_tot["ALERTA AMARILLA"] += 1
 
-      amb_raw = str(ev.get("ambito") or "").upper().strip()
+        amb_raw = str(ev.get("ambito") or "").upper().strip()
         ubi_raw = str(ev.get("ubicacion") or "").lower().strip()
 
         if "INTERNACIONAL" in amb_raw or ubi_raw.startswith("internacional"):
@@ -1787,7 +1785,6 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
 
     fila_cat_fin = fila_cat_inicio + len(cats_ordenadas) - 1
 
-    # ==================== CUADRO 2: NIVEL DE ALERTA Y ÁMBITO (NACIONAL VS INTERNACIONAL) ====================
     fila_c2_hdr = fila_cat_fin + 2
     ws_res.cell(row=fila_c2_hdr, column=1, value="Clasificación por Nivel de Alerta")
     ws_res.cell(row=fila_c2_hdr, column=2, value="Cantidad")
@@ -1830,10 +1827,6 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
                 cel.font = font_dato
                 cel.border = borde
                 cel.alignment = Alignment(horizontal="left" if col_c in (5, 8) else "center", vertical="center")
-
-   # ==================== GRÁFICOS DE BARRAS NATIVOS EN EXCEL (PEQUEÑOS Y UNO AL LADO DEL OTRO) ====================
-    from openpyxl.chart.label import DataLabelList
-    from openpyxl.chart.marker import DataPoint
 
     colores_alerta_hex = {
         "ALERTA ROJA": "DC2626",
@@ -1951,12 +1944,10 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
     chart_amb.height = 6.2
     ws_res.add_chart(chart_amb, f"G{fila_graf}")
 
-    # Anchos amplios en la hoja de resumen para que no se corte ningún texto
     anchos_resumen = {1: 32, 2: 12, 3: 15, 4: 15, 5: 24, 6: 14, 7: 15, 8: 22}
     for col_idx, ancho in anchos_resumen.items():
         ws_res.column_dimensions[get_column_letter(col_idx)].width = ancho
 
-    # ==================== HOJAS DETALLADAS POR SEMANA / MES ====================
     grupos = {}
     clave_agrup = "mes" if modo == "anual" else "semana"
     for ev in eventos:
@@ -2064,6 +2055,7 @@ async def servir_vista_movil():
 async def servir_vista_pc():
     return FileResponse(BASE_DIR / "index.html", headers=HEADERS_NO_CACHE)
 
+
 def _servir_imagen_candidata(candidatos: tuple[str, ...], codigo_vacio: int = 404):
     for nombre in candidatos:
         ruta = BASE_DIR / nombre
@@ -2100,7 +2092,6 @@ async def servir_sw_limpio():
         "});\n"
     )
     return Response(content=js_limpio, media_type="application/javascript", headers=HEADERS_NO_CACHE)
-
 
 
 @app.get("/venezuela_geo.json")
@@ -2433,6 +2424,7 @@ async def obtener_compendio_y_estadisticas(request: Request, mes: str = "", sema
         "eventos": filtrados[:300],
     }
 
+
 @app.get("/api/compendio-excel")
 async def descargar_excel_compendio(request: Request, modo: str = "mensual", mes: str = "", enviar_telegram: bool = False):
     user = _verificar_token_sesion(request)
@@ -2475,6 +2467,7 @@ async def descargar_excel_compendio(request: Request, modo: str = "mensual", mes
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
     )
+
 
 @app.post("/api/reporte-manual-insarag")
 async def guardar_reporte_manual_insarag(request: Request):
@@ -2526,12 +2519,14 @@ async def guardar_reporte_manual_insarag(request: Request):
 
     return {"ok": True, "evento": evento_nuevo}
 
+
 @app.get("/api/victimas-insarag")
 async def listar_victimas_insarag(request: Request):
     user = _verificar_token_sesion(request)
     if not user or user.get("rol") not in ROLES_OPERACION_CAMPO:
         return JSONResponse({"ok": False, "error": "No autorizado."}, status_code=401)
     return {"ok": True, "victimas": _cargar_json_seguro(ARCHIVO_VICTIMAS, [])}
+
 
 @app.post("/api/victimas-insarag")
 async def registrar_victima_insarag(request: Request):
@@ -2569,6 +2564,7 @@ async def registrar_victima_insarag(request: Request):
     _guardar_json_persistente(ARCHIVO_VICTIMAS, victimas[:1000], sync_gh=True)
     return {"ok": True, "ficha": ficha}
 
+
 @app.post("/api/alerta-telegram")
 async def enviar_alerta_telegram(request: Request):
     try:
@@ -2581,6 +2577,7 @@ async def enviar_alerta_telegram(request: Request):
         return JSONResponse({"telegram_ok": False, "error": "Mensaje vacío"}, status_code=400)
 
     return await despachar_mensaje_telegram(texto)
+
 
 @app.get("/api/probar-telegram")
 async def probar_telegram(request: Request):
@@ -2595,6 +2592,8 @@ async def probar_telegram(request: Request):
         f"Hora Local: {hora_ve} | Hora UTC: {hora_utc}"
     )
     return await despachar_mensaje_telegram(mensaje)
+
+
 async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes, caption: str) -> dict:
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         return {"telegram_ok": False, "error": "Configure TELEGRAM_TOKEN y TELEGRAM_CHAT_ID"}
@@ -2675,7 +2674,6 @@ async def enviar_compendio_telegram_archivo(request: Request):
         titulo = f"Compendio Mensual {mes_actual} {anio_actual} ({ambito})"
         nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Mensual_{mes_actual}_{anio_actual}_{ambito}.xlsx"
 
-# Incorporar también los registros vigentes enviados desde el navegador (nacionales e internacionales)
     if filas_front:
         huellas_existentes = {
             f"{str(e.get('titulo', '')).strip().lower()}|{str(e.get('ubicacion', '')).strip().lower()}"
@@ -2722,7 +2720,7 @@ async def enviar_compendio_telegram_archivo(request: Request):
                 "operador": "Sala Situacional UTEE",
             })
 
-for e in seleccion:
+    for e in seleccion:
         amb_actual = str(e.get("ambito") or "").upper().strip()
         ubi_actual = str(e.get("ubicacion") or "").lower().strip()
         if "INTERNACIONAL" in amb_actual or ubi_actual.startswith("internacional"):
@@ -2780,7 +2778,6 @@ async def _bucle_cortes_diarios_telegram():
             if ahora.hour == 0 and ahora.minute == 1:
                 enviados_hoy = {k for k in enviados_hoy if k.startswith(clave_dia)}
 
-            # 1. Cortes diarios en texto (06:00 y 21:00 HLV)
             for corte_hm, etiqueta in (("06:00", "MATUTINO (06:00 HLV)"), ("21:00", "NOCTURNO (21:00 HLV)")):
                 marca = f"{clave_dia}_{corte_hm}"
                 if hora_min == corte_hm and marca not in enviados_hoy:
@@ -2807,7 +2804,6 @@ async def _bucle_cortes_diarios_telegram():
                     )
                     await despachar_mensaje_telegram(mensaje_corte)
 
-            # 2. Cierre semanal automático (Domingo 21:00 HLV -> solo documento .xlsx)
             marca_sem = f"{clave_dia}_CIERRE_SEMANAL"
             if ahora.weekday() == 6 and hora_min == "21:00" and marca_sem not in enviados_hoy:
                 enviados_hoy.add(marca_sem)
@@ -2825,7 +2821,6 @@ async def _bucle_cortes_diarios_telegram():
                 )
                 await _enviar_documento_telegram(nombre_sem, xlsx_sem, cap_sem)
 
-            # 3. Cierre mensual automático (Último día del mes 21:00 HLV -> solo documento .xlsx)
             marca_mes = f"{clave_dia}_CIERRE_MENSUAL"
             if _es_ultimo_dia_mes_hlv(ahora) and hora_min == "21:00" and marca_mes not in enviados_hoy:
                 enviados_hoy.add(marca_mes)
@@ -2843,7 +2838,6 @@ async def _bucle_cortes_diarios_telegram():
                 )
                 await _enviar_documento_telegram(nombre_mes, xlsx_mes, cap_mes)
 
-            # 4. Cierre anual automático (31 de diciembre 23:55 HLV -> solo documento .xlsx)
             marca_anio = f"{clave_dia}_CIERRE_ANUAL"
             if ahora.month == 12 and ahora.day == 31 and hora_min == "23:55" and marca_anio not in enviados_hoy:
                 enviados_hoy.add(marca_anio)
@@ -2861,7 +2855,6 @@ async def _bucle_cortes_diarios_telegram():
                 )
                 await _enviar_documento_telegram(nombre_anio, xlsx_anio, cap_anio)
 
-            # 5. Reinicio general al iniciar el 1 de enero (00:00 HLV)
             clave_reset_anio = f"RESET_{ahora.year}"
             if ahora.month == 1 and ahora.day == 1 and ahora.hour == 0 and ahora.minute == 0 and clave_reset_anio not in reinicios_anio:
                 reinicios_anio.add(clave_reset_anio)
@@ -2883,4 +2876,3 @@ if __name__ == "__main__":
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
-
