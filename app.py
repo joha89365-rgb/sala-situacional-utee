@@ -1701,20 +1701,21 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
         cel_m.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         cel_m.border = borde
 
-    # ==================== CUADRO 1: POR CATEGORÍA / AMENAZA INSARAG ====================
+    # ==================== CUADRO 1: POR CATEGORÍA (NACIONAL VS INTERNACIONAL) ====================
     headers_est = [
         "Categoría / Amenaza INSARAG",
         "Total",
+        "Nacional (VE)",
+        "Internacional",
         "% Incidencia",
         "Alerta Roja",
         "Alerta Naranja",
         "Alerta Amarilla",
-        "Nacional / Internacional",
     ]
     ws_res.append([])
     ws_res.append(headers_est)
     ws_res.row_dimensions[4].height = 28
-    for col_idx in range(1, 8):
+    for col_idx in range(1, 9):
         c = ws_res.cell(row=4, column=col_idx)
         c.fill = fill_sub
         c.font = font_blanco
@@ -1743,7 +1744,13 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
             d["A"] += 1
             niveles_tot["ALERTA AMARILLA"] += 1
 
-        if "NACIONAL" in str(ev.get("ambito") or "").upper():
+        ambito_ev = str(ev.get("ambito") or "").upper()
+        if not ambito_ev:
+            ambito_ev = _determinar_ambito_estricto(
+                ev.get("ubicacion", ""), ev.get("fuente", ""), ev.get("lat"), ev.get("lon")
+            ).upper()
+
+        if "NAC" in ambito_ev:
             d["nac"] += 1
             nac_tot += 1
         else:
@@ -1762,9 +1769,9 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
     for idx_r, (cat, d) in enumerate(cats_ordenadas):
         r_num = fila_cat_inicio + idx_r
         pct = round((d["tot"] / total_global) * 100, 1) if eventos else 0.0
-        ws_res.append([cat, d["tot"], f"{pct}%", d["R"], d["N"], d["A"], f"{d['nac']} Nac / {d['int']} Int"])
+        ws_res.append([cat, d["tot"], d["nac"], d["int"], f"{pct}%", d["R"], d["N"], d["A"]])
         ws_res.row_dimensions[r_num].height = 22
-        for c_i in range(1, 8):
+        for c_i in range(1, 9):
             cel = ws_res.cell(row=r_num, column=c_i)
             cel.font = font_dato
             cel.border = borde
@@ -1774,16 +1781,17 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
 
     fila_cat_fin = fila_cat_inicio + len(cats_ordenadas) - 1
 
-    # ==================== CUADRO 2: POR NIVEL DE ALERTA Y ÁMBITO ====================
+    # ==================== CUADRO 2: NIVEL DE ALERTA Y ÁMBITO (NACIONAL VS INTERNACIONAL) ====================
     fila_c2_hdr = fila_cat_fin + 2
     ws_res.cell(row=fila_c2_hdr, column=1, value="Clasificación por Nivel de Alerta")
     ws_res.cell(row=fila_c2_hdr, column=2, value="Cantidad")
     ws_res.cell(row=fila_c2_hdr, column=3, value="% Incidencia")
-    ws_res.cell(row=fila_c2_hdr, column=5, value="Distribución por Ámbito / Período")
+    ws_res.cell(row=fila_c2_hdr, column=5, value="Clasificación por Ámbito")
     ws_res.cell(row=fila_c2_hdr, column=6, value="Cantidad")
     ws_res.cell(row=fila_c2_hdr, column=7, value="% Incidencia")
+    ws_res.cell(row=fila_c2_hdr, column=8, value="Detalle")
     ws_res.row_dimensions[fila_c2_hdr].height = 26
-    for c_i in (1, 2, 3, 5, 6, 7):
+    for c_i in (1, 2, 3, 5, 6, 7, 8):
         cel = ws_res.cell(row=fila_c2_hdr, column=c_i)
         cel.fill = fill_sub
         cel.font = font_blanco
@@ -1791,7 +1799,10 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
         cel.border = borde
 
     filas_niv = list(niveles_tot.items())
-    filas_amb = [("NACIONAL (VE)", nac_tot), ("INTERNACIONAL", int_tot)] + sorted(semanas_tot.items())
+    filas_amb = [
+        ("NACIONAL (VE)", nac_tot, "Venezuela / REDI"),
+        ("INTERNACIONAL", int_tot, "Global / Exterior"),
+    ]
     max_filas_c2 = max(len(filas_niv), len(filas_amb))
 
     for i in range(max_filas_c2):
@@ -1806,17 +1817,17 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
                 cel.border = borde
                 cel.alignment = Alignment(horizontal="left" if col_c == 1 else "center", vertical="center")
         if i < len(filas_amb):
-            etq_a, val_a = filas_amb[i]
+            etq_a, val_a, det_a = filas_amb[i]
             pct_a = round((val_a / total_global) * 100, 1) if eventos else 0.0
-            for col_c, val_c in ((5, etq_a), (6, val_a), (7, f"{pct_a}%")):
+            for col_c, val_c in ((5, etq_a), (6, val_a), (7, f"{pct_a}%"), (8, det_a)):
                 cel = ws_res.cell(row=r_num, column=col_c, value=val_c)
                 cel.font = font_dato
                 cel.border = borde
-                cel.alignment = Alignment(horizontal="left" if col_c == 5 else "center", vertical="center")
+                cel.alignment = Alignment(horizontal="left" if col_c in (5, 8) else "center", vertical="center")
 
-# ==================== GRÁFICOS DE BARRAS NATIVOS EN EXCEL ====================
+    # ==================== GRÁFICOS DE BARRAS NATIVOS EN EXCEL ====================
     from openpyxl.chart.label import DataLabelList
-    from openpyxl.chart.marker import Marker
+    from openpyxl.chart.marker import DataPoint
 
     colores_alerta_hex = {
         "ALERTA ROJA": "DC2626",
@@ -1850,9 +1861,87 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
         s_cat = chart_cat.series[0]
         s_cat.graphicalProperties.solidFill = "0284C7"
         s_cat.graphicalProperties.line.solidFill = "0F294A"
-    chart_cat.width = 18
+    chart_cat.width = 16
     chart_cat.height = 10
     ws_res.add_chart(chart_cat, f"A{fila_c2_hdr + max_filas_c2 + 2}")
+
+    chart_niv = BarChart()
+    chart_niv.type = "col"
+    chart_niv.grouping = "clustered"
+    chart_niv.overlap = 0
+    chart_niv.style = 2
+    chart_niv.title = "Distribución por Nivel de Alerta"
+    chart_niv.y_axis.title = "Cantidad de eventos"
+    chart_niv.x_axis.title = None
+    chart_niv.x_axis.delete = False
+    chart_niv.y_axis.delete = False
+    chart_niv.varyColors = True
+    chart_niv.legend = None
+    chart_niv.dataLabels = DataLabelList()
+    chart_niv.dataLabels.showVal = True
+    chart_niv.dataLabels.showCatName = False
+    chart_niv.dataLabels.showSerName = False
+    chart_niv.dataLabels.showPercent = False
+    chart_niv.dataLabels.showLegendKey = False
+
+    data_ref_niv = Reference(ws_res, min_col=2, min_row=fila_c2_hdr, max_row=fila_c2_hdr + len(filas_niv))
+    cats_ref_niv = Reference(ws_res, min_col=1, min_row=fila_c2_hdr + 1, max_row=fila_c2_hdr + len(filas_niv))
+    chart_niv.add_data(data_ref_niv, titles_from_data=True)
+    chart_niv.set_categories(cats_ref_niv)
+
+    if chart_niv.series:
+        s_niv = chart_niv.series[0]
+        for idx_n, (etq_n, _) in enumerate(filas_niv):
+            hex_alerta = colores_alerta_hex.get(str(etq_n).upper(), "0284C7")
+            pt = s_niv.dPt[idx_n] if idx_n < len(s_niv.dPt) else None
+            if pt is None:
+                pt = DataPoint(idx=idx_n)
+                s_niv.dPt.append(pt)
+            pt.graphicalProperties.solidFill = hex_alerta
+            pt.graphicalProperties.line.solidFill = "1E293B"
+
+    chart_niv.width = 14
+    chart_niv.height = 10
+    ws_res.add_chart(chart_niv, f"D{fila_c2_hdr + max_filas_c2 + 2}")
+
+    chart_amb = BarChart()
+    chart_amb.type = "col"
+    chart_amb.grouping = "clustered"
+    chart_amb.overlap = 0
+    chart_amb.style = 3
+    chart_amb.title = "Nacional vs Internacional"
+    chart_amb.y_axis.title = "Cantidad de eventos"
+    chart_amb.x_axis.title = None
+    chart_amb.x_axis.delete = False
+    chart_amb.y_axis.delete = False
+    chart_amb.varyColors = True
+    chart_amb.legend = None
+    chart_amb.dataLabels = DataLabelList()
+    chart_amb.dataLabels.showVal = True
+    chart_amb.dataLabels.showCatName = False
+    chart_amb.dataLabels.showSerName = False
+    chart_amb.dataLabels.showPercent = False
+    chart_amb.dataLabels.showLegendKey = False
+
+    data_ref_amb = Reference(ws_res, min_col=6, min_row=fila_c2_hdr, max_row=fila_c2_hdr + len(filas_amb))
+    cats_ref_amb = Reference(ws_res, min_col=5, min_row=fila_c2_hdr + 1, max_row=fila_c2_hdr + len(filas_amb))
+    chart_amb.add_data(data_ref_amb, titles_from_data=True)
+    chart_amb.set_categories(cats_ref_amb)
+
+    if chart_amb.series:
+        s_amb = chart_amb.series[0]
+        colores_amb = ["16A34A", "2563EB"]
+        for idx_a, col_hex in enumerate(colores_amb):
+            pt_a = s_amb.dPt[idx_a] if idx_a < len(s_amb.dPt) else None
+            if pt_a is None:
+                pt_a = DataPoint(idx=idx_a)
+                s_amb.dPt.append(pt_a)
+            pt_a.graphicalProperties.solidFill = col_hex
+            pt_a.graphicalProperties.line.solidFill = "0F172A"
+
+    chart_amb.width = 14
+    chart_amb.height = 10
+    ws_res.add_chart(chart_amb, f"G{fila_c2_hdr + max_filas_c2 + 2}")
 
     chart_niv = BarChart()
     chart_niv.type = "col"
@@ -1895,7 +1984,7 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
     ws_res.add_chart(chart_niv, f"E{fila_c2_hdr + max_filas_c2 + 2}")
 
     # Anchos amplios en la hoja de resumen para que no se corte ningún texto
-    anchos_resumen = {1: 34, 2: 14, 3: 16, 4: 15, 5: 28, 6: 16, 7: 26}
+    anchos_resumen = {1: 32, 2: 12, 3: 15, 4: 15, 5: 24, 6: 14, 7: 15, 8: 22}
     for col_idx, ancho in anchos_resumen.items():
         ws_res.column_dimensions[get_column_letter(col_idx)].width = ancho
 
