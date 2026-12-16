@@ -8039,26 +8039,6 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     }
   };
 
-      const data = await resp.json().catch(() => ({}));
-      if (resp.ok && data.telegram_ok) {
-        alert("✅ Documento Excel (.xlsx) con Compendio y Cuadros Estadísticos enviado a Telegram.");
-        return true;
-      } else {
-        const err = data.error || data.detail || `HTTP ${resp.status}`;
-        alert(`⚠️ No se pudo enviar el documento a Telegram: ${err}`);
-        return false;
-      }
-    } catch (e) {
-      alert(`⚠️ Error de red al enviar documento a Telegram: ${e.message || e}`);
-      return false;
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.innerHTML = txtOrig || `<i class="fab fa-telegram-plane"></i> Enviar Documento a Telegram (.xlsx)`;
-      }
-    }
-  };
-
   function insertarBotonTelegramEnCompendio() {
     const barra = document.querySelector(".utee-compendio-barra-vigente");
     const grupo = barra ? barra.querySelector(".utee-selector-ambito-inline") : null;
