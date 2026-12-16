@@ -2751,25 +2751,39 @@ async def enviar_compendio_telegram_archivo(request: Request):
         titulo = f"Compendio Mensual {mes_actual} {anio_actual} ({ambito})"
         nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Mensual_{mes_actual}_{anio_actual}_{ambito}.xlsx"
 
-    if ambito == "NACIONAL":
-        seleccion = [e for e in seleccion if "NACIONAL" in str(e.get("ambito", "")).upper()]
-    elif ambito == "INTERNACIONAL":
-        seleccion = [e for e in seleccion if "INTERNACIONAL" in str(e.get("ambito", "")).upper()]
-
-    # Si Render reinició su disco temporal, tomar los registros enviados desde el navegador
-    if not seleccion and filas_front:
+# Incorporar también los registros vigentes enviados desde el navegador (nacionales e internacionales)
+    if filas_front:
+        huellas_existentes = {
+            f"{str(e.get('titulo', '')).strip().lower()}|{str(e.get('ubicacion', '')).strip().lower()}"
+            for e in seleccion
+        }
         for idx, f in enumerate(filas_front):
+            tit_f = str(f.get("Evento / Título") or "").strip()
+            ubi_f = str(f.get("Ubicación") or "").strip()
+            huella_f = f"{tit_f.lower()}|{ubi_f.lower()}"
+            if huella_f in huellas_existentes:
+                continue
+            huellas_existentes.add(huella_f)
+
+            amb_f_raw = str(f.get("Ámbito") or "").upper()
+            if "INTERNACIONAL" in amb_f_raw or ubi_f.lower().startswith("internacional"):
+                amb_f = "INTERNACIONAL"
+            elif "NACIONAL" in amb_f_raw or "venezuela" in ubi_f.lower():
+                amb_f = "NACIONAL (VE)"
+            else:
+                amb_f = "NACIONAL (VE)" if _determinar_ambito_estricto(ubi_f, str(f.get("Fuente") or "")) == "nacional" else "INTERNACIONAL"
+
             seleccion.append({
-                "ref_osocc": f"UTEE-{anio_actual}-{idx + 1:04d}",
+                "ref_osocc": f"UTEE-{anio_actual}-{len(seleccion) + 1:04d}",
                 "fecha_hlv": str(f.get("Hora Local (HLV)") or ahora_ve.strftime("%d/%m/%Y %H:%M HLV")),
                 "fecha_utc": str(f.get("Hora Universal (UTC)") or ""),
                 "mes": mes_actual,
                 "semana": semana_actual,
-                "ambito": str(f.get("Ámbito") or ambito),
-                "categoria": str(f.get("Categoría") or "EVENTO"),
-                "nivel": str(f.get("Nivel Alerta") or "AMARILLA"),
-                "titulo": str(f.get("Evento / Título") or ""),
-                "ubicacion": str(f.get("Ubicación") or ""),
+                "ambito": amb_f,
+                "categoria": str(f.get("Categoría") or "EVENTO").upper(),
+                "nivel": str(f.get("Nivel Alerta") or "AMARILLA").upper(),
+                "titulo": tit_f,
+                "ubicacion": ubi_f,
                 "lat": "",
                 "lon": "",
                 "magnitud": "",
@@ -2783,6 +2797,11 @@ async def enviar_compendio_telegram_archivo(request: Request):
                 "fuente": str(f.get("Fuente") or "Sala Situacional UTEE"),
                 "operador": "Sala Situacional UTEE",
             })
+
+    if ambito == "NACIONAL":
+        seleccion = [e for e in seleccion if "NACIONAL" in str(e.get("ambito", "")).upper()]
+    elif ambito == "INTERNACIONAL":
+        seleccion = [e for e in seleccion if "INTERNACIONAL" in str(e.get("ambito", "")).upper()]
 
     excel_bytes = _generar_excel_insarag(seleccion, titulo, modo=periodo)
     caption = (
