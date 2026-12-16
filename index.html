@@ -6401,7 +6401,57 @@ if (!coords) {
 })();
 </script>
 
-function esEventoNacionalSeparado(ev = {}) {
+<script id="uteeCompendioInsaragExcelPC">
+(function activarCompendioInsaragUnificadoUTEE() {
+  if (window._uteeCompendioInsaragUnificadoActivo) return;
+  window._uteeCompendioInsaragUnificadoActivo = true;
+
+  const CONFIG_PERIODOS = {
+    semanal: {
+      key: "semanal",
+      dias: 7,
+      tituloMenu: "Compendio Semanal (7d)",
+      tituloVigente: "COMPENDIO SEMANAL (7 DÍAS • VIGENTE)",
+      clasificacion: "SEMANAL (7D)",
+      descripcion: "Registro operativo vigente de los últimos 7 días bajo estándar INSARAG.",
+      sufijo: "Semanal_7d"
+    },
+    mensual: {
+      key: "mensual",
+      dias: 30,
+      tituloMenu: "Compendio Mensual (30d)",
+      tituloVigente: "COMPENDIO MENSUAL (30 DÍAS • VIGENTE)",
+      clasificacion: "MENSUAL (30D)",
+      descripcion: "Registro operativo vigente de los últimos 30 días bajo estándar INSARAG.",
+      sufijo: "Mensual_30d"
+    },
+    anual: {
+      key: "anual",
+      dias: 365,
+      tituloMenu: "Compendio Anual (365d)",
+      tituloVigente: "COMPENDIO ANUAL (365 DÍAS • VIGENTE)",
+      clasificacion: "ANUAL (365D)",
+      descripcion: "Registro operativo vigente de los últimos 365 días bajo estándar INSARAG.",
+      sufijo: "Anual_365d"
+    }
+  };
+
+  let periodoActivo = "semanal";
+  let filtroAmbitoCompendio = "TODOS";
+
+  function normalizarPeriodo(p) {
+    const k = String(p || "").toLowerCase().trim();
+    return CONFIG_PERIODOS[k] ? k : "mensual";
+  }
+
+  function normalizarAmbitoFiltro(amb) {
+    const u = String(amb || "TODOS").toUpperCase().trim();
+    if (u.startsWith("NAC")) return "NACIONAL";
+    if (u.startsWith("INT")) return "INTERNACIONAL";
+    return "TODOS";
+  }
+
+  function esEventoNacionalSeparado(ev = {}) {
     const ambRaw = String(ev.ambito || "").trim().toLowerCase();
     const ubiRaw = String(ev.ubicacion || "").trim().toLowerCase();
     const titRaw = String(ev.titulo || "").trim().toLowerCase();
@@ -6513,6 +6563,73 @@ function esEventoNacionalSeparado(ev = {}) {
       });
     }
 
+    const vistos = new Set();
+    return fuentes
+      .filter((ev) => ev && typeof ev === "object")
+      .filter((ev) => {
+        const claveUnica = `${ev.idUnico || ev.id || ""}|${ev.titulo || ev.categoria || ""}|${ev.ubicacion || ""}|${ev.timestampMs || ev.timestamp || ""}`;
+        if (vistos.has(claveUnica)) return false;
+        vistos.add(claveUnica);
+        return true;
+      })
+      .sort((a, b) => {
+        const tsA = Number(a.timestampMs || (a.timestamp ? Number(a.timestamp) * 1000 : 0));
+        const tsB = Number(b.timestampMs || (b.timestamp ? Number(b.timestamp) * 1000 : 0));
+        return tsB - tsA;
+      });
+  }
+
+  window.construirFilasCompendioINSARAG = function (periodo = "mensual", ambitoFiltro = "TODOS") {
+    const k = normalizarPeriodo(periodo);
+    const cfg = CONFIG_PERIODOS[k];
+    const ambSel = normalizarAmbitoFiltro(ambitoFiltro);
+    const ahora = Date.now();
+    const corteMs = ahora - cfg.dias * 24 * 60 * 60 * 1000;
+
+    return obtenerRegistrosBaseCompendio()
+      .filter((ev) => {
+        const tsMs = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : ahora));
+        if (tsMs < corteMs) return false;
+        const esNac = esEventoNacionalSeparado(ev);
+        if (ambSel === "NACIONAL") return esNac;
+        if (ambSel === "INTERNACIONAL") return !esNac;
+        return true;
+      })
+      .map((ev, idx) => {
+        const horas = formatearHorasInsarag(ev.timestampMs || ev.timestamp);
+        const esNac = esEventoNacionalSeparado(ev);
+        const lat = ev.lat !== undefined && ev.lat !== null && ev.lat !== "" ? Number(ev.lat).toFixed(4) : "N/D";
+        const lon = ev.lon !== undefined && ev.lon !== null && ev.lon !== "" ? Number(ev.lon).toFixed(4) : "N/D";
+        const vivos = Number(ev.lesionados || 0);
+        const fall = Number(ev.fallecidos || 0);
+        const vivosDestino = ev.destinoVivos || ev.destino || (vivos > 0 ? "Pendiente de asignar (Refugio / REDSALUD / PCA / Reunificado)" : "N/A");
+        const fallecidoDetalle = fall > 0
+          ? (ev.codigoFallecido || ev.rasgosFallecido || "NN-SECTOR / Rasgos por registrar")
+          : "N/A";
+
+        return {
+          "N° Reporte": idx + 1,
+          "Clasificación": cfg.clasificacion,
+          "Ámbito": esNac ? "NACIONAL (VE)" : "INTERNACIONAL",
+          "Categoría": ev.categoria || "EVENTO",
+          "Nivel Alerta": ev.nivel || "AMARILLA",
+          "Evento / Título": ev.titulo || "Sin título",
+          "Ubicación": ev.ubicacion || "No especificada",
+          "Coordenadas WGS84": ev.coordenadas || `${lat}, ${lon}`,
+          "Hora Local (HLV)": horas.hlv,
+          "Hora Universal (UTC)": horas.utc,
+          "Fuente": ev.fuente || "UTEE Sala Situacional",
+          "Lesionados / Vivos": vivos,
+          "Destino Vivos": vivosDestino,
+          "Fallecidos": fall,
+          "Identificación / NN Fallecidos": fallecidoDetalle,
+          "Damnificados": Number(ev.damnificados || 0),
+          "Infraestructuras": Number(ev.infraestructuras || 0)
+        };
+      });
+  };
+
+  function asegurarEstilosUnificados() {
     const vistos = new Set();
     return fuentes
       .filter((ev) => ev && typeof ev === "object")
