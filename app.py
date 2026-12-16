@@ -2467,9 +2467,28 @@ async def enviar_compendio_telegram_archivo(request: Request):
     return await _enviar_documento_telegram(nombre_archivo, excel_bytes, caption)
 
 
+def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
+    manana = dt_ve + timedelta(days=1)
+    return manana.day == 1
+
+
+def _reiniciar_sistema_inicio_anio_hlv(ahora_ve: datetime) -> None:
+    fecha_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    _guardar_json_persistente(
+        ARCHIVO_COMPENDIO,
+        {"eventos": [], "meses_cerrados": [], "reinicio_anual_hlv": ahora_ve.isoformat()},
+        sync_gh=True,
+        msg=f"Reinicio anual automático {ahora_ve.year} ({fecha_utc})",
+    )
+    _guardar_json_persistente(ARCHIVO_VICTIMAS, [], sync_gh=True, msg=f"Reinicio víctimas {ahora_ve.year}")
+    _guardar_json_persistente(ARCHIVO_WORKSITES, [], sync_gh=True, msg=f"Reinicio worksites {ahora_ve.year}")
+
+
 async def _bucle_cortes_diarios_telegram():
     tz_ve = timezone(timedelta(hours=-4))
     enviados_hoy = set()
+    reinicios_anio = set()
+
     while True:
         try:
             ahora = datetime.now(tz_ve)
@@ -2479,6 +2498,7 @@ async def _bucle_cortes_diarios_telegram():
             if ahora.hour == 0 and ahora.minute == 1:
                 enviados_hoy = {k for k in enviados_hoy if k.startswith(clave_dia)}
 
+            # 1. Cortes diarios en texto (06:00 y 21:00 HLV)
             for corte_hm, etiqueta in (("06:00", "MATUTINO (06:00 HLV)"), ("21:00", "NOCTURNO (21:00 HLV)")):
                 marca = f"{clave_dia}_{corte_hm}"
                 if hora_min == corte_hm and marca not in enviados_hoy:
@@ -2492,7 +2512,10 @@ async def _bucle_cortes_diarios_telegram():
                     for ev in recientes:
                         c = ev.get("categoria", "OTRO")
                         por_cat[c] = por_cat.get(c, 0) + 1
-                    lineas_cat = "\n".join(f"- {k}: {v}" for k, v in sorted(por_cat.items(), key=lambda x: x[1], reverse=True)) or "- Sin eventos recientes"
+                    lineas_cat = (
+                        "\n".join(f"- {k}: {v}" for k, v in sorted(por_cat.items(), key=lambda x: x[1], reverse=True))
+                        or "- Sin eventos recientes"
+                    )
 
                     mensaje_corte = (
                         f"🕒 REPORTE DIARIO {etiqueta} — UTEE SUCRE\n"
@@ -2501,9 +2524,74 @@ async def _bucle_cortes_diarios_telegram():
                         f"Cuadro por categoría:\n{lineas_cat}"
                     )
                     await despachar_mensaje_telegram(mensaje_corte)
+
+            # 2. Cierre semanal automático (Domingo 21:00 HLV -> solo documento .xlsx)
+            marca_sem = f"{clave_dia}_CIERRE_SEMANAL"
+            if ahora.weekday() == 6 and hora_min == "21:00" and marca_sem not in enviados_hoy:
+                enviados_hoy.add(marca_sem)
+                base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+                todos = base.get("eventos", []) if isinstance(base, dict) else base
+                hace_7d = datetime.now(timezone.utc).timestamp() - (7 * 86400)
+                sel_sem = [e for e in todos if float(e.get("timestamp", 0)) >= hace_7d]
+                titulo_sem = f"Cierre Semanal {ahora.strftime('%d/%m/%Y')}"
+                nombre_sem = f"Compendio_y_Cuadros_INSARAG_Semanal_{clave_dia}.xlsx"
+                xlsx_sem = _generar_excel_insarag(sel_sem, titulo_sem, modo="semanal")
+                cap_sem = (
+                    f"📊 CIERRE SEMANAL AUTOMÁTICO • Estándar INSARAG\n"
+                    f"Registros auditados (7d): {len(sel_sem)}\n"
+                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
+                )
+                await _enviar_documento_telegram(nombre_sem, xlsx_sem, cap_sem)
+
+            # 3. Cierre mensual automático (Último día del mes 21:00 HLV -> solo documento .xlsx)
+            marca_mes = f"{clave_dia}_CIERRE_MENSUAL"
+            if _es_ultimo_dia_mes_hlv(ahora) and hora_min == "21:00" and marca_mes not in enviados_hoy:
+                enviados_hoy.add(marca_mes)
+                anio_act, mes_act, _ = _obtener_semana_mes_hlv(ahora)
+                base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+                todos = base.get("eventos", []) if isinstance(base, dict) else base
+                sel_mes = [e for e in todos if e.get("mes") == mes_act and int(e.get("anio", anio_act)) == anio_act]
+                titulo_mes = f"Cierre Mensual {mes_act} {anio_act}"
+                nombre_mes = f"Compendio_y_Cuadros_INSARAG_Mensual_{mes_act}_{anio_act}.xlsx"
+                xlsx_mes = _generar_excel_insarag(sel_mes, titulo_mes, modo="mensual")
+                cap_mes = (
+                    f"📊 CIERRE MENSUAL AUTOMÁTICO • Estándar INSARAG\n"
+                    f"Período: {mes_act} {anio_act} | Registros: {len(sel_mes)}\n"
+                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
+                )
+                await _enviar_documento_telegram(nombre_mes, xlsx_mes, cap_mes)
+
+            # 4. Cierre anual automático (31 de diciembre 23:55 HLV -> solo documento .xlsx)
+            marca_anio = f"{clave_dia}_CIERRE_ANUAL"
+            if ahora.month == 12 and ahora.day == 31 and hora_min == "23:55" and marca_anio not in enviados_hoy:
+                enviados_hoy.add(marca_anio)
+                anio_cierre = ahora.year
+                base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+                todos = base.get("eventos", []) if isinstance(base, dict) else base
+                sel_anio = [e for e in todos if int(e.get("anio", anio_cierre)) == anio_cierre]
+                titulo_anio = f"Cierre Anual {anio_cierre}"
+                nombre_anio = f"Compendio_y_Cuadros_INSARAG_Anual_{anio_cierre}.xlsx"
+                xlsx_anio = _generar_excel_insarag(sel_anio, titulo_anio, modo="anual")
+                cap_anio = (
+                    f"📊 CIERRE ANUAL AUTOMÁTICO • Estándar INSARAG\n"
+                    f"Año: {anio_cierre} | Registros totales: {len(sel_anio)}\n"
+                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
+                )
+                await _enviar_documento_telegram(nombre_anio, xlsx_anio, cap_anio)
+
+            # 5. Reinicio general al iniciar el 1 de enero (00:00 HLV)
+            clave_reset_anio = f"RESET_{ahora.year}"
+            if ahora.month == 1 and ahora.day == 1 and ahora.hour == 0 and ahora.minute == 0 and clave_reset_anio not in reinicios_anio:
+                reinicios_anio.add(clave_reset_anio)
+                _reiniciar_sistema_inicio_anio_hlv(ahora)
+                await despachar_mensaje_telegram(
+                    f"🔄 REINICIO GENERAL DE INICIO DE AÑO ({ahora.year})\n"
+                    f"Contadores y registros reiniciados en cero para el {ahora.strftime('%d/%m/%Y %H:%M HLV')}."
+                )
         except Exception as e:
             print(f"[Cron Diario Telegram] {e}")
         await asyncio.sleep(30)
+
 
 @app.on_event("startup")
 async def iniciar_tareas_programadas_utee():
