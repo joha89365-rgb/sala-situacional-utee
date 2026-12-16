@@ -6451,11 +6451,12 @@ if (!coords) {
     return "TODOS";
   }
 
-  function esEventoNacionalSeparado(ev = {}) {
+function esEventoNacionalSeparado(ev = {}) {
     const ambRaw = String(ev.ambito || "").trim().toLowerCase();
     const ubiRaw = String(ev.ubicacion || "").trim().toLowerCase();
     const titRaw = String(ev.titulo || "").trim().toLowerCase();
-    const textoTotal = ` ${ubiRaw} ${titRaw} `.replace(/\s+/g, " ");
+    const fntRaw = String(ev.fuente || "").trim().toLowerCase();
+    const textoTotal = ` ${ubiRaw} ${titRaw} ${fntRaw} `.replace(/\s+/g, " ");
 
     if (/^internacional\b/.test(ubiRaw) || ambRaw === "internacional" || /^int\b/.test(ambRaw)) {
       return false;
@@ -6469,6 +6470,15 @@ if (!coords) {
       }
     }
 
+    const fuentesClaramenteInternacionales = [
+      "globalquake", "emsc", "gdacs", "volcanodiscovery", "oms", "who",
+      "ops", "paho", "nhc", "noaa", "eonet"
+    ];
+    const mencionaVe = /\bvenezuela\b/.test(textoTotal);
+    if (fuentesClaramenteInternacionales.some((f) => fntRaw.includes(f)) && !mencionaVe) {
+      return false;
+    }
+
     const marcasInternacionales = [
       "fiji", "alaska", "japan", "japón", "california", "mexico", "méxico",
       "chile", "peru", "perú", "colombia", "ecuador", "argentina", "brazil", "brasil",
@@ -6477,11 +6487,11 @@ if (!coords) {
       "spain", "españa", "italy", "italia", "greece", "turkey", "china", "india",
       "australia", "ocean", "sea ", "island", "islands", "hawaii", "puerto rico",
       "russia", "rusia", "kuril", "kamchatka", "congo", "iran", "iceland", "solomon",
+      "américas", "americas", "global",
       "km nnw of", "km nne of", "km nw of", "km ne of", "km ssw of", "km sse of",
       "km sw of", "km se of", "km n of", "km s of", "km e of", "km w of"
     ];
     const tieneMarcaInt = marcasInternacionales.some((m) => textoTotal.includes(m));
-    const mencionaVe = /\bvenezuela\b/.test(textoTotal);
 
     if (tieneMarcaInt && !mencionaVe) {
       return false;
