@@ -5951,6 +5951,7 @@ if (!coords) {
 
     const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
     let modoRepliegueActivo = false;
+    let scriptExternoPresente = false;
 
     function obtenerRolRealSesion() {
         try {
@@ -5972,7 +5973,6 @@ if (!coords) {
             rol,
             puedeNomina: rol === "creador",
             puedeOrdenarYFinalizar: rol === "creador" || rol === "comandante",
-            // Creadora, Comandante, Segundo Comandante (solo ver) y Sala Situacional (solo ver)
             puedeVerMapaRepliegue: ["creador", "comandante", "segundo_comandante", "sala_situacional"].includes(rol)
         };
     }
@@ -6007,8 +6007,28 @@ if (!coords) {
         return layer instanceof L.Marker;
     }
 
+    function detectarScriptRepliegueExterno() {
+        const tieneFuncionExterna =
+            typeof window.activarModoRepliegue === "function" ||
+            typeof window.toggleModoRepliegue === "function" ||
+            typeof window.iniciarRepliegueTactico === "function" ||
+            Boolean(window._uteeRepliegueScriptCargado);
+
+        const tieneControlesExternos = Array.from(document.querySelectorAll("button")).some((b) => {
+            if (b.id === "btnSwitchMapaEventosUtee" || b.id === "btnSwitchMapaRepliegueUtee" || b.id === "btnRelevoGuardiaManualUtee") {
+                return false;
+            }
+            const txt = (b.textContent || "").trim();
+            return /ordenar\s+repliegue|finalizar\s+repliegue|n[oó]mina\s+repliegue|volver\s+a\s+mapa\s+de\s+eventos/i.test(txt);
+        });
+
+        scriptExternoPresente = Boolean(tieneFuncionExterna || tieneControlesExternos);
+        return scriptExternoPresente;
+    }
+
     function aplicarPrioridadesBotonesRepliegue() {
         const perm = permisosRepliegueActuales();
+        const externoActivo = detectarScriptRepliegueExterno();
 
         if (!perm.puedeVerMapaRepliegue && modoRepliegueActivo) {
             modoRepliegueActivo = false;
@@ -6016,7 +6036,11 @@ if (!coords) {
 
         const boxSwitch = document.getElementById("switchModoMapaRepliegueBox");
         if (boxSwitch) {
-            boxSwitch.style.display = perm.puedeVerMapaRepliegue ? "inline-flex" : "none";
+            if (externoActivo) {
+                boxSwitch.remove();
+            } else {
+                boxSwitch.style.display = perm.puedeVerMapaRepliegue ? "inline-flex" : "none";
+            }
         }
 
         document.querySelectorAll("button").forEach((b) => {
@@ -6083,22 +6107,16 @@ if (!coords) {
     window.activarModoMapaUTEE = function(modo) {
         const perm = permisosRepliegueActuales();
         if (modo === "repliegue" && !perm.puedeVerMapaRepliegue) {
-            return alert("⛔ Acceso restringido: El Mapa de Repliegue está reservado para Nivel Central y Sala Situacional.");
+            alert("⛔ Acceso restringido: El Mapa de Repliegue está reservado para Nivel Central y Sala Situacional.");
+            return;
         }
         modoRepliegueActivo = (modo === "repliegue");
         sincronizarCapasSegunModo();
     };
 
     function insertarSelectorEnCabeceraMapa() {
-        const botonesExternos = Array.from(document.querySelectorAll("button")).filter(
-            b => /mapa\s+repliegue/i.test(b.textContent || "") && b.id !== "btnSwitchMapaRepliegueUtee"
-        );
-
-        // Si /api/repliegue/script.js ya colocó su propio botón "Mapa Repliegue", quitamos nuestra caja duplicada para que quede uno solo
-        if (botonesExternos.length > 0) {
+        if (detectarScriptRepliegueExterno()) {
             document.getElementById("switchModoMapaRepliegueBox")?.remove();
-            // Si por alguna razón el script externo puso más de uno, dejamos solo el primero
-            botonesExternos.slice(1).forEach(b => b.remove());
             aplicarPrioridadesBotonesRepliegue();
             return;
         }
@@ -6129,51 +6147,45 @@ if (!coords) {
 
             if (/n[oó]mina\s+repliegue/i.test(txt) && !perm.puedeNomina) {
                 e.preventDefault(); e.stopImmediatePropagation();
-                return alert("⛔ Exclusivo para la Creadora del Sistema.");
+                alert("⛔ Exclusivo para la Creadora del Sistema.");
+                return;
             }
             if (/ordenar\s+repliegue|finalizar\s+repliegue/i.test(txt) && !perm.puedeOrdenarYFinalizar) {
                 e.preventDefault(); e.stopImmediatePropagation();
-                return alert("⛔ Exclusivo para Comandante y Creadora del Sistema.");
+                alert("⛔ Exclusivo para Comandante y Creadora del Sistema.");
+                return;
             }
             if (/mapa\s+repliegue/i.test(txt)) {
                 if (!perm.puedeVerMapaRepliegue) {
                     e.preventDefault(); e.stopImmediatePropagation();
-                    return alert("⛔ Vista reservada para Nivel Central y Sala Situacional.");
+                    alert("⛔ Vista reservada para Nivel Central y Sala Situacional.");
+                    return;
                 }
                 modoRepliegueActivo = true;
-                setTimeout(sincronizarCapasSegunModo, 100);
-            } else if (/mapa\s+eventos|ver\s+internacionales|centrar\s+venezuela/i.test(txt)) {
+                setTimeout(sincronizarCapasSegunModo, 120);
+            } else if (/mapa\s+eventos|ver\s+internacionales|centrar\s+venezuela|volver\s+a\s+mapa\s+de\s+eventos/i.test(txt)) {
                 modoRepliegueActivo = false;
-                setTimeout(sincronizarCapasSegunModo, 100);
+                setTimeout(sincronizarCapasSegunModo, 120);
             }
         }
         if (e.target.closest?.(".utee-ev-row, .registro-dia-card")) {
             modoRepliegueActivo = false;
-            setTimeout(sincronizarCapasSegunModo, 80);
+            setTimeout(sincronizarCapasSegunModo, 100);
         }
     }, true);
 
-    window.addEventListener("load", () => {
-        setTimeout(() => {
-            const cargoScriptApi = Array.from(document.querySelectorAll("button")).some(
-                b => /repliegue/i.test(b.textContent || "") && !/switch/i.test(b.id || "")
-            );
-            if (!cargoScriptApi && window.location.protocol !== "file:") {
-                const sBackup = document.createElement("script");
-                sBackup.src = "/repliegue_tactico.js";
-                sBackup.onerror = () => {};
-                document.body.appendChild(sBackup);
-            }
-        }, 1200);
-    });
+    setTimeout(() => {
+        insertarSelectorEnCabeceraMapa();
+        sincronizarCapasSegunModo();
+    }, 800);
 
     setInterval(() => {
         insertarSelectorEnCabeceraMapa();
-        sincronizarCapasSegunModo();
-    }, 1200);
+        aplicarPrioridadesBotonesRepliegue();
+    }, 3000);
 })();
 </script>
-
+    
 <!-- ======================================================================= -->
 <!-- MÓDULO 2 (SECUENCIA): BLINDAJE TERRITORIAL ANTI-SABOTAJE PARA LAS REDI  -->
 <!-- ======================================================================= -->
