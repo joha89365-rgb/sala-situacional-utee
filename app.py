@@ -1943,46 +1943,6 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
     chart_amb.height = 10
     ws_res.add_chart(chart_amb, f"G{fila_c2_hdr + max_filas_c2 + 2}")
 
-    chart_niv = BarChart()
-    chart_niv.type = "col"
-    chart_niv.grouping = "clustered"
-    chart_niv.overlap = 0
-    chart_niv.style = 2
-    chart_niv.title = "Distribución por Nivel de Alerta"
-    chart_niv.y_axis.title = "Cantidad de eventos"
-    chart_niv.x_axis.title = None
-    chart_niv.x_axis.delete = False
-    chart_niv.y_axis.delete = False
-    chart_niv.varyColors = True
-    chart_niv.legend = None
-    chart_niv.dataLabels = DataLabelList()
-    chart_niv.dataLabels.showVal = True
-    chart_niv.dataLabels.showCatName = False
-    chart_niv.dataLabels.showSerName = False
-    chart_niv.dataLabels.showPercent = False
-    chart_niv.dataLabels.showLegendKey = False
-
-    data_ref_niv = Reference(ws_res, min_col=2, min_row=fila_c2_hdr, max_row=fila_c2_hdr + len(filas_niv))
-    cats_ref_niv = Reference(ws_res, min_col=1, min_row=fila_c2_hdr + 1, max_row=fila_c2_hdr + len(filas_niv))
-    chart_niv.add_data(data_ref_niv, titles_from_data=True)
-    chart_niv.set_categories(cats_ref_niv)
-
-    if chart_niv.series:
-        s_niv = chart_niv.series[0]
-        for idx_n, (etq_n, _) in enumerate(filas_niv):
-            hex_alerta = colores_alerta_hex.get(str(etq_n).upper(), "0284C7")
-            pt = s_niv.dPt[idx_n] if idx_n < len(s_niv.dPt) else None
-            if pt is None:
-                from openpyxl.chart.marker import DataPoint
-                pt = DataPoint(idx=idx_n)
-                s_niv.dPt.append(pt)
-            pt.graphicalProperties.solidFill = hex_alerta
-            pt.graphicalProperties.line.solidFill = "1E293B"
-
-    chart_niv.width = 16
-    chart_niv.height = 10
-    ws_res.add_chart(chart_niv, f"E{fila_c2_hdr + max_filas_c2 + 2}")
-
     # Anchos amplios en la hoja de resumen para que no se corte ningún texto
     anchos_resumen = {1: 32, 2: 12, 3: 15, 4: 15, 5: 24, 6: 14, 7: 15, 8: 22}
     for col_idx, ancho in anchos_resumen.items():
@@ -2465,7 +2425,6 @@ async def obtener_compendio_y_estadisticas(request: Request, mes: str = "", sema
         "eventos": filtrados[:300],
     }
 
-
 @app.get("/api/compendio-excel")
 async def descargar_excel_compendio(request: Request, modo: str = "mensual", mes: str = "", enviar_telegram: bool = False):
     user = _verificar_token_sesion(request)
@@ -2508,7 +2467,6 @@ async def descargar_excel_compendio(request: Request, modo: str = "mensual", mes
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
     )
-
 
 @app.post("/api/reporte-manual-insarag")
 async def guardar_reporte_manual_insarag(request: Request):
@@ -2560,14 +2518,12 @@ async def guardar_reporte_manual_insarag(request: Request):
 
     return {"ok": True, "evento": evento_nuevo}
 
-
 @app.get("/api/victimas-insarag")
 async def listar_victimas_insarag(request: Request):
     user = _verificar_token_sesion(request)
     if not user or user.get("rol") not in ROLES_OPERACION_CAMPO:
         return JSONResponse({"ok": False, "error": "No autorizado."}, status_code=401)
     return {"ok": True, "victimas": _cargar_json_seguro(ARCHIVO_VICTIMAS, [])}
-
 
 @app.post("/api/victimas-insarag")
 async def registrar_victima_insarag(request: Request):
@@ -2605,7 +2561,6 @@ async def registrar_victima_insarag(request: Request):
     _guardar_json_persistente(ARCHIVO_VICTIMAS, victimas[:1000], sync_gh=True)
     return {"ok": True, "ficha": ficha}
 
-
 @app.post("/api/alerta-telegram")
 async def enviar_alerta_telegram(request: Request):
     try:
@@ -2618,7 +2573,6 @@ async def enviar_alerta_telegram(request: Request):
         return JSONResponse({"telegram_ok": False, "error": "Mensaje vacío"}, status_code=400)
 
     return await despachar_mensaje_telegram(texto)
-
 
 @app.get("/api/probar-telegram")
 async def probar_telegram(request: Request):
