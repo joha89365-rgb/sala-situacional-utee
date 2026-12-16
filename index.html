@@ -6418,22 +6418,30 @@ if (!coords) {
     }
   };
 
-  let periodoActivo = "anual";
+  let periodoActivo = "semanal";
+  let filtroAmbitoCompendio = "TODOS"; // "TODOS" | "NACIONAL" | "INTERNACIONAL"
 
   function normalizarPeriodo(p) {
     const k = String(p || "").toLowerCase().trim();
     return CONFIG_PERIODOS[k] ? k : "mensual";
   }
 
+  function normalizarAmbitoFiltro(amb) {
+    const u = String(amb || "TODOS").toUpperCase().trim();
+    if (u.startsWith("NAC")) return "NACIONAL";
+    if (u.startsWith("INT")) return "INTERNACIONAL";
+    return "TODOS";
+  }
+
   function esAmbitoNacionalEstricto(ev = {}) {
-    if (typeof window.esEventoNacionalEstrictoUTEE === "function") {
-      try { return Boolean(window.esEventoNacionalEstrictoUTEE(ev)); } catch (_) {}
-    }
     const amb = String(ev.ambito || "").trim().toLowerCase();
     const ubi = String(ev.ubicacion || "").trim().toLowerCase();
     if (/^int/.test(amb) || /^internacional\b/.test(ubi)) return false;
     if (/\b(alaska|japan|california|mexico|méxico|chile|peru|perú|colombia|ecuador|argentina|brazil|brasil|usa|canada|canadá|pacific|atlantic|caribbean|indonesia|philippines|fiji|tonga|spain|españa|italy|italia|greece|turkey|china|india|australia|ocean|sea|island|islands|hawaii|puerto rico|russia|rusia|congo|iran|km\s+(?:nnw|nne|nw|ne|ssw|sse|sw|se|n|s|e|w)\s+of)\b/i.test(ubi)) {
       return false;
+    }
+    if (typeof window.esEventoNacionalEstrictoUTEE === "function") {
+      try { return Boolean(window.esEventoNacionalEstrictoUTEE(ev)); } catch (_) {}
     }
     return /^nac/.test(amb) || /\bvenezuela\b/.test(ubi);
   }
@@ -6507,16 +6515,21 @@ if (!coords) {
       });
   }
 
-  window.construirFilasCompendioINSARAG = function (periodo = "mensual") {
+  window.construirFilasCompendioINSARAG = function (periodo = "mensual", ambitoFiltro = "TODOS") {
     const k = normalizarPeriodo(periodo);
     const cfg = CONFIG_PERIODOS[k];
+    const ambSel = normalizarAmbitoFiltro(ambitoFiltro);
     const ahora = Date.now();
     const corteMs = ahora - cfg.dias * 24 * 60 * 60 * 1000;
 
     return obtenerRegistrosBaseCompendio()
       .filter((ev) => {
         const tsMs = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : ahora));
-        return tsMs >= corteMs;
+        if (tsMs < corteMs) return false;
+        const esNac = esAmbitoNacionalEstricto(ev);
+        if (ambSel === "NACIONAL") return esNac;
+        if (ambSel === "INTERNACIONAL") return !esNac;
+        return true;
       })
       .map((ev, idx) => {
         const horas = formatearHorasInsarag(ev.timestampMs || ev.timestamp);
@@ -6525,7 +6538,7 @@ if (!coords) {
         const lon = ev.lon !== undefined && ev.lon !== null && ev.lon !== "" ? Number(ev.lon).toFixed(4) : "N/D";
         const vivos = Number(ev.lesionados || 0);
         const fall = Number(ev.fallecidos || 0);
-        const vivosDestino = ev.destinoVivos || ev.destino || (vivos > 0 ? "Refugio / REDSALUD / PCA / Reunificado" : "N/A");
+        const vivosDestino = ev.destinoVivos || ev.destino || (vivos > 0 ? "Pendiente de asignar (Refugio / REDSALUD / PCA / Reunificado)" : "N/A");
         const fallecidoDetalle = fall > 0
           ? (ev.codigoFallecido || ev.rasgosFallecido || "NN-SECTOR / Rasgos por registrar")
           : "N/A";
@@ -6606,6 +6619,7 @@ if (!coords) {
         grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 10px;
         margin-bottom: 14px;
+        align-items: stretch;
       }
       @media (max-width: 950px) {
         .utee-compendio-grid-simetrico {
@@ -6618,23 +6632,64 @@ if (!coords) {
         border-radius: 8px;
         padding: 10px 12px;
         min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-height: 68px;
       }
-      .utee-compendio-stat span {
+      .utee-compendio-stat-titulo {
         display: block;
-        font-size: 0.64rem;
+        font-size: 0.62rem;
         color: var(--text-muted);
         font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: 0.4px;
-      }
-      .utee-compendio-stat strong {
-        display: block;
-        margin-top: 4px;
-        font-size: 1.02rem;
-        color: #ffffff;
+        letter-spacing: 0.35px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+      .utee-compendio-stat-valor {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        margin-top: 6px;
+        font-size: 0.88rem;
+        font-weight: 800;
+        color: #ffffff;
+        line-height: 1.2;
+        white-space: nowrap;
+      }
+      .utee-selector-ambito-inline {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .utee-btn-ambito-comp {
+        background: rgba(15, 23, 42, 0.85);
+        color: #94a3b8;
+        border: 1px solid var(--border-color);
+        border-radius: 5px;
+        padding: 3px 8px;
+        font-size: 0.64rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: 0.15s;
+      }
+      .utee-btn-ambito-comp.activo-todos {
+        background: rgba(148, 163, 184, 0.18);
+        color: #ffffff;
+        border-color: #64748b;
+      }
+      .utee-btn-ambito-comp.activo-nac {
+        background: rgba(0, 230, 118, 0.16);
+        color: var(--accent-green);
+        border-color: var(--accent-green);
+      }
+      .utee-btn-ambito-comp.activo-int {
+        background: rgba(0, 168, 255, 0.16);
+        color: #7dd3fc;
+        border-color: var(--accent-blue);
       }
       .utee-tabla-insarag-simetrica {
         width: 100%;
@@ -6726,9 +6781,12 @@ if (!coords) {
     });
   }
 
-  function renderizarVistaCompendio(periodo) {
+  function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio) {
     const k = normalizarPeriodo(periodo);
+    const ambSel = normalizarAmbitoFiltro(ambitoFiltro);
     periodoActivo = k;
+    filtroAmbitoCompendio = ambSel;
+
     const cfg = CONFIG_PERIODOS[k];
     const vistaComp = document.getElementById("viewCompendio");
     if (!vistaComp) return;
@@ -6741,31 +6799,57 @@ if (!coords) {
       vistaComp.prepend(panel);
     }
 
-    const filas = window.construirFilasCompendioINSARAG(k);
-    const totalNac = filas.filter((f) => String(f["Ámbito"] || "").includes("NACIONAL")).length;
-    const totalInt = filas.length - totalNac;
-    const totalLes = filas.reduce((acc, f) => acc + Number(f["Lesionados / Vivos"] || 0), 0);
-    const totalFall = filas.reduce((acc, f) => acc + Number(f["Fallecidos"] || 0), 0);
-    const totalDam = filas.reduce((acc, f) => acc + Number(f["Damnificados"] || 0), 0);
-    const totalInf = filas.reduce((acc, f) => acc + Number(f["Infraestructuras"] || 0), 0);
+    const todasDelPeriodo = window.construirFilasCompendioINSARAG(k, "TODOS");
+    const totalNac = todasDelPeriodo.filter((f) => String(f["Ámbito"] || "").includes("NACIONAL")).length;
+    const totalInt = todasDelPeriodo.length - totalNac;
+
+    const filasVisibles = ambSel === "TODOS"
+      ? todasDelPeriodo
+      : todasDelPeriodo.filter((f) =>
+          ambSel === "NACIONAL"
+            ? String(f["Ámbito"] || "").includes("NACIONAL")
+            : !String(f["Ámbito"] || "").includes("NACIONAL")
+        );
+
+    const totalLes = filasVisibles.reduce((acc, f) => acc + Number(f["Lesionados / Vivos"] || 0), 0);
+    const totalFall = filasVisibles.reduce((acc, f) => acc + Number(f["Fallecidos"] || 0), 0);
+    const totalDam = filasVisibles.reduce((acc, f) => acc + Number(f["Damnificados"] || 0), 0);
+    const totalInf = filasVisibles.reduce((acc, f) => acc + Number(f["Infraestructuras"] || 0), 0);
 
     panel.innerHTML =
       `<div class="panel-header">` +
         `<span><i class="fas fa-layer-group text-blue"></i> ${cfg.tituloVigente}</span>` +
-        `<span id="insaragResumenPeriodoBadge" style="font-size:0.72rem; color:var(--accent-green);">${filas.length} REGISTRO(S) • INSARAG</span>` +
+        `<span id="insaragResumenPeriodoBadge" style="font-size:0.72rem; color:var(--accent-green);">${filasVisibles.length} / ${todasDelPeriodo.length} REGISTRO(S) • INSARAG</span>` +
       `</div>` +
       `<div class="utee-compendio-barra-vigente">` +
         `<div>` +
-          `<div style="font-size:0.76rem; font-weight:700; color:#e2e8f0;">Compendio vigente en pantalla: <span style="color:var(--accent-blue);">${cfg.tituloMenu}</span></div>` +
+          `<div style="font-size:0.76rem; font-weight:700; color:#e2e8f0;">Compendio vigente: <span style="color:var(--accent-blue);">${cfg.tituloMenu}</span></div>` +
           `<div style="font-size:0.7rem; color:var(--text-muted); margin-top:2px;">${cfg.descripcion}</div>` +
         `</div>` +
-        `<button type="button" class="btn-mini" style="padding:7px 12px; font-size:0.74rem; border-color:rgba(0,230,118,0.5); color:var(--accent-green);" onclick="window.exportarCompendioExcelUTEE(window.obtenerPeriodoInsaragActual())"><i class="fas fa-file-excel"></i> Exportar Excel (.xml)</button>` +
+        `<div class="utee-selector-ambito-inline">` +
+          `<button type="button" class="utee-btn-ambito-comp ${ambSel === "TODOS" ? "activo-todos" : ""}" onclick="window.seleccionarAmbitoCompendio('TODOS')">Todos (${todasDelPeriodo.length})</button>` +
+          `<button type="button" class="utee-btn-ambito-comp ${ambSel === "NACIONAL" ? "activo-nac" : ""}" onclick="window.seleccionarAmbitoCompendio('NACIONAL')">Nacional (${totalNac})</button>` +
+          `<button type="button" class="utee-btn-ambito-comp ${ambSel === "INTERNACIONAL" ? "activo-int" : ""}" onclick="window.seleccionarAmbitoCompendio('INTERNACIONAL')">Internacional (${totalInt})</button>` +
+          `<button type="button" class="btn-mini" style="padding:6px 11px; font-size:0.72rem; border-color:rgba(0,230,118,0.5); color:var(--accent-green);" onclick="window.exportarCompendioExcelUTEE(window.obtenerPeriodoInsaragActual(), window.obtenerAmbitoCompendioActual())"><i class="fas fa-file-excel"></i> Exportar Excel (.xml)</button>` +
+        `</div>` +
       `</div>` +
       `<div class="utee-compendio-grid-simetrico">` +
-        `<div class="utee-compendio-stat"><span>Compendio Vigente</span><strong style="color:#7dd3fc; font-size:0.86rem;">${cfg.clasificacion}</strong></div>` +
-        `<div class="utee-compendio-stat"><span>Nacionales / Internacionales</span><strong><span class="text-green">${totalNac}</span> / <span class="text-blue">${totalInt}</span></strong></div>` +
-        `<div class="utee-compendio-stat"><span>Lesionados / Vivos • Fallecidos</span><strong><span class="text-yellow">${totalLes}</span> / <span class="text-red">${totalFall}</span></strong></div>` +
-        `<div class="utee-compendio-stat"><span>Damnificados / Infraestr.</span><strong>${totalDam} / ${totalInf}</strong></div>` +
+        `<div class="utee-compendio-stat">` +
+          `<span class="utee-compendio-stat-titulo">Compendio Vigente</span>` +
+          `<div class="utee-compendio-stat-valor" style="color:#7dd3fc;">${cfg.clasificacion} • ${ambSel}</div>` +
+        `</div>` +
+        `<div class="utee-compendio-stat">` +
+          `<span class="utee-compendio-stat-titulo">Nacional / Internacional</span>` +
+          `<div class="utee-compendio-stat-valor"><span class="text-green">${totalNac}</span><span>/</span><span class="text-blue">${totalInt}</span></div>` +
+        `</div>` +
+        `<div class="utee-compendio-stat">` +
+          `<span class="utee-compendio-stat-titulo">Lesionados / Vivos • Fallecidos</span>` +
+          `<div class="utee-compendio-stat-valor"><span class="text-yellow">${totalLes}</span><span>/</span><span class="text-red">${totalFall}</span></div>` +
+        `</div>` +
+        `<div class="utee-compendio-stat">` +
+          `<span class="utee-compendio-stat-titulo">Damnificados / Infraestr.</span>` +
+          `<div class="utee-compendio-stat-valor"><span>${totalDam}</span><span>/</span><span>${totalInf}</span></div>` +
+        `</div>` +
       `</div>` +
       `<div style="overflow-x:auto; max-height:480px; overflow-y:auto;">` +
         `<table class="utee-tabla-insarag-simetrica">` +
@@ -6795,14 +6879,14 @@ if (!coords) {
 
     const tbody = document.getElementById("tablaVistaPreviaInsarag");
     if (tbody) {
-      if (!filas.length) {
-        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--text-muted); text-align:center; padding:16px;">Sin reportes en ${cfg.tituloMenu}.</td></tr>`;
+      if (!filasVisibles.length) {
+        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--text-muted); text-align:center; padding:16px;">Sin reportes para ${cfg.tituloMenu} (${ambSel}).</td></tr>`;
       } else {
-        tbody.innerHTML = filas.slice(0, 150).map((f) => {
+        tbody.innerHTML = filasVisibles.slice(0, 150).map((f, i) => {
           const esNac = String(f["Ámbito"] || "").includes("NACIONAL");
           const pillClase = esNac ? "utee-pill-ambito-nac" : "utee-pill-ambito-int";
           return `<tr>` +
-            `<td><strong>${f["Item"]}</strong></td>` +
+            `<td><strong>${i + 1}</strong></td>` +
             `<td><span class="${pillClase}">${f["Ámbito"]}</span><br><small style="color:#fde047; font-weight:700;">${f["Nivel Alerta"]}</small></td>` +
             `<td><strong>${f["Evento / Título"]}</strong><br><small style="color:var(--text-muted);">${f["Categoría"]}</small></td>` +
             `<td>${f["Ubicación"]}<br><small style="font-family:monospace; color:#7dd3fc;">${f["Coordenadas WGS84"]}</small></td>` +
@@ -6826,8 +6910,17 @@ if (!coords) {
     return periodoActivo;
   };
 
+  window.obtenerAmbitoCompendioActual = function () {
+    return filtroAmbitoCompendio;
+  };
+
+  window.seleccionarAmbitoCompendio = function (ambito) {
+    filtroAmbitoCompendio = normalizarAmbitoFiltro(ambito);
+    renderizarVistaCompendio(periodoActivo, filtroAmbitoCompendio);
+  };
+
   window.seleccionarPeriodoInsarag = function (periodo = "mensual") {
-    renderizarVistaCompendio(periodo);
+    renderizarVistaCompendio(periodo, filtroAmbitoCompendio);
   };
 
   window.abrirCompendioPorPeriodo = function (periodo = "mensual") {
@@ -6846,17 +6939,18 @@ if (!coords) {
     const kpiBarra = document.getElementById("kpiBarraFija");
     if (kpiBarra) kpiBarra.style.display = "none";
 
-    renderizarVistaCompendio(k);
+    renderizarVistaCompendio(k, filtroAmbitoCompendio);
   };
 
   window.ejecutarCompendioSemanal = function () { window.abrirCompendioPorPeriodo("semanal"); };
   window.ejecutarCompendioMensual = function () { window.abrirCompendioPorPeriodo("mensual"); };
   window.ejecutarCompendioAnual   = function () { window.abrirCompendioPorPeriodo("anual"); };
 
-  window.exportarCompendioExcelUTEE = async function (periodo = "mensual") {
+  window.exportarCompendioExcelUTEE = async function (periodo = "mensual", ambitoFiltro = filtroAmbitoCompendio) {
     const k = normalizarPeriodo(periodo);
+    const ambSel = normalizarAmbitoFiltro(ambitoFiltro);
     const cfg = CONFIG_PERIODOS[k];
-    const filas = window.construirFilasCompendioINSARAG(k);
+    const filas = window.construirFilasCompendioINSARAG(k, ambSel);
     const fechaEtiqueta = new Date().toISOString().slice(0, 10);
 
     const headers = filas.length
@@ -6923,7 +7017,7 @@ if (!coords) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `Compendio_INSARAG_${cfg.sufijo}_${fechaEtiqueta}.xml`;
+    a.download = `Compendio_INSARAG_${cfg.sufijo}_${ambSel}_${fechaEtiqueta}.xml`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -6934,7 +7028,7 @@ if (!coords) {
   function inicializarModulo() {
     asegurarEstilosUnificados();
     prepararMenuLateralUnico();
-    renderizarVistaCompendio(periodoActivo);
+    renderizarVistaCompendio(periodoActivo, filtroAmbitoCompendio);
   }
 
   if (document.readyState === "loading") {
@@ -6947,7 +7041,7 @@ if (!coords) {
     prepararMenuLateralUnico();
     const vistaComp = document.getElementById("viewCompendio");
     if (vistaComp && vistaComp.style.display === "block") {
-      renderizarVistaCompendio(periodoActivo);
+      renderizarVistaCompendio(periodoActivo, filtroAmbitoCompendio);
     }
   }, 15000);
 })();
