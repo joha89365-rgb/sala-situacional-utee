@@ -6459,7 +6459,7 @@ if (!coords) {
       });
   };
 
-  window.exportarCompendioExcelUTEE = async function (periodo = "mensual") {
+ window.exportarCompendioExcelUTEE = async function (periodo = "mensual") {
     const filas = window.construirFilasCompendioINSARAG(periodo);
     const fechaEtiqueta = new Date().toISOString().slice(0, 10);
 
@@ -6483,251 +6483,48 @@ if (!coords) {
       }
     } catch (_) {}
 
-    const headers = filas.length ? Object.keys(filas[0]) : ["Item", "Ámbito", "Categoría", "Nivel Alerta", "Evento / Título", "Ubicación", "Hora Local (HLV)", "Hora Universal (UTC)"];
-    const escapar = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
-    const lineas = [headers.map(escapar).join(",")];
-    filas.forEach((f) => lineas.push(headers.map((h) => escapar(f[h])).join(",")));
-    const blobCsv = new Blob(["\uFEFF" + lineas.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const urlCsv = URL.createObjectURL(blobCsv);
+    const headers = filas.length
+      ? Object.keys(filas[0])
+      : ["Item", "Ámbito", "Categoría", "Nivel Alerta", "Evento / Título", "Ubicación", "Hora Local (HLV)", "Hora Universal (UTC)"];
+
+    const escHtml = (v) => String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+    const thHtml = headers.map(h =>
+      `<th style="background:#0f294a;color:#ffffff;font-weight:bold;border:1px solid #1e3a5f;padding:8px;text-align:left;">${escHtml(h)}</th>`
+    ).join("");
+
+    const trHtml = filas.map((f, i) => {
+      const bg = i % 2 === 0 ? "#ffffff" : "#f4f7fb";
+      return `<tr>` + headers.map(h =>
+        `<td style="background:${bg};color:#111827;border:1px solid #cbd5e1;padding:6px 8px;vertical-align:top;">${escHtml(f[h])}</td>`
+      ).join("") + `</tr>`;
+    }).join("");
+
+    const tablaHtml = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office"
+            xmlns:x="urn:schemas-microsoft-com:office:excel"
+            xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="UTF-8"></head>
+      <body>
+        <table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt;">
+          <thead><tr>${thHtml}</tr></thead>
+          <tbody>${trHtml}</tbody>
+        </table>
+      </body>
+      </html>`;
+
+    const blobXls = new Blob(["\uFEFF" + tablaHtml], { type: "application/vnd.ms-excel;charset=utf-8;" });
+    const urlXls = URL.createObjectURL(blobXls);
     const link = document.createElement("a");
-    link.href = urlCsv;
-    link.download = `Compendio_INSARAG_UTEE_${periodo}_${fechaEtiqueta}.csv`;
+    link.href = urlXls;
+    link.download = `Compendio_INSARAG_UTEE_${periodo}_${fechaEtiqueta}.xls`;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(urlCsv);
+    URL.revokeObjectURL(urlXls);
     return true;
   };
-})();
-</script>
-
-<script id="uteeFiltroOficialYGeo">
-(function activarFiltroFuenteOficialYGeoUTEE() {
-  if (window._uteeFiltroOficialYGeoActivo) return;
-  window._uteeFiltroOficialYGeoActivo = true;
-
-  const FUENTES_OFICIALES_PATRON = /(funvisis|inameh|usgs|noaa|nws|gdacs|glofas|eonet|nasa|globalquake|emsc|volcanodiscovery|oms|who|ops|paho|nhc|open-meteo|utee|sala situacional|relevo|inventario|redsalud)/i;
-
-  function extraerCoordsValidas(ev = {}) {
-    let lat = Number(ev.lat);
-    let lon = Number(ev.lon);
-
-    if ((!Number.isFinite(lat) || !Number.isFinite(lon)) && typeof ev.coordenadas === "string") {
-      const m = ev.coordenadas.match(/(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)/);
-      if (m) {
-        lat = Number(m[1]);
-        lon = Number(m[2]);
-      }
-    }
-
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-    if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
-    if (lat === 0 && lon === 0) return null;
-    return [lat, lon];
-  }
-
-  window.esEventoOficialYGeolocalizadoUTEE = function (ev = {}) {
-    if (!ev || typeof ev !== "object") return false;
-    const fuenteTxt = `${ev.fuente || ""} ${ev.id || ""} ${ev.idUnico || ""}`.trim();
-    const tieneFuenteOficial = FUENTES_OFICIALES_PATRON.test(fuenteTxt);
-    const coords = extraerCoordsValidas(ev);
-    const tieneGeo = Boolean(coords) || Boolean(String(ev.ubicacion || "").trim().length >= 3);
-    return tieneFuenteOficial && tieneGeo;
-  };
-
-  function limpiarContenedoresEnPantalla() {
-    const feed = document.getElementById("feedEventosMultiamenaza");
-    if (feed) {
-      Array.from(feed.children).forEach((card) => {
-        const txt = (card.innerText || "").trim();
-        if (!txt || /sincronizando/i.test(txt)) return;
-        const sinFuente = !FUENTES_OFICIALES_PATRON.test(txt) && !/\[CAP v1\.2\]/i.test(txt);
-        const sinGeo = !/📍\s*Ubicación:\s*\S+/i.test(txt) && !/(-?\d{1,2}\.\d+,\s*-?\d{1,3}\.\d+)/.test(txt);
-        if (sinFuente && sinGeo) card.remove();
-      });
-    }
-  }
-
-  if (typeof window.dispararAlarmaYTelegram === "function" && !window.dispararAlarmaYTelegram._filtroOficialGeo) {
-    const _dispOrig = window.dispararAlarmaYTelegram;
-    window.dispararAlarmaYTelegram = async function (datos = {}) {
-      const coords = extraerCoordsValidas(datos);
-      const payload = coords ? { ...datos, lat: coords[0], lon: coords[1] } : datos;
-      if (!window.esEventoOficialYGeolocalizadoUTEE(payload)) return;
-      return _dispOrig.call(this, payload);
-    };
-    window.dispararAlarmaYTelegram._filtroOficialGeo = true;
-  }
-
-  setTimeout(limpiarContenedoresEnPantalla, 500);
-  setInterval(limpiarContenedoresEnPantalla, 15000);
-})();
-</script>
-
-<script id="uteeEstadisticasMetricasOperativasPC">
-(function activarEstadisticasYMetricasOperativasUTEE() {
-  if (window._uteeEstadisticasMetricasPCActivo) return;
-  window._uteeEstadisticasMetricasPCActivo = true;
-
-  const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
-  const CLAVE_ARCHIVADOS = "utee_eventos_archivados_v1";
-
-  function leerLista(clave) {
-    try {
-      const raw = JSON.parse(localStorage.getItem(clave) || "[]");
-      return Array.isArray(raw) ? raw : [];
-    } catch (_) {
-      return [];
-    }
-  }
-
-  window.obtenerMetricasOperativasUTEE = function () {
-    const vigentes = leerLista(CLAVE_VIGENTES);
-    const archivados = leerLista(CLAVE_ARCHIVADOS);
-
-    let nacionales = 0;
-    let internacionales = 0;
-    const porCategoria = {};
-
-    vigentes.forEach((ev) => {
-      if (!ev || typeof ev !== "object") return;
-      const esNac = typeof window.esEventoNacionalEstrictoUTEE === "function"
-        ? window.esEventoNacionalEstrictoUTEE(ev)
-        : /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
-      if (esNac) nacionales += 1;
-      else internacionales += 1;
-
-      const cat = typeof window.canonizarCategoriaEvento === "function"
-        ? window.canonizarCategoriaEvento(ev.categoria || "", ev.titulo || "")
-        : String(ev.categoria || "EVENTO").toUpperCase();
-      porCategoria[cat] = (porCategoria[cat] || 0) + 1;
-    });
-
-    return {
-      vigentesTotal: vigentes.length,
-      archivadosTotal: archivados.length,
-      nacionales,
-      internacionales,
-      porCategoria
-    };
-  };
-
-  window.actualizarMetricasOperativasUI = function () {
-    if (typeof window.actualizarContadoresEtiquetasEventos === "function") {
-      try { window.actualizarContadoresEtiquetasEventos(); } catch (_) {}
-    }
-    if (typeof window.actualizarKpisGlobales === "function") {
-      try { window.actualizarKpisGlobales(); } catch (_) {}
-    }
-    return window.obtenerMetricasOperativasUTEE();
-  };
-
-  setTimeout(() => { window.actualizarMetricasOperativasUI(); }, 800);
-  setInterval(() => { window.actualizarMetricasOperativasUI(); }, 25000);
-})();
-</script>
-    <script id="uteePanelCompendioInsaragUI">
-(function activarPanelCompendioInsaragUI() {
-  if (window._uteePanelCompendioInsaragUIActivo) return;
-  window._uteePanelCompendioInsaragUIActivo = true;
-
-  let periodoCompendioActual = "mensual";
-
-  function asegurarControlesCompendio() {
-    const vistaComp = document.getElementById("viewCompendio");
-    if (!vistaComp) return;
-
-    if (!document.getElementById("panelCompendioInsaragControles")) {
-      const box = document.createElement("div");
-      box.id = "panelCompendioInsaragControles";
-      box.className = "panel-box";
-      box.innerHTML =
-        `<div class="panel-header">` +
-          `<span><i class="fas fa-table text-blue"></i> COMPENDIO OPERATIVO INSARAG (SEMANAL / MENSUAL / ANUAL)</span>` +
-          `<span id="insaragResumenPeriodoBadge" style="font-size:0.72rem; color:var(--accent-green);">0 REGISTROS</span>` +
-        `</div>` +
-        `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">` +
-          `<button type="button" class="btn-mini" id="btnPeriodoSemanal" onclick="window.seleccionarPeriodoInsarag('semanal')">Semanal (7d)</button>` +
-          `<button type="button" class="btn-mini" id="btnPeriodoMensual" onclick="window.seleccionarPeriodoInsarag('mensual')">Mensual (30d)</button>` +
-          `<button type="button" class="btn-mini" id="btnPeriodoAnual" onclick="window.seleccionarPeriodoInsarag('anual')">Anual (365d)</button>` +
-          `<button type="button" class="btn-mini" style="border-color:var(--accent-green); color:var(--accent-green);" onclick="window.exportarCompendioExcelUTEE(window.obtenerPeriodoInsaragActual())"><i class="fas fa-file-excel"></i> Exportar Compendio</button>` +
-        `</div>` +
-        `<div style="overflow-x:auto; max-height:380px; overflow-y:auto;">` +
-          `<table class="inventory-table">` +
-            `<thead>` +
-              `<tr>` +
-                `<th>#</th>` +
-                `<th>Ámbito</th>` +
-                `<th>Evento / Categoría</th>` +
-                `<th>Ubicación y Coords</th>` +
-                `<th>HLV / UTC</th>` +
-                `<th>Víctimas / Impacto INSARAG</th>` +
-              `</tr>` +
-            `</thead>` +
-            `<tbody id="tablaVistaPreviaInsarag"></tbody>` +
-          `</table>` +
-        `</div>`;
-      vistaComp.prepend(box);
-    }
-
-    ["semanal", "mensual", "anual"].forEach((p) => {
-      const btn = document.getElementById("btnPeriodo" + p.charAt(0).toUpperCase() + p.slice(1));
-      if (!btn) return;
-      const activo = p === periodoCompendioActual;
-      btn.style.background = activo ? "rgba(0, 168, 255, 0.3)" : "";
-      btn.style.color = activo ? "#ffffff" : "";
-    });
-
-    const filas = typeof window.construirFilasCompendioINSARAG === "function"
-      ? window.construirFilasCompendioINSARAG(periodoCompendioActual)
-      : [];
-
-    const badge = document.getElementById("insaragResumenPeriodoBadge");
-    if (badge) {
-      badge.innerText = `${periodoCompendioActual.toUpperCase()} • ${filas.length} REGISTRO(S)`;
-    }
-
-    const tbody = document.getElementById("tablaVistaPreviaInsarag");
-    if (!tbody) return;
-
-    if (!filas.length) {
-      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--text-muted); text-align:center;">Sin registros en el período ${periodoCompendioActual}.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = filas.slice(0, 100).map((f) =>
-      `<tr>` +
-        `<td>${f["Item"]}</td>` +
-        `<td><strong>${f["Ámbito"]}</strong><br><small style="color:#7dd3fc;">${f["Nivel Alerta"]}</small></td>` +
-        `<td><strong>${f["Evento / Título"]}</strong><br><small style="color:var(--text-muted);">${f["Categoría"]} • ${f["Fuente"]}</small></td>` +
-        `<td>${f["Ubicación"]}<br><small style="font-family:monospace; color:#94a3b8;">${f["Coordenadas WGS84"]}</small></td>` +
-        `<td><small>HLV: ${f["Hora Local (HLV)"]}</small><br><small style="color:#94a3b8;">UTC: ${f["Hora Universal (UTC)"]}</small></td>` +
-        `<td><small>Vivos/Les: <b>${f["Lesionados / Vivos"]}</b> (${f["Destino Vivos"]})</small><br>` +
-        `<small>Fall: <b>${f["Fallecidos"]}</b> (${f["Identificación / NN Fallecidos"]}) • Dam: <b>${f["Damnificados"]}</b> • Infra: <b>${f["Infraestructuras"]}</b></small></td>` +
-      `</tr>`
-    ).join("");
-  }
-
-  window.obtenerPeriodoInsaragActual = function () {
-    return periodoCompendioActual;
-  };
-
-  window.seleccionarPeriodoInsarag = function (periodo = "mensual") {
-    periodoCompendioActual = ["semanal", "mensual", "anual"].includes(periodo) ? periodo : "mensual";
-    asegurarControlesCompendio();
-  };
-
-  const _vistaPrev = window.cambiarVista;
-  window.cambiarVista = function (vista) {
-    const r = typeof _vistaPrev === "function" ? _vistaPrev.apply(this, arguments) : undefined;
-    if (vista === "compendio") {
-      asegurarControlesCompendio();
-    }
-    return r;
-  };
-
-  setTimeout(asegurarControlesCompendio, 700);
-})();
-</script>
-</body>
-</html>
