@@ -6401,64 +6401,13 @@ if (!coords) {
 })();
 </script>
 
-<script id="uteeCompendioInsaragExcelPC">
-(function activarCompendioInsaragUnificadoUTEE() {
-  if (window._uteeCompendioInsaragUnificadoActivo) return;
-  window._uteeCompendioInsaragUnificadoActivo = true;
-
-  const CONFIG_PERIODOS = {
-    semanal: {
-      key: "semanal",
-      dias: 7,
-      tituloMenu: "Compendio Semanal (7d)",
-      tituloVigente: "COMPENDIO SEMANAL (7 DÍAS • VIGENTE)",
-      clasificacion: "SEMANAL (7D)",
-      descripcion: "Registro operativo vigente de los últimos 7 días bajo estándar INSARAG.",
-      sufijo: "Semanal_7d"
-    },
-    mensual: {
-      key: "mensual",
-      dias: 30,
-      tituloMenu: "Compendio Mensual (30d)",
-      tituloVigente: "COMPENDIO MENSUAL (30 DÍAS • VIGENTE)",
-      clasificacion: "MENSUAL (30D)",
-      descripcion: "Registro operativo vigente de los últimos 30 días bajo estándar INSARAG.",
-      sufijo: "Mensual_30d"
-    },
-    anual: {
-      key: "anual",
-      dias: 365,
-      tituloMenu: "Compendio Anual (365d)",
-      tituloVigente: "COMPENDIO ANUAL (365 DÍAS • VIGENTE)",
-      clasificacion: "ANUAL (365D)",
-      descripcion: "Registro operativo vigente de los últimos 365 días bajo estándar INSARAG.",
-      sufijo: "Anual_365d"
-    }
-  };
-
-  let periodoActivo = "semanal";
-  let filtroAmbitoCompendio = "TODOS"; // "TODOS" | "NACIONAL" | "INTERNACIONAL"
-
-  function normalizarPeriodo(p) {
-    const k = String(p || "").toLowerCase().trim();
-    return CONFIG_PERIODOS[k] ? k : "mensual";
-  }
-
-  function normalizarAmbitoFiltro(amb) {
-    const u = String(amb || "TODOS").toUpperCase().trim();
-    if (u.startsWith("NAC")) return "NACIONAL";
-    if (u.startsWith("INT")) return "INTERNACIONAL";
-    return "TODOS";
-  }
-
-  // Clasificación estricta por separado: true = NACIONAL (VE), false = INTERNACIONAL
-  function esEventoNacionalSeparado(ev = {}) {
+function esEventoNacionalSeparado(ev = {}) {
     const ambRaw = String(ev.ambito || "").trim().toLowerCase();
     const ubiRaw = String(ev.ubicacion || "").trim().toLowerCase();
     const titRaw = String(ev.titulo || "").trim().toLowerCase();
     const textoTotal = ` ${ubiRaw} ${titRaw} `.replace(/\s+/g, " ");
 
-    if (/^internacional\b/.test(ubiRaw) || /^int\b/.test(ambRaw)) {
+    if (/^internacional\b/.test(ubiRaw) || ambRaw === "internacional" || /^int\b/.test(ambRaw)) {
       return false;
     }
 
