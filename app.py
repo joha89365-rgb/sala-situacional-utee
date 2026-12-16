@@ -1825,7 +1825,7 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
                 cel.border = borde
                 cel.alignment = Alignment(horizontal="left" if col_c in (5, 8) else "center", vertical="center")
 
-    # ==================== GRÁFICOS DE BARRAS NATIVOS EN EXCEL ====================
+    # ==================== GRÁFICOS DE BARRAS NATIVOS EN EXCEL (SIN SUPERPOSICIÓN) ====================
     from openpyxl.chart.label import DataLabelList
     from openpyxl.chart.marker import DataPoint
 
@@ -1835,13 +1835,17 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
         "ALERTA AMARILLA": "EAB308",
     }
 
+    fila_graf_superior = fila_c2_hdr + max_filas_c2 + 2
+    fila_graf_inferior = fila_graf_superior + 22
+
+    # Gráfico 1 (Superior Izquierdo): Categorías / Amenazas
     chart_cat = BarChart()
     chart_cat.type = "col"
     chart_cat.grouping = "clustered"
     chart_cat.overlap = 0
     chart_cat.style = 10
     chart_cat.title = "Eventos por Categoría / Amenaza INSARAG"
-    chart_cat.y_axis.title = "Cantidad de eventos"
+    chart_cat.y_axis.title = "Cantidad"
     chart_cat.x_axis.title = None
     chart_cat.x_axis.delete = False
     chart_cat.y_axis.delete = False
@@ -1861,9 +1865,89 @@ def _generar_excel_insarag(eventos: list, titulo_periodo: str, modo: str = "mens
         s_cat = chart_cat.series[0]
         s_cat.graphicalProperties.solidFill = "0284C7"
         s_cat.graphicalProperties.line.solidFill = "0F294A"
-    chart_cat.width = 16
+    chart_cat.width = 15
     chart_cat.height = 10
-    ws_res.add_chart(chart_cat, f"A{fila_c2_hdr + max_filas_c2 + 2}")
+    ws_res.add_chart(chart_cat, f"A{fila_graf_superior}")
+
+    # Gráfico 2 (Superior Derecho): Niveles de Alerta con colores reales
+    chart_niv = BarChart()
+    chart_niv.type = "col"
+    chart_niv.grouping = "clustered"
+    chart_niv.overlap = 0
+    chart_niv.style = 2
+    chart_niv.title = "Distribución por Nivel de Alerta"
+    chart_niv.y_axis.title = "Cantidad"
+    chart_niv.x_axis.title = None
+    chart_niv.x_axis.delete = False
+    chart_niv.y_axis.delete = False
+    chart_niv.varyColors = True
+    chart_niv.legend = None
+    chart_niv.dataLabels = DataLabelList()
+    chart_niv.dataLabels.showVal = True
+    chart_niv.dataLabels.showCatName = False
+    chart_niv.dataLabels.showSerName = False
+    chart_niv.dataLabels.showPercent = False
+    chart_niv.dataLabels.showLegendKey = False
+
+    data_ref_niv = Reference(ws_res, min_col=2, min_row=fila_c2_hdr, max_row=fila_c2_hdr + len(filas_niv))
+    cats_ref_niv = Reference(ws_res, min_col=1, min_row=fila_c2_hdr + 1, max_row=fila_c2_hdr + len(filas_niv))
+    chart_niv.add_data(data_ref_niv, titles_from_data=True)
+    chart_niv.set_categories(cats_ref_niv)
+
+    if chart_niv.series:
+        s_niv = chart_niv.series[0]
+        for idx_n, (etq_n, _) in enumerate(filas_niv):
+            hex_alerta = colores_alerta_hex.get(str(etq_n).upper(), "0284C7")
+            pt = s_niv.dPt[idx_n] if idx_n < len(s_niv.dPt) else None
+            if pt is None:
+                pt = DataPoint(idx=idx_n)
+                s_niv.dPt.append(pt)
+            pt.graphicalProperties.solidFill = hex_alerta
+            pt.graphicalProperties.line.solidFill = "1E293B"
+
+    chart_niv.width = 14
+    chart_niv.height = 10
+    ws_res.add_chart(chart_niv, f"F{fila_graf_superior}")
+
+    # Gráfico 3 (Inferior Izquierdo): Nacional vs Internacional sin invadir columnas
+    chart_amb = BarChart()
+    chart_amb.type = "col"
+    chart_amb.grouping = "clustered"
+    chart_amb.overlap = 0
+    chart_amb.style = 3
+    chart_amb.title = "Nacional vs Internacional"
+    chart_amb.y_axis.title = "Cantidad"
+    chart_amb.x_axis.title = None
+    chart_amb.x_axis.delete = False
+    chart_amb.y_axis.delete = False
+    chart_amb.varyColors = True
+    chart_amb.legend = None
+    chart_amb.dataLabels = DataLabelList()
+    chart_amb.dataLabels.showVal = True
+    chart_amb.dataLabels.showCatName = False
+    chart_amb.dataLabels.showSerName = False
+    chart_amb.dataLabels.showPercent = False
+    chart_amb.dataLabels.showLegendKey = False
+
+    data_ref_amb = Reference(ws_res, min_col=6, min_row=fila_c2_hdr, max_row=fila_c2_hdr + len(filas_amb))
+    cats_ref_amb = Reference(ws_res, min_col=5, min_row=fila_c2_hdr + 1, max_row=fila_c2_hdr + len(filas_amb))
+    chart_amb.add_data(data_ref_amb, titles_from_data=True)
+    chart_amb.set_categories(cats_ref_amb)
+
+    if chart_amb.series:
+        s_amb = chart_amb.series[0]
+        colores_amb = ["16A34A", "2563EB"]
+        for idx_a, col_hex in enumerate(colores_amb):
+            pt_a = s_amb.dPt[idx_a] if idx_a < len(s_amb.dPt) else None
+            if pt_a is None:
+                pt_a = DataPoint(idx=idx_a)
+                s_amb.dPt.append(pt_a)
+            pt_a.graphicalProperties.solidFill = col_hex
+            pt_a.graphicalProperties.line.solidFill = "0F172A"
+
+    chart_amb.width = 15
+    chart_amb.height = 10
+    ws_res.add_chart(chart_amb, f"A{fila_graf_inferior}")
 
     chart_niv = BarChart()
     chart_niv.type = "col"
