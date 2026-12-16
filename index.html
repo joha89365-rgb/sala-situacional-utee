@@ -5012,17 +5012,26 @@ async function cargarBitacoraSesiones() {
         return;
     }
 
-    try {
+try {
         const r = await fetch("/api/repliegue/sesiones/bitacora");
         const d = await r.json().catch(() => ({}));
         cacheBitacoraSesiones = Array.isArray(d.registros) ? d.registros : [];
         if (kpiTot) kpiTot.textContent = String(cacheBitacoraSesiones.length);
         if (kpiUlt) kpiUlt.textContent = cacheBitacoraSesiones[0]?.fechaHora || "Sin registros";
+
+        // Mostrar al último efectivo de Sala Situacional registrado en el servidor
+        const kpiG = document.getElementById("kpiSesGuardia");
+        const ultimoSala = cacheBitacoraSesiones.find(s =>
+            /sala/i.test(`${s.usuario || ""} ${s.rol || ""} ${s.rol_etiqueta || ""}`)
+        );
+        if (ultimoSala && kpiG) {
+            kpiG.textContent = `${ultimoSala.jerarquia || ""} ${ultimoSala.nombres || ""}`.trim() || "SALA SITUACIONAL";
+        }
+
         window.renderizarTablaSesionesFiltrada();
     } catch (_) {
         tb.innerHTML = "<tr><td colspan='5' style='color:#ffab00; text-align:center; padding:18px;'>No se pudo consultar la bitácora de sesiones del servidor.</td></tr>";
     }
-}
 
     window.aplicarPermisosPorRol = function() {
         const rol = credencialesSesion ? credencialesSesion.rolReal : "invitado";
