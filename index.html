@@ -6380,8 +6380,10 @@ if (!coords) {
 
     setTimeout(filtrarSelectoresPorJurisdiccionRedi, 400);
     setInterval(filtrarSelectoresPorJurisdiccionRedi, 1500);
-</script>  
-  <script id="uteeCompendioInsaragExcelPC">
+})();
+</script>
+
+<script id="uteeCompendioInsaragExcelPC">
 (function activarCompendioInsaragExcelPC() {
   if (window._uteeCompendioInsaragExcelPCActivo) return;
   window._uteeCompendioInsaragExcelPCActivo = true;
@@ -6481,7 +6483,6 @@ if (!coords) {
       }
     } catch (_) {}
 
-    // Respaldo local CSV compatible con Excel si el endpoint aún no responde
     const headers = filas.length ? Object.keys(filas[0]) : ["Item", "Ámbito", "Categoría", "Nivel Alerta", "Evento / Título", "Ubicación", "Hora Local (HLV)", "Hora Universal (UTC)"];
     const escapar = (val) => `"${String(val ?? "").replace(/"/g, '""')}"`;
     const lineas = [headers.map(escapar).join(",")];
@@ -6498,8 +6499,9 @@ if (!coords) {
     return true;
   };
 })();
-</script> 
-    <script id="uteeFiltroOficialYGeo">
+</script>
+
+<script id="uteeFiltroOficialYGeo">
 (function activarFiltroFuenteOficialYGeoUTEE() {
   if (window._uteeFiltroOficialYGeoActivo) return;
   window._uteeFiltroOficialYGeoActivo = true;
@@ -6561,8 +6563,9 @@ if (!coords) {
   setInterval(limpiarContenedoresEnPantalla, 15000);
 })();
 </script>
-    
+
 <script id="uteeEstadisticasMetricasOperativasPC">
+(function activarEstadisticasYMetricasOperativasUTEE() {
   if (window._uteeEstadisticasMetricasPCActivo) return;
   window._uteeEstadisticasMetricasPCActivo = true;
 
@@ -6622,6 +6625,6 @@ if (!coords) {
   setTimeout(() => { window.actualizarMetricasOperativasUI(); }, 800);
   setInterval(() => { window.actualizarMetricasOperativasUI(); }, 25000);
 })();
-</script>       
+</script>
 </body>
 </html>
