@@ -1065,21 +1065,6 @@ def _parsear_items_xml_gdacs(contenido_bytes: bytes, solo_inundacion: bool = Fal
         })
     return salida
 
-
-CUENCAS_INUNDACION_MUNDIAL = [
-    ("Río Orinoco • Ciudad Bolívar", "Venezuela • Estado Bolívar", 8.1200, -63.5500),
-    ("Río Apure • San Fernando", "Venezuela • Estado Apure", 7.8878, -67.4724),
-    ("Río Magdalena • Barrancabermeja", "Colombia", 7.0653, -73.8547),
-    ("Cuenca Amazónica • Manaos", "Brasil", -3.1190, -60.0217),
-    ("Río Paraná • Corrientes", "Argentina", -27.4692, -58.8306),
-    ("Río Misisipi • Nueva Orleans", "Estados Unidos", 29.9511, -90.0715),
-    ("Río Danubio • Budapest", "Hungría", 47.4979, 19.0402),
-    ("Río Brahmaputra • Guwahati", "India / Bangladés", 26.1445, 91.7362),
-    ("Río Mekong • Nom Pen", "Camboya / Vietnam", 11.5564, 104.9282),
-    ("Río Yangtsé • Wuhan", "China", 30.5928, 114.3055),
-]
-
-
 def _parsear_xml_inundaciones_gdacs(contenido_bytes: bytes) -> list:
     mapa_nivel = {"RED": "ROJA", "ORANGE": "NARANJA", "GREEN": "AMARILLA"}
     texto_xml = contenido_bytes.decode("utf-8", errors="ignore").lstrip("\ufeff \t\r\n")
@@ -1823,14 +1808,28 @@ async def servir_vista_movil():
 async def servir_vista_pc():
     return FileResponse(BASE_DIR / "index.html", headers=HEADERS_NO_CACHE)
 
-
-@app.get("/operador-utee.jpg")
-async def servir_operador_utee_jpg():
-    for archivo in ("operador-utee.jpg", "operador-utee.png", "avatar_operador.png"):
-        ruta = BASE_DIR / archivo
+def _servir_imagen_candidata(candidatos: tuple[str, ...], codigo_vacio: int = 404):
+    for nombre in candidatos:
+        ruta = BASE_DIR / nombre
         if ruta.exists():
             return FileResponse(ruta)
-    return JSONResponse({"detail": "No encontrado"}, status_code=404)
+    return JSONResponse({"detail": "No encontrado"}, status_code=codigo_vacio)
+
+
+@app.get("/operador-utee.jpg")
+@app.get("/operador-utee.png")
+async def servir_operador_utee():
+    return _servir_imagen_candidata(("operador-utee.png", "operador-utee.jpg", "avatar_operador.png"), 404)
+
+
+@app.get("/escudo.jpg")
+async def servir_escudo():
+    return _servir_imagen_candidata(("escudo.jpg",), 404)
+
+
+@app.get("/favicon.ico")
+async def servir_favicon():
+    return _servir_imagen_candidata(("escudo.jpg", "operador-utee.png"), 204)
 
 
 @app.get("/sw.js")
@@ -1846,31 +1845,6 @@ async def servir_sw_limpio():
     )
     return Response(content=js_limpio, media_type="application/javascript", headers=HEADERS_NO_CACHE)
 
-
-@app.get("/favicon.ico")
-async def servir_favicon():
-    for candidato in ("escudo.jpg", "operador-utee.png"):
-        ruta = BASE_DIR / candidato
-        if ruta.exists():
-            return FileResponse(ruta)
-    return JSONResponse({"detail": "Sin ícono"}, status_code=204)
-
-
-@app.get("/escudo.jpg")
-async def servir_escudo():
-    ruta = BASE_DIR / "escudo.jpg"
-    if ruta.exists():
-        return FileResponse(ruta)
-    return JSONResponse({"detail": "No encontrado"}, status_code=404)
-
-
-@app.get("/operador-utee.png")
-async def servir_operador_utee():
-    for archivo in ("operador-utee.png", "operador-utee.jpg", "avatar_operador.png"):
-        ruta = BASE_DIR / archivo
-        if ruta.exists():
-            return FileResponse(ruta)
-    return JSONResponse({"detail": "No encontrado"}, status_code=404)
 
 
 @app.get("/venezuela_geo.json")
