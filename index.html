@@ -6382,14 +6382,15 @@ if (!coords) {
     setInterval(filtrarSelectoresPorJurisdiccionRedi, 1500);
 })();
 </script>
-    <script>
-(function activarProtocoloInsaragYSeguridadUTEE() {
+    </script>
+(function activarProtocoloInsaragYSeguridadUTEE () {
   // 1. LIMPIEZA TOTAL DE RASTROS DE SESIÓN ANTERIOR Y BLOQUEO DE AUTOCOMPLETADO
   try {
     localStorage.removeItem("utee_usuario");
     localStorage.removeItem("utee_password");
     localStorage.removeItem("utee_sesion_guardada");
   } catch (e) {}
+  })();  
 
   document.querySelectorAll("form").forEach((f) => f.setAttribute("autocomplete", "off"));
   document
@@ -6509,7 +6510,8 @@ if (!coords) {
       }
     });
     return { nacionales, internacionales };
-  };
+   };       
+      </script>
   <script id="uteeCompendioInsaragExcelPC">
 (function activarCompendioInsaragExcelPC() {
   if (window._uteeCompendioInsaragExcelPCActivo) return;
@@ -6690,17 +6692,15 @@ if (!coords) {
   setInterval(limpiarContenedoresEnPantalla, 15000);
 })();
 </script> 
-    <script id="uteePersistenciaRegistrosYCompendioPC">
-(function activarPersistenciaRegistrosYCompendioUTEE() {
-  if (window._uteePersistenciaRegistrosPCActivo) return;
-  window._uteePersistenciaRegistrosPCActivo = true;
+<script id="uteeEstadisticasMetricasOperativasPC">
+(function activarEstadisticasYMetricasOperativasUTEE() {
+  if (window._uteeEstadisticasMetricasPCActivo) return;
+  window._uteeEstadisticasMetricasPCActivo = true;
 
   const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
   const CLAVE_ARCHIVADOS = "utee_eventos_archivados_v1";
-  const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
-  const CLAVE_MODELO = "utee_modelo_central_v1";
 
-  function leerArr(clave) {
+  function leerLista(clave) {
     try {
       const raw = JSON.parse(localStorage.getItem(clave) || "[]");
       return Array.isArray(raw) ? raw : [];
@@ -6709,70 +6709,50 @@ if (!coords) {
     }
   }
 
-  function escribirArr(clave, arr) {
-    try {
-      localStorage.setItem(clave, JSON.stringify(arr));
-    } catch (_) {}
-  }
+  window.obtenerMetricasOperativasUTEE = function () {
+    const vigentes = leerLista(CLAVE_VIGENTES);
+    const archivados = leerLista(CLAVE_ARCHIVADOS);
 
-  window.sincronizarPersistenciaCompendioUTEE = function () {
-    const vigentes = leerArr(CLAVE_VIGENTES);
-    const archivados = leerArr(CLAVE_ARCHIVADOS);
-    const compendioPrevio = leerArr(CLAVE_COMPENDIO);
+    let nacionales = 0;
+    let internacionales = 0;
+    const porCategoria = {};
 
-    const combinados = [...vigentes, ...archivados, ...compendioPrevio];
-    const mapaUnicos = new Map();
-
-    combinados.forEach((ev) => {
+    vigentes.forEach((ev) => {
       if (!ev || typeof ev !== "object") return;
-      const titulo = String(ev.titulo || ev.categoria || "").trim();
-      if (!titulo) return;
-      const ts = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : 0)) || Date.now();
-      const claveId = String(ev.idUnico || ev.id || `${titulo}|${ev.ubicacion || ""}|${ts}`);
-      if (!mapaUnicos.has(claveId)) {
-        mapaUnicos.set(claveId, {
-          ...ev,
-          idUnico: ev.idUnico || ev.id || claveId,
-          titulo,
-          timestampMs: ts
-        });
-      }
+      const esNac = typeof window.esEventoNacionalEstrictoUTEE === "function"
+        ? window.esEventoNacionalEstrictoUTEE(ev)
+        : /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
+      if (esNac) nacionales += 1;
+      else internacionales += 1;
+
+      const cat = typeof window.canonizarCategoriaEvento === "function"
+        ? window.canonizarCategoriaEvento(ev.categoria || "", ev.titulo || "")
+        : String(ev.categoria || "EVENTO").toUpperCase();
+      porCategoria[cat] = (porCategoria[cat] || 0) + 1;
     });
 
-    const historialOrdenado = Array.from(mapaUnicos.values())
-      .sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0))
-      .slice(0, 1500);
-
-    escribirArr(CLAVE_COMPENDIO, historialOrdenado);
-
-    try {
-      if (typeof modeloCentral === "object" && modeloCentral) {
-        localStorage.setItem(CLAVE_MODELO, JSON.stringify(modeloCentral));
-      }
-    } catch (_) {}
-
-    if (typeof window.actualizarContadoresArchivoSidebar === "function") {
-      try { window.actualizarContadoresArchivoSidebar(); } catch (_) {}
-    }
-    if (typeof window.renderizarCalendarioEventos === "function") {
-      try { window.renderizarCalendarioEventos(); } catch (_) {}
-    }
-
-    return historialOrdenado.length;
+    return {
+      vigentesTotal: vigentes.length,
+      archivadosTotal: archivados.length,
+      nacionales,
+      internacionales,
+      porCategoria
+    };
   };
 
-  if (typeof window.guardarEventoVigente === "function" && !window.guardarEventoVigente._persistenciaHook) {
-    const _origGuardar = window.guardarEventoVigente;
-    guardarEventoVigente = window.guardarEventoVigente = function () {
-      const res = _origGuardar.apply(this, arguments);
-      window.sincronizarPersistenciaCompendioUTEE();
-      return res;
-    };
-    window.guardarEventoVigente._persistenciaHook = true;
-  }
-  setTimeout(() => { window.sincronizarPersistenciaCompendioUTEE(); }, 600);
-  setInterval(() => { window.sincronizarPersistenciaCompendioUTEE(); }, 20000);
+  window.actualizarMetricasOperativasUI = function () {
+    if (typeof window.actualizarContadoresEtiquetasEventos === "function") {
+      try { window.actualizarContadoresEtiquetasEventos(); } catch (_) {}
+    }
+    if (typeof window.actualizarKpisGlobales === "function") {
+      try { window.actualizarKpisGlobales(); } catch (_) {}
+    }
+    return window.obtenerMetricasOperativasUTEE();
+  };
+
+  setTimeout(() => { window.actualizarMetricasOperativasUI(); }, 800);
+  setInterval(() => { window.actualizarMetricasOperativasUI(); }, 25000);
 })();
-</script>
+</script>       
 </body>
 </html>
