@@ -2320,15 +2320,12 @@ async def registrar_victima_insarag(request: Request):
 
 @app.post("/api/alerta-telegram")
 async def enviar_alerta_telegram(request: Request):
-    user = _verificar_token_sesion(request)
-    if not user:
-        return JSONResponse({"telegram_ok": False, "error": "Sesión expirada o no autenticada."}, status_code=401)
     try:
         payload = await request.json()
     except Exception:
         return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
 
-    texto = str(payload.get("mensaje") or payload.get("mensaje_markdown") or "").strip()
+    texto = str(payload.get("mensaje") or payload.get("mensaje_markdown") or payload.get("texto") or "").strip()
     if not texto:
         return JSONResponse({"telegram_ok": False, "error": "Mensaje vacío"}, status_code=400)
 
