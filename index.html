@@ -4360,7 +4360,9 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
             }
         }
 
-const anioActualVe = new Date().toLocaleDateString("en-CA", { timeZone: "America/Caracas", year: "numeric" });
+window.addEventListener("DOMContentLoaded", async () => {
+            sanearHistorialAlmacenado();
+            const anioActualVe = new Date().toLocaleDateString("en-CA", { timeZone: "America/Caracas", year: "numeric" });
             const mesDiaVe = new Date().toLocaleDateString("en-CA", { timeZone: "America/Caracas", month: "2-digit", day: "2-digit" });
             const marcaResetLocal = `utee_reset_anual_${anioActualVe}`;
             if (mesDiaVe === "01-01" && !localStorage.getItem(marcaResetLocal)) {
@@ -4389,7 +4391,6 @@ const anioActualVe = new Date().toLocaleDateString("en-CA", { timeZone: "America
             cicloCompletoVigilancia();
             setInterval(cicloCompletoVigilancia, 60000);
         });
-    </script>
 
 <style id="uteeCapaPcDefinitivaEstilos">
     .utee-btn-oculto-forzado {
