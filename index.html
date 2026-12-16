@@ -4891,20 +4891,30 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
 
     async function cargarBitacoraSesiones() {
-        const tb = document.getElementById("tablaBitacoraSesiones");
-        if (!tb || !["creador", "comandante"].includes(credencialesSesion?.rolReal || "")) return;
-        try {
-            const r = await fetch("/api/repliegue/sesiones/bitacora");
-            const d = await r.json();
-            if (!r.ok || !Array.isArray(d.registros)) return;
-            tb.innerHTML = d.registros.map(s =>
-                `<tr><td><b>${s.nombres} ${s.apellidos}</b><br><small style="color:#7dd3fc;">C.I.: ${s.cedula}</small></td>` +
-                `<td>${s.jerarquia}</td>` +
-                `<td><b>${s.rol_etiqueta}</b><br><small>${s.usuario} • ${s.redi}</small></td>` +
-                `<td><b>${s.fechaHora}</b><br><small>${s.dispositivo}</small></td></tr>`
-            ).join("");
-        } catch (_) {}
+    const tb = document.getElementById("tablaBitacoraSesiones");
+    if (!tb) return;
+    if (!["creador", "comandante"].includes(credencialesSesion?.rolReal || "")) {
+        tb.innerHTML = "<tr><td colspan='4' style='color:var(--text-muted);'>Auditoría de sesiones reservada para Creadora y Comandante.</td></tr>";
+        return;
     }
+    try {
+        const r = await fetch("/api/repliegue/sesiones/bitacora");
+        const d = await r.json().catch(() => ({}));
+        const lista = Array.isArray(d.registros) ? d.registros : [];
+        if (!r.ok || !lista.length) {
+            tb.innerHTML = "<tr><td colspan='4' style='color:var(--text-muted);'>Sin inicios de sesión registrados en el servidor para este período.</td></tr>";
+            return;
+        }
+        tb.innerHTML = lista.map(s =>
+            `<tr><td><b>${s.nombres || ""} ${s.apellidos || ""}</b><br><small style="color:#7dd3fc;">C.I.: ${s.cedula || "N/D"}</small></td>` +
+            `<td>${s.jerarquia || "N/D"}</td>` +
+            `<td><b>${s.rol_etiqueta || s.rol || "Operador"}</b><br><small>${s.usuario || ""} • ${s.redi || ""}</small></td>` +
+            `<td><b>${s.fechaHora || ""}</b><br><small>${s.dispositivo || "Equipo"}</small></td></tr>`
+        ).join("");
+    } catch (_) {
+        tb.innerHTML = "<tr><td colspan='4' style='color:#ffab00;'>No se pudo consultar la bitácora de sesiones del servidor.</td></tr>";
+    }
+}
 
     window.aplicarPermisosPorRol = function() {
         const rol = credencialesSesion ? credencialesSesion.rolReal : "invitado";
