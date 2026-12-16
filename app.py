@@ -2352,7 +2352,7 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
     url_doc = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
     async with TELEGRAM_LOCK:
         try:
-            async with httpx.AsyncClient(timeout=25.0) as client:
+            async with httpx.AsyncClient(timeout=30.0) as client:
                 resp = await client.post(
                     url_doc,
                     data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020]},
@@ -2365,11 +2365,31 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
                     },
                 )
                 data = resp.json() if resp.content else {}
+
+                if resp.status_code == 429:
+                    espera = float(data.get("parameters", {}).get("retry_after", 3))
+                    await asyncio.sleep(min(espera, 6.0))
+                    resp = await client.post(
+                        url_doc,
+                        data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020]},
+                        files={
+                            "document": (
+                                nombre_archivo,
+                                contenido_bytes,
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            )
+                        },
+                    )
+                    data = resp.json() if resp.content else {}
+
                 if resp.status_code == 200 and data.get("ok", False):
                     return {"telegram_ok": True, "status": 200}
+
                 motivo = data.get("description") or f"HTTP {resp.status_code}"
+                print(f"[ERROR TELEGRAM DOCUMENTO] {resp.status_code}: {motivo}")
                 return {"telegram_ok": False, "status": resp.status_code, "error": motivo, "detail": motivo}
         except Exception as exc:
+            print(f"[EXCEPCIÓN TELEGRAM DOCUMENTO] {exc}")
             return {"telegram_ok": False, "error": str(exc), "detail": str(exc)}
 
 
@@ -2382,11 +2402,11 @@ async def enviar_compendio_telegram_archivo(request: Request):
 
     periodo = str(payload.get("periodo") or "mensual").lower().strip()
     ambito = str(payload.get("ambito") or "TODOS").upper().strip()
-    resumen_texto = str(payload.get("mensaje") or payload.get("resumen") or "").strip()
+    filas_front = payload.get("filas") if isinstance(payload.get("filas"), list) else []
 
     tz_ve = timezone(timedelta(hours=-4))
     ahora_ve = datetime.now(tz_ve)
-    anio_actual, mes_actual, _ = _obtener_semana_mes_hlv(ahora_ve)
+    anio_actual, mes_actual, semana_actual = _obtener_semana_mes_hlv(ahora_ve)
 
     base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
     todos = base.get("eventos", []) if isinstance(base, dict) else base
@@ -2394,30 +2414,55 @@ async def enviar_compendio_telegram_archivo(request: Request):
     if periodo == "anual":
         seleccion = [e for e in todos if int(e.get("anio", anio_actual)) == anio_actual]
         titulo = f"Compendio Anual {anio_actual} ({ambito})"
-        nombre_archivo = f"Compendio_Anual_INSARAG_UTEE_{anio_actual}_{ambito}.xlsx"
+        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Anual_{anio_actual}_{ambito}.xlsx"
     elif periodo == "semanal":
         hace_7d = datetime.now(timezone.utc).timestamp() - (7 * 86400)
         seleccion = [e for e in todos if float(e.get("timestamp", 0)) >= hace_7d]
         titulo = f"Compendio Semanal 7d ({ambito})"
-        nombre_archivo = f"Compendio_Semanal_7d_INSARAG_UTEE_{ambito}.xlsx"
+        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Semanal_7d_{ambito}.xlsx"
     else:
         seleccion = [e for e in todos if e.get("mes") == mes_actual and int(e.get("anio", anio_actual)) == anio_actual]
         titulo = f"Compendio Mensual {mes_actual} {anio_actual} ({ambito})"
-        nombre_archivo = f"Compendio_Mensual_INSARAG_UTEE_{mes_actual}_{anio_actual}_{ambito}.xlsx"
+        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Mensual_{mes_actual}_{anio_actual}_{ambito}.xlsx"
 
     if ambito == "NACIONAL":
         seleccion = [e for e in seleccion if "NACIONAL" in str(e.get("ambito", "")).upper()]
     elif ambito == "INTERNACIONAL":
         seleccion = [e for e in seleccion if "INTERNACIONAL" in str(e.get("ambito", "")).upper()]
 
-    if resumen_texto:
-        await despachar_mensaje_telegram(resumen_texto)
+    # Si Render reinició su disco temporal, tomar los registros enviados desde el navegador
+    if not seleccion and filas_front:
+        for idx, f in enumerate(filas_front):
+            seleccion.append({
+                "ref_osocc": f"UTEE-{anio_actual}-{idx + 1:04d}",
+                "fecha_hlv": str(f.get("Hora Local (HLV)") or ahora_ve.strftime("%d/%m/%Y %H:%M HLV")),
+                "fecha_utc": str(f.get("Hora Universal (UTC)") or ""),
+                "mes": mes_actual,
+                "semana": semana_actual,
+                "ambito": str(f.get("Ámbito") or ambito),
+                "categoria": str(f.get("Categoría") or "EVENTO"),
+                "nivel": str(f.get("Nivel Alerta") or "AMARILLA"),
+                "titulo": str(f.get("Evento / Título") or ""),
+                "ubicacion": str(f.get("Ubicación") or ""),
+                "lat": "",
+                "lon": "",
+                "magnitud": "",
+                "worksite_id": "N/A",
+                "asr_nivel": "ASR-1",
+                "lesionados": int(f.get("Lesionados / Vivos") or 0),
+                "fallecidos_id": int(f.get("Fallecidos") or 0),
+                "fallecidos_nn": 0,
+                "damnificados": int(f.get("Damnificados") or 0),
+                "infraestructura_afectada": int(f.get("Infraestructuras") or 0),
+                "fuente": str(f.get("Fuente") or "Sala Situacional UTEE"),
+                "operador": "Sala Situacional UTEE",
+            })
 
     excel_bytes = _generar_excel_insarag(seleccion, titulo, modo=periodo)
     caption = (
         f"📊 {titulo.upper()} • Estándar INSARAG\n"
-        f"Registros en compendio: {len(seleccion)}\n"
-        f"Hora HLV: {ahora_ve.strftime('%d/%m/%Y %H:%M HLV')}"
+        f"Incluye: Hoja de Cuadros Estadísticos + Detalle Completo ({len(seleccion)} registro(s))\n"
+        f"Emitido: {ahora_ve.strftime('%d/%m/%Y %H:%M HLV')}"
     )
     return await _enviar_documento_telegram(nombre_archivo, excel_bytes, caption)
 
