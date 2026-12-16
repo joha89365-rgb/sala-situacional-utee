@@ -1187,9 +1187,9 @@
           <button type="button" id="btnCardRelevoGuardia" class="btn-mini" style="display:none; padding: 7px 12px; font-size: 0.74rem; border-color: rgba(255, 171, 0, 0.55); color: #fde047;" onclick="document.getElementById('btnRelevoGuardiaManualUtee')?.click()">
             <i class="fas fa-user-clock"></i> Relevo de Guardia (09:00 HLV)
           </button>
-          <button type="button" class="btn-mini" style="padding: 7px 12px; font-size: 0.74rem;" onclick="document.querySelector('.auth-bar button:not(#btnRelevoGuardiaManualUtee)')?.click()">
-            <i class="fas fa-sign-out-alt"></i> Cambiar Usuario / Cerrar Sesión
-          </button>
+        <button type="button" class="btn-mini" style="padding: 7px 12px; font-size: 0.74rem;" onclick="cerrarSesionActualUTEE()">
+  <i class="fas fa-sign-out-alt"></i> Cambiar Usuario / Cerrar Sesión
+</button>
         </div>
       </div>
 
@@ -4923,7 +4923,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
     const _fetchOrig = window.fetch.bind(window);
     window.fetch = async function(url, opts = {}) {
-        if (typeof url === "string" && url.includes("/api/repliegue/")) {
+        if (typeof url === "string" && (url.includes("/api/repliegue/") || url.includes("/api/auditoria-seguridad/"))) {
             const h = new Headers(opts.headers || {});
             if (credencialesSesion) {
                 h.set("X-Usuario-Utee", credencialesSesion.usuario);
@@ -5054,6 +5054,13 @@ window.revocarSesionEnVivoUTEE = async function(sid) {
         }
     } catch (_) {
         alert("Error de conexión al revocar la sesión.");
+    }
+};
+    window.cerrarSesionActualUTEE = function() {
+    if (confirm("¿Cerrar sesión actual para cambiar de usuario?")) {
+        try { sessionStorage.removeItem("utee_sesion_activa_v4"); } catch (_) {}
+        const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+        if (ov) ov.style.display = "flex";
     }
 };
 
