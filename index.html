@@ -6626,5 +6626,108 @@ if (!coords) {
   setInterval(() => { window.actualizarMetricasOperativasUI(); }, 25000);
 })();
 </script>
+    <script id="uteePanelCompendioInsaragUI">
+(function activarPanelCompendioInsaragUI() {
+  if (window._uteePanelCompendioInsaragUIActivo) return;
+  window._uteePanelCompendioInsaragUIActivo = true;
+
+  let periodoCompendioActual = "mensual";
+
+  function asegurarControlesCompendio() {
+    const vistaComp = document.getElementById("viewCompendio");
+    if (!vistaComp) return;
+
+    if (!document.getElementById("panelCompendioInsaragControles")) {
+      const box = document.createElement("div");
+      box.id = "panelCompendioInsaragControles";
+      box.className = "panel-box";
+      box.innerHTML =
+        `<div class="panel-header">` +
+          `<span><i class="fas fa-table text-blue"></i> COMPENDIO OPERATIVO INSARAG (SEMANAL / MENSUAL / ANUAL)</span>` +
+          `<span id="insaragResumenPeriodoBadge" style="font-size:0.72rem; color:var(--accent-green);">0 REGISTROS</span>` +
+        `</div>` +
+        `<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">` +
+          `<button type="button" class="btn-mini" id="btnPeriodoSemanal" onclick="window.seleccionarPeriodoInsarag('semanal')">Semanal (7d)</button>` +
+          `<button type="button" class="btn-mini" id="btnPeriodoMensual" onclick="window.seleccionarPeriodoInsarag('mensual')">Mensual (30d)</button>` +
+          `<button type="button" class="btn-mini" id="btnPeriodoAnual" onclick="window.seleccionarPeriodoInsarag('anual')">Anual (365d)</button>` +
+          `<button type="button" class="btn-mini" style="border-color:var(--accent-green); color:var(--accent-green);" onclick="window.exportarCompendioExcelUTEE(window.obtenerPeriodoInsaragActual())"><i class="fas fa-file-excel"></i> Exportar Compendio</button>` +
+        `</div>` +
+        `<div style="overflow-x:auto; max-height:380px; overflow-y:auto;">` +
+          `<table class="inventory-table">` +
+            `<thead>` +
+              `<tr>` +
+                `<th>#</th>` +
+                `<th>Ámbito</th>` +
+                `<th>Evento / Categoría</th>` +
+                `<th>Ubicación y Coords</th>` +
+                `<th>HLV / UTC</th>` +
+                `<th>Víctimas / Impacto INSARAG</th>` +
+              `</tr>` +
+            `</thead>` +
+            `<tbody id="tablaVistaPreviaInsarag"></tbody>` +
+          `</table>` +
+        `</div>`;
+      vistaComp.prepend(box);
+    }
+
+    ["semanal", "mensual", "anual"].forEach((p) => {
+      const btn = document.getElementById("btnPeriodo" + p.charAt(0).toUpperCase() + p.slice(1));
+      if (!btn) return;
+      const activo = p === periodoCompendioActual;
+      btn.style.background = activo ? "rgba(0, 168, 255, 0.3)" : "";
+      btn.style.color = activo ? "#ffffff" : "";
+    });
+
+    const filas = typeof window.construirFilasCompendioINSARAG === "function"
+      ? window.construirFilasCompendioINSARAG(periodoCompendioActual)
+      : [];
+
+    const badge = document.getElementById("insaragResumenPeriodoBadge");
+    if (badge) {
+      badge.innerText = `${periodoCompendioActual.toUpperCase()} • ${filas.length} REGISTRO(S)`;
+    }
+
+    const tbody = document.getElementById("tablaVistaPreviaInsarag");
+    if (!tbody) return;
+
+    if (!filas.length) {
+      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--text-muted); text-align:center;">Sin registros en el período ${periodoCompendioActual}.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filas.slice(0, 100).map((f) =>
+      `<tr>` +
+        `<td>${f["Item"]}</td>` +
+        `<td><strong>${f["Ámbito"]}</strong><br><small style="color:#7dd3fc;">${f["Nivel Alerta"]}</small></td>` +
+        `<td><strong>${f["Evento / Título"]}</strong><br><small style="color:var(--text-muted);">${f["Categoría"]} • ${f["Fuente"]}</small></td>` +
+        `<td>${f["Ubicación"]}<br><small style="font-family:monospace; color:#94a3b8;">${f["Coordenadas WGS84"]}</small></td>` +
+        `<td><small>HLV: ${f["Hora Local (HLV)"]}</small><br><small style="color:#94a3b8;">UTC: ${f["Hora Universal (UTC)"]}</small></td>` +
+        `<td><small>Vivos/Les: <b>${f["Lesionados / Vivos"]}</b> (${f["Destino Vivos"]})</small><br>` +
+        `<small>Fall: <b>${f["Fallecidos"]}</b> (${f["Identificación / NN Fallecidos"]}) • Dam: <b>${f["Damnificados"]}</b> • Infra: <b>${f["Infraestructuras"]}</b></small></td>` +
+      `</tr>`
+    ).join("");
+  }
+
+  window.obtenerPeriodoInsaragActual = function () {
+    return periodoCompendioActual;
+  };
+
+  window.seleccionarPeriodoInsarag = function (periodo = "mensual") {
+    periodoCompendioActual = ["semanal", "mensual", "anual"].includes(periodo) ? periodo : "mensual";
+    asegurarControlesCompendio();
+  };
+
+  const _vistaPrev = window.cambiarVista;
+  window.cambiarVista = function (vista) {
+    const r = typeof _vistaPrev === "function" ? _vistaPrev.apply(this, arguments) : undefined;
+    if (vista === "compendio") {
+      asegurarControlesCompendio();
+    }
+    return r;
+  };
+
+  setTimeout(asegurarControlesCompendio, 700);
+})();
+</script>
 </body>
 </html>
