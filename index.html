@@ -1203,6 +1203,9 @@
           <button type="button" class="btn-mini" style="padding: 6px 10px; border-color: rgba(0, 230, 118, 0.55); color: var(--accent-green);" onclick="gestionarUsuarioRapidoUTEE('suspender', true)">
             <i class="fas fa-check-circle"></i> Reactivar
           </button>
+            <button type="button" id="btnNominaRepliegueCreadora" class="btn-mini" style="display:none; padding: 7px 12px; font-size: 0.74rem; border-color: rgba(255, 171, 0, 0.55); color: #fde047;" onclick="window.abrirNominaRepliegueUTEE()">
+  <i class="fas fa-users-cog"></i> Nómina Repliegue
+</button>
         </div>
       </div>
     </div>
@@ -5071,8 +5074,8 @@ window.addEventListener("DOMContentLoaded", async () => {
             if (b.id === "btnRelevoGuardiaManualUtee") return;
             const t = (b.textContent || "").trim();
             if (t.length > 60) return;
-            if (/n[oó]mina\s+repliegue/i.test(t)) b.style.display = (rol === "creador") ? "" : "none";
-            else if (/ordenar\s+repliegue|finalizar\s+repliegue/i.test(t)) b.style.display = (rol === "creador" || rol === "comandante") ? "" : "none";
+           if (/n[oó]mina\s+repliegue/i.test(t)) b.style.display = ["creador", "creadora"].includes(rol) ? "" : "none";
+else if (/ordenar\s+repliegue|finalizar\s+repliegue/i.test(t)) b.style.display = ["creador", "creadora", "comandante"].includes(rol) ? "" : "none";
         });
         aplicarReservaMapaRedi();
     }
@@ -5085,16 +5088,20 @@ function actualizarTarjetaSesionActiva() {
     const kpiG = document.getElementById("kpiSesGuardia");
     const btnRelevoCard = document.getElementById("btnCardRelevoGuardia");
     const panelCtrl = document.getElementById("panelControlUsuariosRapido");
+    const btnNomina = document.getElementById("btnNominaRepliegueCreadora");
     const ses = credencialesSesion || (typeof perfilSesion === "object" ? perfilSesion : null);
-    if (!ses) return;
+
+    if (!ses) {
+        if (btnNomina) btnNomina.style.display = "none";
+        return;
+    }
 
     const rolReal = String(ses.rolReal || ses.rol || "").toLowerCase();
     const esMando = ["creador", "creadora", "comandante"].includes(rolReal);
     const esSala = rolReal === "sala_situacional" || String(ses.usuario || "").toLowerCase() === "sala_situacional";
 
-    // Botón Relevo de Guardia visible para Sala Situacional / Creadora / Comandante
+    if (btnNomina) btnNomina.style.display = ["creador", "creadora"].includes(rolReal) ? "inline-flex" : "none";
     if (btnRelevoCard) btnRelevoCard.style.display = (esSala || esMando) ? "inline-flex" : "none";
-    // Control rápido de usuarios solo para Creadora y Comandante
     if (panelCtrl) panelCtrl.style.display = esMando ? "block" : "none";
 
     const nombreComp = `${ses.nombres || ""} ${ses.apellidos || ""}`.trim() || "Operador UTEE";
