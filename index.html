@@ -5023,40 +5023,6 @@ window.addEventListener("DOMContentLoaded", async () => {
             }
         }, true);
     })();
-
-    // Limpiar campos y bloquear autocompletado al abrir/cargar la app o mostrar la pantalla de acceso
-    window.addEventListener("DOMContentLoaded", () => {
-        aplicarAtributosSinAutocompletado();
-        const tieneSesionTab = Boolean(sessionStorage.getItem("utee_sesion_activa_v4"));
-        if (!tieneSesionTab) {
-            window.limpiarEstadoSesionYCamposUTEE(true);
-        } else {
-            vaciarTodosLosCamposAcceso();
-        }
-    });
-
-    // Observar cuando aparece el overlay de acceso/relevo para garantizar que sus campos estén limpios
-    const obs = new MutationObserver(() => {
-        const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
-        if (ov && getComputedStyle(ov).display !== "none") {
-            aplicarAtributosSinAutocompletado();
-        }
-    });
-    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class"] });
-
-    // Reforzar cierre de sesión en botones de salir/cambiar usuario
-    document.addEventListener("click", (e) => {
-        const btn = e.target.closest?.("button");
-        if (!btn) return;
-        const txt = (btn.textContent || "").toLowerCase();
-        if (txt.includes("cerrar sesión") || txt.includes("cambiar usuario")) {
-            setTimeout(() => {
-                purgarAlmacenamientoSesion();
-                vaciarTodosLosCamposAcceso();
-            }, 30);
-        }
-    }, true);
-})();    
       
     function aplicarReservaMapaRedi() {
         const mapEl = document.getElementById("map");
@@ -7018,73 +6984,6 @@ function esEventoNacionalSeparado(ev = {}) {
       });
     }
 
-    const vistos = new Set();
-    return fuentes
-      .filter((ev) => ev && typeof ev === "object")
-      .filter((ev) => {
-        const claveUnica = `${ev.idUnico || ev.id || ""}|${ev.titulo || ev.categoria || ""}|${ev.ubicacion || ""}|${ev.timestampMs || ev.timestamp || ""}`;
-        if (vistos.has(claveUnica)) return false;
-        vistos.add(claveUnica);
-        return true;
-      })
-      .sort((a, b) => {
-        const tsA = Number(a.timestampMs || (a.timestamp ? Number(a.timestamp) * 1000 : 0));
-        const tsB = Number(b.timestampMs || (b.timestamp ? Number(b.timestamp) * 1000 : 0));
-        return tsB - tsA;
-      });
-  }
-
-  window.construirFilasCompendioINSARAG = function (periodo = "mensual", ambitoFiltro = "TODOS") {
-    const k = normalizarPeriodo(periodo);
-    const cfg = CONFIG_PERIODOS[k];
-    const ambSel = normalizarAmbitoFiltro(ambitoFiltro);
-    const ahora = Date.now();
-    const corteMs = ahora - cfg.dias * 24 * 60 * 60 * 1000;
-
-    return obtenerRegistrosBaseCompendio()
-      .filter((ev) => {
-        const tsMs = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : ahora));
-        if (tsMs < corteMs) return false;
-        const esNac = esEventoNacionalSeparado(ev);
-        if (ambSel === "NACIONAL") return esNac;
-        if (ambSel === "INTERNACIONAL") return !esNac;
-        return true;
-      })
-      .map((ev, idx) => {
-        const horas = formatearHorasInsarag(ev.timestampMs || ev.timestamp);
-        const esNac = esEventoNacionalSeparado(ev);
-        const lat = ev.lat !== undefined && ev.lat !== null && ev.lat !== "" ? Number(ev.lat).toFixed(4) : "N/D";
-        const lon = ev.lon !== undefined && ev.lon !== null && ev.lon !== "" ? Number(ev.lon).toFixed(4) : "N/D";
-        const vivos = Number(ev.lesionados || 0);
-        const fall = Number(ev.fallecidos || 0);
-        const vivosDestino = ev.destinoVivos || ev.destino || (vivos > 0 ? "Pendiente de asignar (Refugio / REDSALUD / PCA / Reunificado)" : "N/A");
-        const fallecidoDetalle = fall > 0
-          ? (ev.codigoFallecido || ev.rasgosFallecido || "NN-SECTOR / Rasgos por registrar")
-          : "N/A";
-
-        return {
-          "N° Reporte": idx + 1,
-          "Clasificación": cfg.clasificacion,
-          "Ámbito": esNac ? "NACIONAL (VE)" : "INTERNACIONAL",
-          "Categoría": ev.categoria || "EVENTO",
-          "Nivel Alerta": ev.nivel || "AMARILLA",
-          "Evento / Título": ev.titulo || "Sin título",
-          "Ubicación": ev.ubicacion || "No especificada",
-          "Coordenadas WGS84": ev.coordenadas || `${lat}, ${lon}`,
-          "Hora Local (HLV)": horas.hlv,
-          "Hora Universal (UTC)": horas.utc,
-          "Fuente": ev.fuente || "UTEE Sala Situacional",
-          "Lesionados / Vivos": vivos,
-          "Destino Vivos": vivosDestino,
-          "Fallecidos": fall,
-          "Identificación / NN Fallecidos": fallecidoDetalle,
-          "Damnificados": Number(ev.damnificados || 0),
-          "Infraestructuras": Number(ev.infraestructuras || 0)
-        };
-      });
-  };
-
-  function asegurarEstilosUnificados() {
     const vistos = new Set();
     return fuentes
       .filter((ev) => ev && typeof ev === "object")
