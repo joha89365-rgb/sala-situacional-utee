@@ -8950,5 +8950,34 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   setInterval(() => window.limpiarEventosNoOficialesMapaYFeedUTEE(), 10000);
 })();
 </script>
+        <script id="uteeSinRelevoYOcultarClave">
+(function aplicarPoliticaCierreYClaveOcultaUTEE() {
+    if (window._uteePoliticaCierreYClaveActiva) return;
+    window._uteePoliticaCierreYClaveActiva = true;
+
+    function limpiarRelevoYBotonVerClave() {
+        ["btnCardRelevoGuardia", "btnRelevoGuardiaManualUtee", "barraRelevoSalaUtee", "bannerRelevoLoginUtee", "btnVerClaveUtee"]
+            .forEach((id) => {
+                const el = document.getElementById(id);
+                if (el) el.remove();
+            });
+
+        document.querySelectorAll("button").forEach((btn) => {
+            const txt = (btn.textContent || "").toLowerCase();
+            if (txt.includes("relevo de guardia")) {
+                btn.remove();
+            }
+        });
+
+        const inputClave = document.getElementById("loginUteeClave");
+        if (inputClave && inputClave.type !== "password") {
+            inputClave.type = "password";
+        }
+    }
+
+    limpiarRelevoYBotonVerClave();
+    setInterval(limpiarRelevoYBotonVerClave, 800);
+})();
+</script>
 </body>
 </html>
