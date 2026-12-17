@@ -1012,7 +1012,7 @@ async def consultar_nasa_eonet_con_respaldo(client: httpx.AsyncClient) -> tuple[
 
 
 def _parsear_items_xml_gdacs(contenido_bytes: bytes, solo_inundacion: bool = False) -> list:
-    mapa_tipo = {"FL": "INUNDACIÓN", "TC": "ONDAS / VAGUADAS", "VO": "VOLCÁN", "TS": "TSUNAMI"}
+    mapa_tipo = {"FL": "INUNDACIÓN", "TC": "ONDAS / VAGUADAS", "VO": "VOLCÁN"}
     mapa_nivel = {"RED": "ROJA", "ORANGE": "NARANJA", "GREEN": "AMARILLA"}
     texto_xml = contenido_bytes.decode("utf-8", errors="ignore").lstrip("\ufeff \t\r\n")
     root = ET.fromstring(texto_xml)
@@ -1613,8 +1613,20 @@ def _registrar_eventos_compendio_insarag(lista_eventos: list, operador_firma: st
             continue
         lat = ev.get("lat")
         lon = ev.get("lon")
-        ubic = str(ev.get("ubicacion") or "")
-        fuente = str(ev.get("fuente") or "")
+        ubic = str(ev.get("ubicacion") or "").strip()
+        fuente = str(ev.get("fuente") or "").strip()
+        titulo_ev = str(ev.get("titulo") or "").strip()
+
+        if not fuente or not titulo_ev or len(ubic) < 3 or ubic.lower() in {"n/a", "sin ubicación", "sin ubicacion", "desconocida", "no especificada"}:
+            continue
+        if lat is not None and lon is not None:
+            try:
+                lat_f, lon_f = float(lat), float(lon)
+                if not (-90.0 <= lat_f <= 90.0 and -180.0 <= lon_f <= 180.0) or (lat_f == 0.0 and lon_f == 0.0):
+                    continue
+            except (TypeError, ValueError):
+                continue
+
         ambito = ev.get("ambito") or _determinar_ambito_estricto(ubic, fuente, lat, lon)
         ev["ambito"] = ambito
 
@@ -1630,7 +1642,7 @@ def _registrar_eventos_compendio_insarag(lista_eventos: list, operador_firma: st
             "ambito": "NACIONAL (VE)" if ambito == "nacional" else "INTERNACIONAL",
             "categoria": str(ev.get("categoria") or "SISMO").upper(),
             "nivel": str(ev.get("nivel") or "AMARILLA").upper(),
-            "titulo": str(ev.get("titulo") or "").strip(),
+            "titulo": titulo_ev,
             "ubicacion": ubic,
             "lat": lat,
             "lon": lon,
