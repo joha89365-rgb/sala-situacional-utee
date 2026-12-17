@@ -1168,9 +1168,7 @@
           </div>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <button type="button" id="btnCardRelevoGuardia" class="btn-mini" style="display:none; padding: 7px 12px; font-size: 0.74rem; border-color: rgba(255, 171, 0, 0.55); color: #fde047;" onclick="document.getElementById('btnRelevoGuardiaManualUtee')?.click()">
-            <i class="fas fa-user-clock"></i> Relevo de Guardia (09:00 HLV)
-          </button>
+          
         <button type="button" class="btn-mini" style="padding: 7px 12px; font-size: 0.74rem;" onclick="cerrarSesionActualUTEE()">
   <i class="fas fa-sign-out-alt"></i> Cambiar Usuario / Cerrar Sesión
 </button>
@@ -4299,27 +4297,33 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
         }
 
         async function vigilarTsunamis() {
-            try {
-                const resp = await fetch("https://api.weather.gov/alerts/active?event=Tsunami%20Warning,Tsunami%20Advisory,Tsunami%20Watch");
-                if (!resp.ok) throw new Error("NOAA HTTP " + resp.status);
-                actualizarBadgeIndividual("dotNoaa", "txtNoaa", true);
-                const data = await resp.json();
-                for (const f of (data.features || []).slice(0, 3)) {
-                    const p = f.properties || {};
-                    await window.dispararAlarmaYTelegram({
-                        idUnico: "tsunami_" + f.id,
-                        nivel: "ROJA",
-                        categoria: "TSUNAMI",
-                        magnitud: p.severity || "ALTA",
-                        titulo: p.event || "Alerta de Tsunami",
-                        ubicacion: p.areaDesc || "Cuenca Caribe / Atlántico / Pacífico",
-                        fuente: "NOAA / NWS"
-                    });
-                }
-            } catch (_) {
-                actualizarBadgeIndividual("dotNoaa", "txtNoaa", false);
-            }
+    try {
+        const resp = await fetch("https://api.weather.gov/alerts/active?event=Tsunami%20Warning,Tsunami%20Advisory,Tsunami%20Watch");
+        if (!resp.ok) throw new Error("NOAA HTTP " + resp.status);
+        actualizarBadgeIndividual("dotNoaa", "txtNoaa", true);
+        const data = await resp.json();
+        const alertasReales = (data.features || []).filter((f) => {
+            const p = f?.properties || {};
+            const evTxt = String(p.event || "").toLowerCase();
+            const areaTxt = String(p.areaDesc || "").trim();
+            return Boolean(f?.id) && evTxt.includes("tsunami") && areaTxt.length >= 2;
+        });
+        for (const f of alertasReales.slice(0, 3)) {
+            const p = f.properties || {};
+            await window.dispararAlarmaYTelegram({
+                idUnico: "tsunami_" + f.id,
+                nivel: "ROJA",
+                categoria: "TSUNAMI",
+                magnitud: p.severity || "ALTA",
+                titulo: p.event || "Alerta de Tsunami",
+                ubicacion: p.areaDesc || "Cuenca Caribe / Atlántico / Pacífico",
+                fuente: "NOAA / NWS"
+            });
         }
+    } catch (_) {
+        actualizarBadgeIndividual("dotNoaa", "txtNoaa", false);
+    }
+}
 
         async function vigilarEventosNaturalesDirecto() {
             const mapaCat = {
@@ -5176,13 +5180,84 @@ window.revocarSesionEnVivoUTEE = async function(sid) {
         alert("Error de conexión al revocar la sesión.");
     }
 };
-    window.cerrarSesionActualUTEE = function() {
-    if (confirm("¿Cerrar sesión actual para cambiar de usuario?")) {
+   const ROLES_EXENTOS_CIERRE = ["creador", "creadora", "comandante", "segundo_comandante"];
+
+    function obtenerRolSesionLocal() {
+        try {
+            const ses = JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null");
+            const r = String(ses?.rolReal || ses?.rol || perfilSesion?.rolReal || perfilSesion?.rol || "").toLowerCase().trim();
+            if (r) return r;
+            const u = String(ses?.usuario || "").toLowerCase().trim();
+            if (u === "creadora" || u === "creador") return "creador";
+            if (u === "comandante" || u === "segundo_comandante") return u;
+            return "";
+        } catch (_) {
+            return String(perfilSesion?.rolReal || perfilSesion?.rol || "").toLowerCase().trim();
+        }
+    }
+
+    function limpiarSoloSesionYCamposLocales() {
         try { sessionStorage.removeItem("utee_sesion_activa_v4"); } catch (_) {}
+        try { sessionStorage.removeItem("utee_sesion_inicio_ms_v1"); } catch (_) {}
+        ["loginUteeClave", "loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos", "modalPassword"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.value = "";
+        });
+    }
+
+    window.cerrarSesionActualUTEE = function () {
+        const rol = obtenerRolSesionLocal();
+        if (ROLES_EXENTOS_CIERRE.includes(rol)) {
+            alert("Este cierre de sesión es para los demás usuarios (no para Creadora, Comandante ni Segundo Comandante).");
+            return false;
+        }
+        limpiarSoloSesionYCamposLocales();
         const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
         if (ov) ov.style.display = "flex";
-    }
-};
+        return true;
+    };
+
+    window.solicitarCambioClaveUsuarioUTEE = async function (cedula, nuevaClave, nombre = "", grado = "", rol = "redi", redi = "NIVEL CENTRAL") {
+        const rolActual = obtenerRolSesionLocal();
+        if (!["creador", "creadora"].includes(rolActual)) {
+            alert("Solo la Creadora puede cambiar o solicitar cambio de clave de otros usuarios.");
+            return false;
+        }
+        const ci = String(cedula || "").replace(/\D/g, "");
+        const clave = String(nuevaClave || "").trim();
+        if (!ci || !clave) {
+            alert("Indique la cédula del usuario y la nueva clave.");
+            return false;
+        }
+        try {
+            const resp = await fetch("/api/auditoria-seguridad/usuario", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    accion: "crear",
+                    solicitar_cambio_clave: true,
+                    cedula: ci,
+                    password: clave,
+                    nombre,
+                    grado,
+                    rol,
+                    redi,
+                    activo: true
+                })
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (resp.ok && data.ok) {
+                alert("Cambio de clave / solicitud registrada para el usuario C.I. " + ci + ".");
+                if (typeof cargarBitacoraSesiones === "function") cargarBitacoraSesiones();
+                return true;
+            }
+            alert(data.error || data.detail || "No se pudo procesar el cambio de clave.");
+            return false;
+        } catch (err) {
+            alert("Error de conexión al solicitar cambio de clave: " + err.message);
+            return false;
+        }
+    };
 
 window.gestionarUsuarioRapidoUTEE = async function(accion, activo = true) {
     const cedula = (document.getElementById("ctrlUsuCedula")?.value || "").replace(/\D/g, "");
@@ -5375,7 +5450,6 @@ async function cargarBitacoraSesiones() {
                     <label style="display:block;font-size:0.64rem;color:#7dd3fc;font-weight:700;margin-bottom:4px;">CONTRASEÑA / CLAVE</label>
                     <div style="position:relative;display:flex;align-items:center;">
                         <input type="password" id="loginUteeClave" placeholder="Escriba la clave..." autocomplete="off" style="padding-right:34px !important;">
-                        <button type="button" id="btnVerClaveUtee" style="position:absolute;right:6px;background:transparent;border:none;color:#7dd3fc;cursor:pointer;">👁</button>
                     </div>
                 </div>
             </div>
@@ -5399,7 +5473,7 @@ async function cargarBitacoraSesiones() {
         e.stopPropagation();
         if (ev === "keydown" && e.key === "Enter") { e.preventDefault(); enviarLogin(); }
     }));
-    document.getElementById("btnVerClaveUtee").onclick = () => {
+    
         const i = document.getElementById("loginUteeClave");
         i.type = (i.type === "password") ? "text" : "password";
     };
@@ -8857,12 +8931,27 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     "redsalud"
   ];
 
+  const CLAVES_STORES_EVENTOS = [
+    "utee_eventos_vigentes_v1",
+    "utee_compendio_historico_permanente_v2",
+    "utee_eventos_archivados_v1"
+  ];
+
   function normalizarGeoStr(v) {
     return String(v || "")
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .trim();
+  }
+
+  function extraerLatLonDeTexto(ev = {}) {
+    if (Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lon))) {
+      return [Number(ev.lat), Number(ev.lon)];
+    }
+    const par = String(ev.coordenadas || ev.ubicacion || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+    if (par) return [Number(par[1]), Number(par[2])];
+    return [NaN, NaN];
   }
 
   window.tieneFuenteOficialYGeolocalizacionUTEE = function (ev = {}) {
@@ -8872,23 +8961,23 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     const esFuenteOficial = FUENTES_OFICIALES_VALIDAS.some((f) => fuenteNorm.includes(f));
     if (!esFuenteOficial) return false;
 
-    const lat = Number(ev.lat);
-    const lon = Number(ev.lon);
-    const coordsValidas =
-      Number.isFinite(lat) &&
-      Number.isFinite(lon) &&
-      lat >= -90 &&
-      lat <= 90 &&
-      lon >= -180 &&
-      lon <= 180 &&
-      !(lat === 0 && lon === 0);
-
     const ubicacionStr = String(ev.ubicacion || ev.lugar || "").trim();
     const ubicacionValida =
       ubicacionStr.length >= 3 &&
-      !/^(n\/a|sin ubicacion|sin ubicación|desconocida|no especificada|0, 0|nan, nan)$/i.test(ubicacionStr);
+      !/^(n\/a|sin ubicacion|sin ubicación|desconocida|no especificada|0, 0|nan, nan|nacional \/ internacional|ubicacion global|ubicación global)$/i.test(ubicacionStr);
+    if (!ubicacionValida) return false;
 
-    return coordsValidas && ubicacionValida;
+    const [lat, lon] = extraerLatLonDeTexto(ev);
+    const tieneCoordsExplicita = Number.isFinite(lat) && Number.isFinite(lon);
+    if (tieneCoordsExplicita) {
+      const coordsValidas =
+        lat >= -90 && lat <= 90 &&
+        lon >= -180 && lon <= 180 &&
+        !(lat === 0 && lon === 0);
+      if (!coordsValidas) return false;
+    }
+
+    return true;
   };
 
   function obtenerMapaLeaflet() {
@@ -8897,10 +8986,47 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     return null;
   }
 
+  // Bloquear entrada de eventos sin fuente oficial o sin ubicación válida antes de guardar o alertar
+  if (typeof window.guardarEventoVigente === "function" && !window.guardarEventoVigente._filtroOficialActivo) {
+    const _guardarOrig = window.guardarEventoVigente;
+    guardarEventoVigente = window.guardarEventoVigente = function (ev = {}) {
+      if (!window.tieneFuenteOficialYGeolocalizacionUTEE(ev)) {
+        return false;
+      }
+      return _guardarOrig.call(this, ev);
+    };
+    window.guardarEventoVigente._filtroOficialActivo = true;
+  }
+
+  if (typeof window.dispararAlarmaYTelegram === "function" && !window.dispararAlarmaYTelegram._filtroOficialActivo) {
+    const _dispararOrig = window.dispararAlarmaYTelegram;
+    window.dispararAlarmaYTelegram = async function (datos = {}) {
+      if (!window.tieneFuenteOficialYGeolocalizacionUTEE(datos)) {
+        return false;
+      }
+      return await _dispararOrig.apply(this, arguments);
+    };
+    window.dispararAlarmaYTelegram._filtroOficialActivo = true;
+  }
+
   window.limpiarEventosNoOficialesMapaYFeedUTEE = function () {
     let removidos = 0;
 
-    // 1. Depurar arreglos en memoria del feed activo si existen
+    // 1. Depurar compendios y vigentes guardados en localStorage
+    CLAVES_STORES_EVENTOS.forEach((clave) => {
+      try {
+        const raw = JSON.parse(localStorage.getItem(clave) || "[]");
+        if (Array.isArray(raw)) {
+          const limpios = raw.filter((ev) => window.tieneFuenteOficialYGeolocalizacionUTEE(ev));
+          if (limpios.length !== raw.length) {
+            removidos += raw.length - limpios.length;
+            localStorage.setItem(clave, JSON.stringify(limpios));
+          }
+        }
+      } catch (_) {}
+    });
+
+    // 2. Depurar arreglo en memoria si existe
     if (Array.isArray(window.bitacoraEventos)) {
       const antes = window.bitacoraEventos.length;
       const filtrados = window.bitacoraEventos.filter((ev) => window.tieneFuenteOficialYGeolocalizacionUTEE(ev));
@@ -8911,7 +9037,7 @@ window.enviarCompendioActualTelegramUTEE = async function () {
       }
     }
 
-    // 2. Retirar marcadores del mapa sin coordenadas válidas o sin coincidencia oficial
+    // 3. Retirar marcadores del mapa sin coordenadas válidas
     const mapa = obtenerMapaLeaflet();
     if (mapa && typeof mapa.eachLayer === "function" && typeof mapa.removeLayer === "function") {
       mapa.eachLayer((layer) => {
@@ -8937,15 +9063,20 @@ window.enviarCompendioActualTelegramUTEE = async function () {
       });
     }
 
-    // 3. Ocultar tarjetas del feed si algún elemento HTML marcado carece de fuente oficial o geolocalización
+    // 4. Ocultar tarjetas marcadas sin fuente oficial o sin geolocalización
     document.querySelectorAll("[data-fuente-oficial='false'], [data-geo-valida='false']").forEach((el) => {
       el.style.display = "none";
       removidos += 1;
     });
+if (removidos > 0) {
+      try { if (typeof actualizarContadoresEtiquetasEventos === "function") actualizarContadoresEtiquetasEventos(); } catch (_) {}
+      try { if (typeof renderizarCalendarioEventos === "function") renderizarCalendarioEventos(); } catch (_) {}
+    }
 
     return removidos;
   };
 
+  window.limpiarEventosNoOficialesMapaYFeedUTEE();
   setTimeout(() => window.limpiarEventosNoOficialesMapaYFeedUTEE(), 900);
   setInterval(() => window.limpiarEventosNoOficialesMapaYFeedUTEE(), 10000);
 })();
