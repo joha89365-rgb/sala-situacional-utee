@@ -3411,6 +3411,42 @@
             return { ok: enviados === bloques.length && enviados > 0, enviados, total: bloques.length, error: ultimoError };
         }
 
+       function obtenerIconoTelegramPorCategoria(cat = "") {
+            const c = canonizarCategoriaEvento(cat);
+            const mapaIconos = {
+                "SISMO": "🟡",
+                "TERREMOTO": "🔴",
+                "TSUNAMI": "🌊",
+                "ONDAS / VAGUADAS": "⛈️",
+                "INUNDACIÓN": "💧",
+                "DESLIZAMIENTO": "🏔️",
+                "INCENDIO": "🔥",
+                "CLIMA / EL NIÑO": "🌡️",
+                "VOLCÁN": "🌋",
+                "EPIDEMIOLOGÍA": "🦠"
+            };
+            return mapaIconos[c] || "⚠️";
+        }
+
+        function obtenerSemaforoAlertaTelegram(colorTexto = "") {
+            const t = String(colorTexto || "").toUpperCase();
+            if (t.includes("ROJA")) return "🔴";
+            if (t.includes("NARANJA")) return "🟠";
+            if (t.includes("AMARILLA")) return "🟡";
+            return "🟢";
+        }
+
+        function obtenerIconoClimaTelegram(linea = "") {
+            const t = String(linea || "").toLowerCase();
+            if (t.includes("torment")) return "⛈️";
+            if (t.includes("lluv") || t.includes("chubasc")) return "🌧️";
+            if (t.includes("llovizn")) return "🌦️";
+            if (t.includes("neblin")) return "🌫️";
+            if (t.includes("nublado")) return "⛅";
+            if (t.includes("despejado")) return "☀️";
+            return "🌡️";
+        }
+
         async function generarParteSituacional(forzarTipoCorte = null) {
             const selectCorte = document.getElementById("tipoCorteParte");
             const tipoCorte = forzarTipoCorte || selectCorte?.value || "CORTE 06:00";
@@ -3420,7 +3456,9 @@
             if (area) area.value = "Generando reporte situacional completo...";
 
             const ahora = new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false });
-            const guardia = `${perfilSesion.jerarquia || "Guardia"} • ${perfilSesion.nombres || "Sala"} ${perfilSesion.apellidos || "UTEE"}`.trim();
+            const guardia = typeof window.obtenerTextoGuardiaSalaSituacionalUTEE === "function"
+                ? await window.obtenerTextoGuardiaSalaSituacionalUTEE()
+                : `${perfilSesion.jerarquia || "Guardia"} • ${perfilSesion.nombres || "Sala"} ${perfilSesion.apellidos || "UTEE"}`.trim();
 
             const ventana24hMs = 24 * 60 * 60 * 1000;
             const crudos = [
@@ -3448,32 +3486,39 @@
                 vigentes.filter(e => canonizarCategoriaEvento(e.categoria) === catCanon);
 
             const fmtEv = (e) => {
-                const amb = esNacEv(e) ? "Nacional" : "Internacional";
-                const info = ESTILO_EVENTOS[canonizarCategoriaEvento(e.categoria)] || { label: e.categoria };
+                const esNac = esNacEv(e);
+                const amb = esNac ? "🇻🇪 Nacional" : "🌎 Internacional";
+                const catC = canonizarCategoriaEvento(e.categoria);
+                const icoCat = obtenerIconoTelegramPorCategoria(catC);
+                const sem = obtenerSemaforoAlertaTelegram(determinarAlertaColorInternacional(catC, e.magnitud, e.nivel));
+                const info = ESTILO_EVENTOS[catC] || { label: e.categoria };
                 const tit = formatearTituloConCategoria(info.label, e.titulo);
                 const ubi = String(e.ubicacion || "Monitoreo").replace(/^(Internacional|Nacional)\s*•\s*/i, "");
                 const horaEv = e.timestampMs
                     ? new Date(Number(e.timestampMs)).toLocaleTimeString("es-VE", { timeZone: "America/Caracas", hour: "2-digit", minute: "2-digit", hour12: false })
                     : "";
-                return `- [${amb}${horaEv ? " " + horaEv : ""}] ${tit} | ${ubi}`;
+                return `- ${icoCat}${sem} [${amb}${horaEv ? " 🕒 " + horaEv : ""}] ${tit} | 📍 ${ubi}`;
             };
 
-            const armarSeccionAmbito = (num, tituloSec, items, msgNac, msgInt) => {
+            const armarSeccionAmbito = (num, iconoSec, tituloSec, items, msgNac, msgInt) => {
                 const nac = items.filter(esNacEv);
                 const intl = items.filter(e => !esNacEv(e));
-                const txtNac = nac.length ? nac.slice(0, 10).map(fmtEv).join("\n") : `- [Nacional] ${msgNac}`;
-                const txtInt = intl.length ? intl.slice(0, 10).map(fmtEv).join("\n") : `- [Internacional] ${msgInt}`;
-                return `${num}. ${tituloSec} (Nac: ${nac.length} | Int: ${intl.length}):\n  • Nacional:\n${txtNac}\n\n  • Internacional:\n${txtInt}`;
+                const txtNac = nac.length ? nac.slice(0, 10).map(fmtEv).join("\n") : `- 🟢 [🇻🇪 Nacional] ${msgNac}`;
+                const txtInt = intl.length ? intl.slice(0, 10).map(fmtEv).join("\n") : `- 🟢 [🌎 Internacional] ${msgInt}`;
+                return `${num}. ${iconoSec} ${tituloSec} (🇻🇪 Nac: ${nac.length} | 🌎 Int: ${intl.length}):\n  • Nacional:\n${txtNac}\n\n  • Internacional:\n${txtInt}`;
             };
 
             const climaLineasBase = await obtenerResumenClimaPorRegiones();
             const climaRegionesStr = climaLineasBase && !climaLineasBase.includes("Sin lectura")
-                ? climaLineasBase.split("\n").map(l => l.startsWith("- [Nacional]") ? l : `- [Nacional] ${l.replace(/^- /, "")}`).join("\n")
-                : "- [Nacional] Sin lectura meteorológica regional disponible en este momento.";
+                ? climaLineasBase.split("\n").map(l => {
+                    const limpia = l.replace(/^- (\[Nacional\]\s*)?/, "");
+                    return `- ${obtenerIconoClimaTelegram(limpia)} [🇻🇪 Nacional] ${limpia}`;
+                }).join("\n")
+                : "- 🌡️ [🇻🇪 Nacional] Sin lectura meteorológica regional disponible en este momento.";
             const climaIntItems = porCat("CLIMA / EL NIÑO").filter(e => !esNacEv(e));
             const climaIntStr = climaIntItems.length
                 ? climaIntItems.slice(0, 10).map(fmtEv).join("\n")
-                : "- [Internacional] Sin eventos internacionales de clima / El Niño registrados.";
+                : "- 🟢 [🌎 Internacional] Sin eventos internacionales de clima / El Niño registrados.";
 
             const kpiLes = document.getElementById("kpiLesionados")?.innerText || "0";
             const kpiFal = document.getElementById("kpiFallecidos")?.innerText || "0";
@@ -3481,35 +3526,35 @@
             const kpiInf = document.getElementById("kpiInfra")?.innerText || "0";
 
             const encabezadoCorte = tipoCorte.includes("21:00")
-                ? `🌙 REPORTE NOCTURNO UTEE — ${tipoCorte}`
-                : (tipoCorte.includes("EXTRAORDINARIO") ? `📋 REPORTE SITUACIONAL UTEE — ${tipoCorte}` : `🌅 REPORTE MATUTINO UTEE — ${tipoCorte}`);
+                ? `🌙🛡️ REPORTE NOCTURNO UTEE — ${tipoCorte}`
+                : (tipoCorte.includes("EXTRAORDINARIO") ? `📋🛡️ REPORTE SITUACIONAL UTEE — ${tipoCorte}` : `🌅🛡️ REPORTE MATUTINO UTEE — ${tipoCorte}`);
 
             const reporteCompleto = [
                 `${encabezadoCorte}`,
-                `Fecha/Hora HLV: ${ahora} | Guardia: ${guardia}`,
-                `Consolidado últimas 24h | Impacto INSARAG -> Lesionados: ${kpiLes} | Fallecidos: ${kpiFal} | Damnificados: ${kpiDam} | Infraestructuras: ${kpiInf}`,
+                `🗓️ Fecha/Hora HLV: ${ahora} | 👮 Guardia: ${guardia}`,
+                `📊 Impacto INSARAG (24h) -> 🚑 Lesionados: ${kpiLes} | 🖤 Fallecidos: ${kpiFal} | ⛺ Damnificados: ${kpiDam} | 🏗️ Infraestructuras: ${kpiInf}`,
                 `========================================`,
-                armarSeccionAmbito(1, "SISMOS", porCat("SISMO"), "Sin sismos nacionales registrados.", "Sin sismos internacionales registrados."),
+                armarSeccionAmbito(1, "🟡", "SISMOS", porCat("SISMO"), "Sin sismos nacionales registrados.", "Sin sismos internacionales registrados."),
                 ``,
-                armarSeccionAmbito(2, "TERREMOTOS", porCat("TERREMOTO"), "Sin terremotos nacionales registrados.", "Sin terremotos internacionales registrados."),
+                armarSeccionAmbito(2, "🔴", "TERREMOTOS", porCat("TERREMOTO"), "Sin terremotos nacionales registrados.", "Sin terremotos internacionales registrados."),
                 ``,
-                armarSeccionAmbito(3, "TSUNAMIS", porCat("TSUNAMI"), "Sin alertas de tsunamis nacionales.", "Sin alertas de tsunamis internacionales."),
+                armarSeccionAmbito(3, "🌊", "TSUNAMIS", porCat("TSUNAMI"), "Sin alertas de tsunamis nacionales.", "Sin alertas de tsunamis internacionales."),
                 ``,
-                armarSeccionAmbito(4, "ONDAS / VAGUADAS", porCat("ONDAS / VAGUADAS"), "Sin ondas ni vaguadas nacionales registradas.", "Sin ondas ni vaguadas internacionales registradas."),
+                armarSeccionAmbito(4, "⛈️", "ONDAS / VAGUADAS", porCat("ONDAS / VAGUADAS"), "Sin ondas ni vaguadas nacionales registradas.", "Sin ondas ni vaguadas internacionales registradas."),
                 ``,
-                armarSeccionAmbito(5, "INUNDACIONES", porCat("INUNDACIÓN"), "Sin inundaciones nacionales registradas.", "Sin inundaciones internacionales registradas."),
+                armarSeccionAmbito(5, "💧", "INUNDACIONES", porCat("INUNDACIÓN"), "Sin inundaciones nacionales registradas.", "Sin inundaciones internacionales registradas."),
                 ``,
-                armarSeccionAmbito(6, "DESLIZAMIENTOS", porCat("DESLIZAMIENTO"), "Sin deslizamientos nacionales registrados.", "Sin deslizamientos internacionales registrados."),
+                armarSeccionAmbito(6, "🏔️", "DESLIZAMIENTOS", porCat("DESLIZAMIENTO"), "Sin deslizamientos nacionales registrados.", "Sin deslizamientos internacionales registrados."),
                 ``,
-                armarSeccionAmbito(7, "INCENDIOS", porCat("INCENDIO"), "Sin incendios nacionales registrados.", "Sin incendios internacionales registrados."),
+                armarSeccionAmbito(7, "🔥", "INCENDIOS", porCat("INCENDIO"), "Sin incendios nacionales registrados.", "Sin incendios internacionales registrados."),
                 ``,
-                `8. CLIMA POR REGIONES (8 REDI):\n  • Nacional:\n${climaRegionesStr}\n\n  • Internacional:\n${climaIntStr}`,
+                `8. 🌡️ CLIMA POR REGIONES (8 REDI):\n  • Nacional:\n${climaRegionesStr}\n\n  • Internacional:\n${climaIntStr}`,
                 ``,
-                armarSeccionAmbito(9, "VOLCANES", porCat("VOLCÁN"), "Sin actividad volcánica nacional.", "Sin actividad volcánica internacional registrada."),
+                armarSeccionAmbito(9, "🌋", "VOLCANES", porCat("VOLCÁN"), "Sin actividad volcánica nacional.", "Sin actividad volcánica internacional registrada."),
                 ``,
-                armarSeccionAmbito(10, "EPIDEMIOLOGÍA (OMS / OPS)", porCat("EPIDEMIOLOGÍA"), "Sin alertas epidemiológicas nacionales.", "Sin alertas epidemiológicas internacionales registradas."),
+                armarSeccionAmbito(10, "🦠", "EPIDEMIOLOGÍA (OMS / OPS)", porCat("EPIDEMIOLOGÍA"), "Sin alertas epidemiológicas nacionales.", "Sin alertas epidemiológicas internacionales registradas."),
                 `========================================`,
-                `FIN DEL PARTE — ${LEMA_UTEE}`
+                `✅ FIN DEL PARTE — ${LEMA_UTEE}`
             ].join("\n");
 
             const parte = depurarTextoReporteEscrito(reporteCompleto);
@@ -3999,23 +4044,27 @@
                 return;
             }
 
+            const icoEv = typeof obtenerIconoTelegramPorCategoria === "function" ? obtenerIconoTelegramPorCategoria(canon) : "⚠️";
+            const icoSem = typeof obtenerSemaforoAlertaTelegram === "function" ? obtenerSemaforoAlertaTelegram(colorAlerta) : "🟡";
+            const icoAmb = ambito === "Nacional" ? "🇻🇪 Nacional" : "🌎 Internacional";
+
             const lineasMsg = [
-                "🚨 UTEE SUCRE — ALERTA AUTOMÁTICA (" + ambito + ")",
-                "Evento: " + encabezadoEvento,
-                "Alerta Internacional: " + colorAlerta,
-                "Ubicación: " + ubicacionFinal
+                `🚨 ${icoEv} UTEE SUCRE — ALERTA AUTOMÁTICA (${icoAmb})`,
+                `${icoEv} Evento: ${encabezadoEvento}`,
+                `${icoSem} Nivel: ${colorAlerta}`,
+                `📍 Ubicación: ${ubicacionFinal}`
             ];
             if (magnitud && !["N/A", "ACTIVO", "REPORTE TÁCTICO", "CONSOLIDADO"].includes(String(magnitud).toUpperCase()) && !normalizarComparacion(encabezadoEvento).includes(normalizarComparacion(magnitud))) {
-                lineasMsg.push("Magnitud/Reg.: " + magnitud);
+                lineasMsg.push(`📊 Magnitud/Reg.: ${magnitud}`);
             }
-            if (coordenadas && coordenadas !== "N/D") lineasMsg.push("Coordenadas: " + coordenadas);
-            if (profundidad) lineasMsg.push("Profundidad: " + profundidad);
-            if (Number(lesionados || 0) > 0) lineasMsg.push("Lesionados: " + Number(lesionados));
-            if (Number(fallecidos || 0) > 0) lineasMsg.push("Fallecidos: " + Number(fallecidos));
-            if (Number(damnificados || 0) > 0) lineasMsg.push("Damnificados: " + Number(damnificados));
-            if (Number(infraestructuras || 0) > 0) lineasMsg.push("Infraestructuras: " + Number(infraestructuras));
-            lineasMsg.push("Fuente: " + fuente);
-            lineasMsg.push("Hora: " + new Date().toLocaleString("es-VE"));
+            if (coordenadas && coordenadas !== "N/D") lineasMsg.push(`🧭 Coordenadas: ${coordenadas}`);
+            if (profundidad) lineasMsg.push(`⬇️ Profundidad: ${profundidad}`);
+            if (Number(lesionados || 0) > 0) lineasMsg.push(`🚑 Lesionados: ${Number(lesionados)}`);
+            if (Number(fallecidos || 0) > 0) lineasMsg.push(`🖤 Fallecidos: ${Number(fallecidos)}`);
+            if (Number(damnificados || 0) > 0) lineasMsg.push(`⛺ Damnificados: ${Number(damnificados)}`);
+            if (Number(infraestructuras || 0) > 0) lineasMsg.push(`🏗️ Infraestructuras: ${Number(infraestructuras)}`);
+            lineasMsg.push(`📡 Fuente: ${fuente}`);
+            lineasMsg.push(`🕒 Hora HLV: ${new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false })}`);
 
             const mensaje = limpiarTextoParaDifusion(depurarTextoReporteEscrito(mensajePersonalizadoSinFoto || lineasMsg.join("\n")));
 
@@ -4023,7 +4072,7 @@
                 const resp = await fetch("/api/alerta-telegram", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ mensaje: mensaje, mensaje_markdown: mensaje })
+                    body: JSON.stringify({ mensaje: mensaje, texto: mensaje, solo_texto: true, formato: "texto" })
                 });
                 const data = await resp.json().catch(() => ({}));
                 if (elEstadoTg) {
@@ -5245,18 +5294,21 @@ window.renderizarTablaSesionesFiltrada = function() {
         const nombre = `${s.jerarquia ? s.jerarquia + " • " : ""}${s.nombres || ""} ${s.apellidos || ""}`.trim() || "Sin nombre";
         const rolEtq = s.rol_etiqueta || s.rol || "Operador";
         const redi = s.redi || "NIVEL CENTRAL";
+        const esBloqueo = Boolean(s.bloqueo) || /⛔|bloquead|fallida/i.test(`${rolEtq} ${redi}`);
         const esRolMando = /creador|comandante/i.test(`${rolEtq} ${s.rol || ""}`);
-        const badgeCol = esRolMando ? "badge-optimal" : "badge-low";
+        const badgeCol = esBloqueo ? "badge-critical" : (esRolMando ? "badge-optimal" : "badge-low");
         const sid = s.sid || "";
         const estaActiva = Boolean(sid && cacheSesionesActivas.some(a => a.sid === sid && !a.revocada));
         const revocada = Boolean(s.revocada);
         const dispIp = [s.dispositivo || "Equipo", s.ip ? `IP ${s.ip}` : ""].filter(Boolean).join(" • ");
 
-        let celdaEstado = revocada
-            ? "<span class='badge-stock badge-critical'>REVOCADA</span>"
-            : (estaActiva
-                ? "<span class='badge-stock badge-optimal'>ACTIVA</span>"
-                : "<span class='badge-stock' style='background:rgba(148,163,184,0.16); color:#cbd5e1;'>HISTÓRICA</span>");
+        let celdaEstado = esBloqueo
+            ? "<span class='badge-stock badge-critical'>BLOQUEADO</span>"
+            : (revocada
+                ? "<span class='badge-stock badge-critical'>REVOCADA</span>"
+                : (estaActiva
+                    ? "<span class='badge-stock badge-optimal'>ACTIVA</span>"
+                    : "<span class='badge-stock' style='background:rgba(148,163,184,0.16); color:#cbd5e1;'>HISTÓRICA</span>"));
 
         if (esMando && estaActiva && sid) {
             celdaEstado += ` <button type="button" class="btn-mini" style="margin-left:6px; border-color:rgba(255,23,68,0.55); color:#fda4af;" onclick="revocarSesionEnVivoUTEE('${sid}')">Revocar</button>`;
@@ -5273,14 +5325,14 @@ window.renderizarTablaSesionesFiltrada = function() {
         );
     }).join("");
 };
-
+    
 window.revocarSesionEnVivoUTEE = async function(sid) {
     if (!sid || !confirm("¿Revocar esta sesión activa ahora mismo?")) return;
     try {
-        const r = await fetch("/api/auditoria-seguridad/usuario", {
+        const r = await fetch("/api/repliegue/sesiones/revocar", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ accion: "revocar_sesion", sid })
+            body: JSON.stringify({ sid })
         });
         if (r.ok) {
             alert("Sesión revocada correctamente.");
@@ -5850,6 +5902,43 @@ async function cargarBitacoraSesiones() {
         if (ev === "keydown" && e.key === "Enter") { e.preventDefault(); enviarLogin(); }
     }));
 
+    let timerPulsoSesionUtee = null;
+
+    async function enviarPulsoPresenciaUTEE() {
+        if (!credencialesSesion || window.location.protocol === "file:") return;
+        try {
+            const r = await _fetchOrig("/api/repliegue/sesiones/pulso", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    sid: credencialesSesion.sid || "",
+                    usuario: credencialesSesion.usuario,
+                    clave: credencialesSesion.clave,
+                    rol: credencialesSesion.rolReal,
+                    etiqueta: credencialesSesion.etiqueta,
+                    redi: credencialesSesion.redi,
+                    jerarquia: credencialesSesion.jerarquia,
+                    nombres: credencialesSesion.nombres,
+                    apellidos: credencialesSesion.apellidos,
+                    cedula: credencialesSesion.cedula,
+                    dispositivo_id: obtenerIdDispositivo()
+                })
+            });
+            const d = await r.json().catch(() => ({}));
+            if (d && d.sid && !credencialesSesion.sid) {
+                credencialesSesion.sid = d.sid;
+                sessionStorage.setItem(CLAVE_SESION_TAB, JSON.stringify(credencialesSesion));
+            }
+            if (d && d.revocada) {
+                sessionStorage.removeItem(CLAVE_SESION_TAB);
+                credencialesSesion = null;
+                overlay.style.display = "flex";
+                const err = document.getElementById("loginUteeError");
+                if (err) err.textContent = "⛔ Su sesión fue revocada por Mando / Ciberdefensa UTEE.";
+            }
+        } catch (_) {}
+    }
+
     function activarSesion(s) {
         s.rolReal = canonizarRolSesionUTEE(s.rolReal, s.usuario);
         credencialesSesion = s;
@@ -5862,6 +5951,10 @@ async function cargarBitacoraSesiones() {
         window.aplicarPermisosPorRol();
         window.cambiarVista("dashboard");
         if (typeof map !== "undefined" && map) setTimeout(() => map.invalidateSize(), 200);
+
+        enviarPulsoPresenciaUTEE();
+        if (timerPulsoSesionUtee) clearInterval(timerPulsoSesionUtee);
+        timerPulsoSesionUtee = setInterval(enviarPulsoPresenciaUTEE, 45000);
     }
 
     async function enviarLogin() {
@@ -5905,6 +5998,7 @@ async function cargarBitacoraSesiones() {
                 return;
             }
             const ses = {
+                sid: d.sid || d.perfil?.sid || "",
                 usuario: d.perfil.usuario, clave: password, rolReal: d.perfil.rol,
                 redi: d.perfil.redi, etiqueta: d.perfil.etiqueta,
                 jerarquia: d.perfil.jerarquia, nombres: d.perfil.nombres, apellidos: d.perfil.apellidos, cedula: d.perfil.cedula
@@ -6562,8 +6656,9 @@ if (!coords) {
     window._uteeRelevoGuardia0900Activo = true;
 
     const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
-    const CLAVE_AVISO_0855 = "utee_relevo_aviso_0855_v1";
-    const CLAVE_CORTE_0900 = "utee_relevo_ejecutado_0900_v1";
+    const CLAVE_GUARDIA_SALA_CACHE = "utee_guardia_sala_activa_v1";
+    const CLAVE_AVISO_0855 = "utee_relevo_aviso_0855_v2";
+    const CLAVE_CORTE_0900 = "utee_relevo_ejecutado_0900_v2";
     const CLAVE_INICIO_SESION_MS = "utee_sesion_inicio_ms_v1";
 
     function leerSesionActual() {
@@ -6573,10 +6668,62 @@ if (!coords) {
 
     function esSesionSalaSituacional(ses) {
         if (!ses) return false;
-        const u = String(ses.usuario || "").toLowerCase();
-        const r = String(ses.rolReal || "").toLowerCase();
+        const u = String(ses.usuario || "").toLowerCase().trim();
+        const r = String(ses.rolReal || ses.rol || "").toLowerCase().trim();
         return u === "sala_situacional" || r === "sala_situacional";
     }
+
+    function formatearEfectivoGuardia(g) {
+        if (!g || (!g.nombres && !g.apellidos)) return "";
+        const grado = String(g.jerarquia || "Guardia").trim();
+        const nom = `${g.nombres || ""} ${g.apellidos || ""}`.replace(/\s+/g, " ").trim();
+        const ci = g.cedula ? ` (C.I. ${g.cedula})` : "";
+        return `${grado} • ${nom}${ci}`.trim();
+    }
+
+    function guardarCacheGuardiaSala(g) {
+        if (!g || !g.nombres) return;
+        try {
+            localStorage.setItem(CLAVE_GUARDIA_SALA_CACHE, JSON.stringify({
+                jerarquia: g.jerarquia || "",
+                nombres: g.nombres || "",
+                apellidos: g.apellidos || "",
+                cedula: g.cedula || "",
+                fechaHora: g.fechaHora || new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false })
+            }));
+        } catch (_) {}
+    }
+
+    function leerCacheGuardiaSala() {
+        try { return JSON.parse(localStorage.getItem(CLAVE_GUARDIA_SALA_CACHE) || "null"); }
+        catch (_) { return null; }
+    }
+
+    window.obtenerTextoGuardiaSalaSituacionalUTEE = async function () {
+        const sesLocal = leerSesionActual();
+        if (esSesionSalaSituacional(sesLocal) && sesLocal.nombres) {
+            guardarCacheGuardiaSala(sesLocal);
+            return formatearEfectivoGuardia(sesLocal);
+        }
+
+        if (window.location.protocol !== "file:") {
+            try {
+                const r = await fetch("/api/repliegue/sesiones/guardia-actual", { cache: "no-store" });
+                if (r.ok) {
+                    const d = await r.json();
+                    if (d && d.guardia && d.guardia.nombres) {
+                        guardarCacheGuardiaSala(d.guardia);
+                        return formatearEfectivoGuardia(d.guardia);
+                    }
+                }
+            } catch (_) {}
+        }
+
+        const cache = leerCacheGuardiaSala();
+        if (cache && cache.nombres) return formatearEfectivoGuardia(cache);
+
+        return "Sala Situacional UTEE (Sin guardia registrada en turno)";
+    };
 
     function obtenerHoraFechaVE() {
         const partes = new Intl.DateTimeFormat("en-CA", {
@@ -6585,145 +6732,134 @@ if (!coords) {
             hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
         }).formatToParts(new Date());
         const m = Object.fromEntries(partes.map(p => [p.type, p.value]));
+        const hNum = Number(m.hour === "24" ? 0 : m.hour);
         return {
             fechaISO: `${m.year}-${m.month}-${m.day}`,
-            hora: Number(m.hour === "24" ? 0 : m.hour),
+            hora: hNum,
             minuto: Number(m.minute),
-            horaTexto: `${String(m.hour === "24" ? "00" : m.hour).padStart(2, "0")}:${m.minute}`
+            horaTexto: `${String(hNum).padStart(2, "0")}:${m.minute}`
         };
     }
 
-    function asegurarElementosUIRelevo() {
-        const authBar = document.querySelector(".auth-bar");
-        if (authBar && !document.getElementById("barraRelevoSalaUtee")) {
-            const barra = document.createElement("div");
-            barra.id = "barraRelevoSalaUtee";
-            barra.innerHTML =
-                `<span class="utee-pill-relevo-0900" id="pillEstadoRelevoUtee"><i class="fas fa-clock"></i> Relevo 09:00 HLV</span>` +
-                `<button type="button" id="btnRelevoGuardiaManualUtee" title="Cerrar turno saliente y registrar guardia entrante">` +
-                    `<i class="fas fa-user-clock"></i> Relevo de Guardia` +
-                `</button>`;
-            const btnSalir = authBar.querySelector("button");
-            if (btnSalir) authBar.insertBefore(barra, btnSalir);
-            else authBar.appendChild(barra);
-
-            document.getElementById("btnRelevoGuardiaManualUtee").addEventListener("click", (e) => {
-                e.preventDefault();
-                e.stopImmediatePropagation();
-                if (!confirm("¿Ejecutar Relevo de Guardia ahora? Se cerrará la sesión del efectivo saliente para registrar al efectivo entrante.")) return;
-                ejecutarCierrePorRelevo("RELEVO MANUAL DE GUARDIA — Registre los datos del efectivo entrante de Sala Situacional.");
-            }, true);
-        }
-
-        const overlay = document.getElementById("pantalla-bloqueo-sesion-utee");
-        const cajaInterna = overlay?.firstElementChild;
-        if (cajaInterna && !document.getElementById("bannerRelevoLoginUtee")) {
-            const banner = document.createElement("div");
-            banner.id = "bannerRelevoLoginUtee";
-            const formGrid = cajaInterna.children[1];
-            if (formGrid) cajaInterna.insertBefore(banner, formGrid);
-            else cajaInterna.prepend(banner);
-        }
-    }
-
-    function sincronizarGuardiaConReportes() {
-        asegurarElementosUIRelevo();
+    function sincronizarCacheSiEsSala() {
         const ses = leerSesionActual();
-        const barra = document.getElementById("barraRelevoSalaUtee");
-        const esSala = esSesionSalaSituacional(ses);
-
-        if (barra) barra.classList.toggle("activo", esSala);
-
-        if (ses && typeof perfilSesion === "object" && perfilSesion) {
-            perfilSesion.nombres = ses.nombres || perfilSesion.nombres;
-            perfilSesion.apellidos = ses.apellidos || perfilSesion.apellidos;
-            perfilSesion.jerarquia = ses.jerarquia || perfilSesion.jerarquia;
-            perfilSesion.cedula = ses.cedula || perfilSesion.cedula || "";
+        if (esSesionSalaSituacional(ses) && ses.nombres) {
+            guardarCacheGuardiaSala(ses);
+            if (typeof perfilSesion === "object" && perfilSesion) {
+                perfilSesion.nombres = ses.nombres;
+                perfilSesion.apellidos = ses.apellidos || "";
+                perfilSesion.jerarquia = ses.jerarquia || "";
+                perfilSesion.cedula = ses.cedula || "";
+            }
         }
     }
 
-    function mostrarAvisoPreventivo0855() {
-        if (document.getElementById("avisoFlotanteRelevo0855")) return;
+    function mostrarBannerFlotanteRelevo(titulo, detalleHtml, duracionMs = 300000) {
+        document.getElementById("avisoFlotanteRelevoOficial")?.remove();
         const div = document.createElement("div");
-        div.id = "avisoFlotanteRelevo0855";
-        div.style.cssText = "position:fixed;top:18px;right:18px;z-index:2147482000;max-width:360px;background:#1c1917;border:2px solid #ffab00;color:#fef08a;padding:13px 15px;border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,0.85);font-size:0.78rem;line-height:1.4;";
+        div.id = "avisoFlotanteRelevoOficial";
+        div.style.cssText = "position:fixed;top:18px;right:18px;z-index:2147483500;max-width:390px;background:#1c1917;border:2px solid #ffab00;color:#fef08a;padding:14px 16px;border-radius:10px;box-shadow:0 14px 34px rgba(0,0,0,0.9);font-size:0.78rem;line-height:1.42;";
         div.innerHTML =
-            `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;">` +
-                `<strong style="color:#ffab00;"><i class="fas fa-bell"></i> AVISO PREVENTIVO DE RELEVO (08:55 HLV)</strong>` +
+            `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">` +
+                `<strong style="color:#ffab00;"><i class="fas fa-bell"></i> ${titulo}</strong>` +
                 `<button type="button" onclick="this.parentElement.parentElement.remove()" style="background:transparent;border:none;color:#fde047;cursor:pointer;font-weight:900;">✕</button>` +
             `</div>` +
-            `<div style="color:#f8fafc;">En <b>5 minutos (09:00 HLV)</b> se efectuará el cierre automático de turno en Sala Situacional para el registro del efectivo entrante.</div>`;
+            `<div style="color:#f8fafc;">${detalleHtml}</div>`;
         document.body.appendChild(div);
-        setTimeout(() => { div.remove(); }, 240000);
+        if (duracionMs > 0) setTimeout(() => { div.remove(); }, duracionMs);
+    }
 
-        if (typeof window.hacerHablarAvatar === "function") {
-            try {
-                window.hacerHablarAvatar("Atención Sala Situacional. Aviso preventivo: en cinco minutos, a las nueve horas, corresponde relevo de guardia.");
-            } catch (_) {}
+    function dispararAvisoPreventivo0855() {
+        try { if (typeof dispararAlarmaSonoraOperador === "function") dispararAlarmaSonoraOperador(); } catch (_) {}
+        mostrarBannerFlotanteRelevo(
+            "AVISO PREVENTIVO DE RELEVO (08:55 HLV)",
+            "En <b>5 minutos (09:00 HLV)</b> se ejecutará el cambio oficial de guardia en <b>Sala Situacional</b> para el registro del efectivo entrante.",
+            260000
+        );
+        try {
+            if (typeof window.hacerHablarAvatar === "function") {
+                window.hacerHablarAvatar("Atención Sala Situacional. Aviso preventivo: en cinco minutos, a las nueve horas, corresponde relevo oficial de guardia.");
+            }
+        } catch (_) {}
+    }
+
+    async function ejecutarCorteOficial0900(esPestanaSala) {
+        const guardiaSaliente = await window.obtenerTextoGuardiaSalaSituacionalUTEE();
+        try { if (typeof dispararAlarmaSonoraOperador === "function") dispararAlarmaSonoraOperador(); } catch (_) {}
+
+        mostrarBannerFlotanteRelevo(
+            "CAMBIO DE GUARDIA OFICIAL (09:00 HLV)",
+            `Turno saliente: <b>${guardiaSaliente}</b>.<br>Inicie sesión con el perfil <b>Sala Situacional</b> e ingrese grado, cédula, nombres y apellidos del efectivo entrante.`,
+            600000
+        );
+
+        try {
+            if (typeof window.hacerHablarAvatar === "function") {
+                window.hacerHablarAvatar("Atención Sala Situacional. Son las nueve horas. Se activa relevo oficial de guardia. Efectivo entrante, registre sus credenciales de turno.");
+            }
+        } catch (_) {}
+
+        if (esPestanaSala) {
+            if (window.location.protocol !== "file:") {
+                const horaVe = new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false });
+                const msgTg = [
+                    "🔄 UTEE SUCRE — ALERTA DE CAMBIO DE GUARDIA (09:00 HLV)",
+                    `Guardia saliente: ${guardiaSaliente}`,
+                    "Estado: Turno cerrado automáticamente en Sala Situacional a la espera del registro del efectivo entrante.",
+                    `Fecha/Hora HLV: ${horaVe}`
+                ].join("\n");
+                fetch("/api/alerta-telegram", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ mensaje: msgTg, texto: msgTg, solo_texto: true, formato: "texto" })
+                }).catch(() => {});
+            }
+
+            sessionStorage.removeItem(CLAVE_SESION_TAB);
+            sessionStorage.removeItem(CLAVE_INICIO_SESION_MS);
+
+            const selUsu = document.getElementById("loginUteeUsuario");
+            if (selUsu) selUsu.value = "sala_situacional";
+            ["loginUteeClave", "loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = "";
+            });
+            const err = document.getElementById("loginUteeError");
+            if (err) err.textContent = "🔄 Relevo 09:00 HLV: Registre los datos del efectivo de guardia entrante.";
+
+            const overlay = document.getElementById("pantalla-bloqueo-sesion-utee");
+            if (overlay) overlay.style.display = "flex";
         }
     }
 
-    function ejecutarCierrePorRelevo(mensajeBanner) {
-        asegurarElementosUIRelevo();
-        const sesAnterior = leerSesionActual();
-        const salienteTxt = sesAnterior
-            ? `Saliente: ${sesAnterior.jerarquia || ""} ${sesAnterior.nombres || ""} ${sesAnterior.apellidos || ""}`.trim()
-            : "";
-
-        sessionStorage.removeItem(CLAVE_SESION_TAB);
-        sessionStorage.removeItem(CLAVE_INICIO_SESION_MS);
-
-        document.getElementById("avisoFlotanteRelevo0855")?.remove();
-
-        const selUsu = document.getElementById("loginUteeUsuario");
-        if (selUsu) selUsu.value = "sala_situacional";
-
-        ["loginUteeClave", "loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.value = "";
-        });
-
-        const err = document.getElementById("loginUteeError");
-        if (err) err.textContent = "";
-
-        const banner = document.getElementById("bannerRelevoLoginUtee");
-        if (banner) {
-            banner.innerHTML = `🔄 <b>${mensajeBanner}</b>` + (salienteTxt ? `<br><span style="color:#cbd5e1;font-weight:600;">(${salienteTxt})</span>` : "");
-            banner.style.display = "block";
-        }
-
-        const overlay = document.getElementById("pantalla-bloqueo-sesion-utee");
-        if (overlay) overlay.style.display = "flex";
-
-        const barra = document.getElementById("barraRelevoSalaUtee");
-        if (barra) barra.classList.remove("activo");
-    }
-
-    // Registrar instante de ingreso y ocultar banner cuando entra el efectivo entrante
     const _setItemSession = sessionStorage.setItem.bind(sessionStorage);
     sessionStorage.setItem = function(k, v) {
         const r = _setItemSession(k, v);
         if (k === CLAVE_SESION_TAB) {
             _setItemSession(CLAVE_INICIO_SESION_MS, String(Date.now()));
-            const banner = document.getElementById("bannerRelevoLoginUtee");
-            if (banner) banner.style.display = "none";
-            setTimeout(sincronizarGuardiaConReportes, 80);
+            setTimeout(() => {
+                sincronizarCacheSiEsSala();
+                const ses = leerSesionActual();
+                if (esSesionSalaSituacional(ses)) {
+                    document.getElementById("avisoFlotanteRelevoOficial")?.remove();
+                }
+            }, 80);
         }
         return r;
     };
 
-    // Asegurar que la línea "Guardia:" en los reportes para Telegram lleve siempre al efectivo de guardia actual
     const _fetchBaseRelevo = window.fetch.bind(window);
     window.fetch = async function(url, opts = {}) {
         if (typeof url === "string" && url.includes("/api/alerta-telegram") && opts?.body) {
             try {
-                const ses = leerSesionActual();
-                if (ses && ses.nombres) {
-                    const cuerpo = JSON.parse(opts.body);
-                    const etiquetaGuardia = `${ses.jerarquia || "Guardia"} • ${ses.nombres} ${ses.apellidos || ""}${ses.cedula ? " (C.I. " + ses.cedula + ")" : ""}`.trim();
-                    const reemplazarGuardia = (txt) => String(txt || "").replace(/(\|\s*Guardia:\s*)([^\n]+)/i, `$1${etiquetaGuardia}`);
-                    if (cuerpo.mensaje) cuerpo.mensaje = reemplazarGuardia(cuerpo.mensaje);
-                    if (cuerpo.mensaje_markdown) cuerpo.mensaje_markdown = reemplazarGuardia(cuerpo.mensaje_markdown);
+                const cuerpo = JSON.parse(opts.body);
+                const textoRef = String(cuerpo.mensaje || cuerpo.texto || "");
+                if (/\|\s*Guardia:\s*/i.test(textoRef)) {
+                    const etiquetaGuardia = await window.obtenerTextoGuardiaSalaSituacionalUTEE();
+                    const fijarGuardia = (txt) => String(txt || "").replace(/(\|\s*Guardia:\s*)([^\n]+)/i, `$1${etiquetaGuardia}`);
+                    if (cuerpo.mensaje) cuerpo.mensaje = fijarGuardia(cuerpo.mensaje);
+                    if (cuerpo.texto) cuerpo.texto = fijarGuardia(cuerpo.texto);
+                    if (cuerpo.mensaje_markdown) cuerpo.mensaje_markdown = fijarGuardia(cuerpo.mensaje_markdown);
                     opts = { ...opts, body: JSON.stringify(cuerpo) };
                 }
             } catch (_) {}
@@ -6732,43 +6868,38 @@ if (!coords) {
     };
 
     function vigilarRelojRelevo0900() {
-        sincronizarGuardiaConReportes();
+        sincronizarCacheSiEsSala();
         const ses = leerSesionActual();
-        if (!esSesionSalaSituacional(ses)) return;
-
+        const esSala = esSesionSalaSituacional(ses);
         const { fechaISO, hora, minuto } = obtenerHoraFechaVE();
-        const pill = document.getElementById("pillEstadoRelevoUtee");
 
-        // 1. Aviso preventivo 08:55 a 08:59 HLV
         if (hora === 8 && minuto >= 55) {
-            if (pill) pill.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Relevo en ${60 - minuto} min (09:00 HLV)`;
             if (localStorage.getItem(CLAVE_AVISO_0855) !== fechaISO) {
                 try { localStorage.setItem(CLAVE_AVISO_0855, fechaISO); } catch (_) {}
-                mostrarAvisoPreventivo0855();
+                dispararAvisoPreventivo0855();
             }
             return;
         }
 
-        if (pill) pill.innerHTML = `<i class="fas fa-clock"></i> Relevo 09:00 HLV`;
-
-        // 2. Corte automático de guardia a las 09:00 HLV
         if (hora >= 9) {
             const yaEjecutadoHoy = localStorage.getItem(CLAVE_CORTE_0900) === fechaISO;
             const inicioMs = Number(sessionStorage.getItem(CLAVE_INICIO_SESION_MS) || 0);
             const hoy0900Ms = Date.parse(`${fechaISO}T09:00:00-04:00`) || 0;
-            const entroAntesDeLasNueve = inicioMs > 0 && hoy0900Ms > 0 && inicioMs < hoy0900Ms;
+            const salaEntroAntesDeLasNueve = esSala && inicioMs > 0 && hoy0900Ms > 0 && inicioMs < hoy0900Ms;
 
-            if ((hora === 9 && minuto === 0 && !yaEjecutadoHoy) || entroAntesDeLasNueve) {
+            if ((hora === 9 && minuto <= 2 && !yaEjecutadoHoy) || salaEntroAntesDeLasNueve) {
                 try { localStorage.setItem(CLAVE_CORTE_0900, fechaISO); } catch (_) {}
-                ejecutarCierrePorRelevo("RELEVO OFICIAL DE GUARDIA (09:00 HLV) — Ingrese grado, cédula, nombres, apellidos y clave del efectivo entrante.");
+                ejecutarCorteOficial0900(esSala);
             }
         }
     }
 
-    setTimeout(vigilarRelojRelevo0900, 500);
+    setTimeout(() => { window.obtenerTextoGuardiaSalaSituacionalUTEE().catch(() => {}); }, 400);
+    setTimeout(vigilarRelojRelevo0900, 900);
     setInterval(vigilarRelojRelevo0900, 10000);
 })();
 </script>
+        
     <!-- ======================================================================= -->
 <!-- MÓDULO 1 (SECUENCIA): MAPA DE REPLIEGUE SEPARADO + PRIORIDADES DE MANDO -->
 <!-- ======================================================================= -->
