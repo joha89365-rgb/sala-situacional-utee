@@ -4299,27 +4299,46 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
             }
         }
 
-        async function vigilarTsunamis() {
+       async function vigilarTsunamis() {
     try {
-        const resp = await fetch("https://api.weather.gov/alerts/active?event=Tsunami%20Warning,Tsunami%20Advisory,Tsunami%20Watch");
+        const resp = await fetch("https://api.weather.gov/alerts/active?status=actual&event=Tsunami%20Warning,Tsunami%20Advisory,Tsunami%20Watch");
         if (!resp.ok) throw new Error("NOAA HTTP " + resp.status);
         actualizarBadgeIndividual("dotNoaa", "txtNoaa", true);
         const data = await resp.json();
+        const ahoraMs = Date.now();
         const alertasReales = (data.features || []).filter((f) => {
             const p = f?.properties || {};
+            const status = String(p.status || "").toLowerCase();
+            const msgType = String(p.messageType || "").toLowerCase();
+            const severity = String(p.severity || "").toLowerCase();
             const evTxt = String(p.event || "").toLowerCase();
+            const headline = String(p.headline || p.description || "").toLowerCase();
             const areaTxt = String(p.areaDesc || "").trim();
-            return Boolean(f?.id) && evTxt.includes("tsunami") && areaTxt.length >= 2;
+            const expMs = p.expires ? Date.parse(p.expires) : null;
+
+            if (!f?.id || areaTxt.length < 4) return false;
+            if (status !== "actual" || msgType === "cancel") return false;
+            if (!["tsunami warning", "tsunami advisory", "tsunami watch"].includes(evTxt)) return false;
+            if (["unknown", "minor"].includes(severity)) return false;
+            if (/\b(test|exercise|drill|simulacro|prueba|no tsunami|cancellation|cancelled|information statement)\b/i.test(headline)) return false;
+            if (expMs && Number.isFinite(expMs) && expMs < ahoraMs) return false;
+            return true;
         });
         for (const f of alertasReales.slice(0, 3)) {
             const p = f.properties || {};
+            const geom = f.geometry?.coordinates;
+            let coords = "";
+            if (Array.isArray(geom) && geom.length >= 2 && typeof geom[0] === "number") {
+                coords = Number(geom[1]).toFixed(3) + ", " + Number(geom[0]).toFixed(3);
+            }
             await window.dispararAlarmaYTelegram({
                 idUnico: "tsunami_" + f.id,
                 nivel: "ROJA",
                 categoria: "TSUNAMI",
                 magnitud: p.severity || "ALTA",
-                titulo: p.event || "Alerta de Tsunami",
-                ubicacion: p.areaDesc || "Cuenca Caribe / Atlántico / Pacífico",
+                titulo: p.event,
+                ubicacion: p.areaDesc,
+                coordenadas: coords,
                 fuente: "NOAA / NWS"
             });
         }
@@ -9198,33 +9217,13 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   if (window._uteeLimpiezaFuenteOficialYGeoActivo) return;
   window._uteeLimpiezaFuenteOficialYGeoActivo = true;
 
+  const CLAVE_BLOQUEADOS = "utee_eventos_eliminados_permanentes_v2";
   const FUENTES_OFICIALES_VALIDAS = [
-    "funvisis",
-    "sismosve",
-    "inameh",
-    "open-meteo",
-    "gdacs",
-    "glofas",
-    "usgs",
-    "emsc",
-    "globalquake",
-    "volcanodiscovery",
-    "eonet",
-    "nasa",
-    "oms",
-    "who",
-    "ops",
-    "paho",
-    "nhc",
-    "noaa",
-    "nws",
-    "utee",
-    "sala situacional",
-    "inparques",
-    "proteccion civil",
-    "protección civil",
-    "sen",
-    "redsalud"
+    "funvisis", "sismosve", "inameh", "open-meteo", "gdacs", "glofas",
+    "usgs", "emsc", "globalquake", "volcanodiscovery", "smithsonian",
+    "eonet", "nasa", "oms", "who", "ops", "paho", "nhc", "noaa", "nws", "ptwc",
+    "utee", "sala situacional", "inparques", "proteccion civil", "protección civil",
+    "sen", "redsalud"
   ];
 
   const CLAVES_STORES_EVENTOS = [
@@ -9233,44 +9232,100 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     "utee_eventos_archivados_v1"
   ];
 
+  const UBICACIONES_INVALIDAS_RE = /^(n\/a|n\/d|sin ubicaci[oó]n|ubicaci[oó]n no especificada|no especificada|desconocida|ubicaci[oó]n global|monitoreo global|monitoreo volc[aá]nico global|vigilancia epidemiol[oó]gica global|nasa earth observatory|zona epicentral|ubicaci[oó]n en monitoreo|nacional \/ internacional|cuenca caribe \/ atl[aá]ntico \/ pac[ií]fico|0(?:\.0+)?\s*,\s*0(?:\.0+)?)$/i;
+  const TEXTO_PRUEBA_O_CANCELADO_RE = /\b(test\s+message|test\s+alert|evento\s+de\s+prueba|simulacro|exercise|drill|prescribed\s+fire|rx\s+fire|burn\s+plan|no\s+tsunami|tsunami\s+information\s+statement|cancellation|cancelled|ficticio|asdf)\b/i;
+
   function normalizarGeoStr(v) {
-    return String(v || "")
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .trim();
+    return String(v || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+  }
+
+  function limpiarPrefijoUbi(u = "") {
+    return String(u || "").replace(/^📍\s*/, "").replace(/^\[?(Internacional|Nacional|Venezuela)\]?\s*(?:•|\||—|-|:)?\s*/i, "").trim();
+  }
+
+  function esCreadoraActiva() {
+    try {
+      const ses = JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null");
+      const r = normalizarGeoStr(ses?.rolReal || ses?.rol);
+      const u = normalizarGeoStr(ses?.usuario);
+      if (["creador", "creadora"].includes(r) || ["creador", "creadora"].includes(u)) return true;
+    } catch (_) {}
+    return Boolean(typeof perfilSesion === "object" && perfilSesion?.esDisenador);
+  }
+
+  function leerBloqueados() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(CLAVE_BLOQUEADOS) || "[]");
+      return new Set(Array.isArray(raw) ? raw : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function guardarBloqueados(setB) {
+    try { localStorage.setItem(CLAVE_BLOQUEADOS, JSON.stringify([...setB].slice(-2000))); } catch (_) {}
+  }
+
+  function huellasDeEvento(ev = {}) {
+    const id = normalizarGeoStr(ev.idUnico || ev.id || "");
+    const tit = normalizarGeoStr(ev.titulo || ev.tipo || ev["Evento / Título"] || "")
+      .replace(/^(sismo|terremoto|tsunami|ondas \/ vaguadas|inundacion|deslizamiento|incendio|clima \/ el nino|volcan|epidemiologia)\s*:\s*/i, "");
+    const ubi = normalizarGeoStr(limpiarPrefijoUbi(ev.ubicacion || ev["Ubicación"] || ""));
+    return { id, tit, ubi, par: `${tit}|${ubi}` };
+  }
+
+  function estaBloqueadoManual(ev = {}) {
+    const b = leerBloqueados();
+    if (!b.size) return false;
+    const h = huellasDeEvento(ev);
+    if (h.id && b.has("id:" + h.id)) return true;
+    if (h.par !== "|" && b.has("par:" + h.par)) return true;
+    if (h.tit && h.ubi) {
+      for (const item of b) {
+        if (!item.startsWith("par:")) continue;
+        const [tB, uB] = item.slice(4).split("|");
+        if (tB && uB && (h.tit === tB || h.tit.includes(tB) || tB.includes(h.tit)) &&
+            (h.ubi === uB || h.ubi.includes(uB.slice(0, 15)) || uB.includes(h.ubi.slice(0, 15)))) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   function extraerLatLonDeTexto(ev = {}) {
-    if (Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lon))) {
-      return [Number(ev.lat), Number(ev.lon)];
-    }
-    const par = String(ev.coordenadas || ev.ubicacion || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
-    if (par) return [Number(par[1]), Number(par[2])];
-    return [NaN, NaN];
+    if (Number.isFinite(Number(ev.lat)) && Number.isFinite(Number(ev.lon))) return [Number(ev.lat), Number(ev.lon)];
+    const par = String(ev.coordenadas || ev["Coordenadas WGS84"] || ev.ubicacion || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+    return par ? [Number(par[1]), Number(par[2])] : [NaN, NaN];
   }
 
   window.tieneFuenteOficialYGeolocalizacionUTEE = function (ev = {}) {
-    if (!ev || typeof ev !== "object") return false;
+    if (!ev || typeof ev !== "object" || estaBloqueadoManual(ev)) return false;
 
-    const fuenteNorm = normalizarGeoStr(ev.fuente || ev.source || ev.origen || "");
-    const esFuenteOficial = FUENTES_OFICIALES_VALIDAS.some((f) => fuenteNorm.includes(f));
-    if (!esFuenteOficial) return false;
+    const titStr = String(ev.titulo || ev.tipo || ev["Evento / Título"] || "").trim();
+    const ubiStr = String(ev.ubicacion || ev.lugar || ev["Ubicación"] || "").trim();
+    const ubiNucleo = limpiarPrefijoUbi(ubiStr);
+    const fuenteNorm = normalizarGeoStr(ev.fuente || ev.source || ev.origen || ev["Fuente"] || "");
+    const catNorm = normalizarGeoStr(`${ev.categoria || ""} ${ev.categoriaCanon || ""} ${titStr}`);
 
-    const ubicacionStr = String(ev.ubicacion || ev.lugar || "").trim();
-    const ubicacionValida =
-      ubicacionStr.length >= 3 &&
-      !/^(n\/a|sin ubicacion|sin ubicación|desconocida|no especificada|0, 0|nan, nan|nacional \/ internacional|ubicacion global|ubicación global)$/i.test(ubicacionStr);
-    if (!ubicacionValida) return false;
+    if (titStr.length < 3 || !fuenteNorm) return false;
+    if (!FUENTES_OFICIALES_VALIDAS.some((f) => fuenteNorm.includes(normalizarGeoStr(f)))) return false;
+    if (TEXTO_PRUEBA_O_CANCELADO_RE.test(`${titStr} ${ubiStr} ${ev.detalle || ""}`)) return false;
+    if (ubiNucleo.length < 3 || UBICACIONES_INVALIDAS_RE.test(ubiNucleo) || UBICACIONES_INVALIDAS_RE.test(ubiStr)) return false;
 
     const [lat, lon] = extraerLatLonDeTexto(ev);
-    const tieneCoordsExplicita = Number.isFinite(lat) && Number.isFinite(lon);
-    if (tieneCoordsExplicita) {
-      const coordsValidas =
-        lat >= -90 && lat <= 90 &&
-        lon >= -180 && lon <= 180 &&
-        !(lat === 0 && lon === 0);
-      if (!coordsValidas) return false;
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      if (lat < -90 || lat > 90 || lon < -180 || lon > 180 || (lat === 0 && lon === 0)) return false;
+    }
+
+    const esInternoSala = ["sala situacional", "utee", "inventario", "redsalud", "sen"].some((k) => fuenteNorm.includes(k));
+    if (!esInternoSala && (catNorm.includes("sismo") || catNorm.includes("terremoto"))) {
+      const mMag = `${ev.magnitud || ""} ${titStr}`.match(/(\d+(?:\.\d+)?)/);
+      if (!mMag || parseFloat(mMag[1]) <= 0) return false;
+    }
+    if (!esInternoSala && (catNorm.includes("tsunami") || catNorm.includes("maremoto"))) {
+      if (!["noaa", "nws", "ptwc", "gdacs", "funvisis"].some((k) => fuenteNorm.includes(k))) return false;
+      if (/cuenca caribe|atlantico \/ pacifico/i.test(normalizarGeoStr(ubiStr))) return false;
     }
 
     return true;
@@ -9282,13 +9337,10 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     return null;
   }
 
-  // Bloquear entrada de eventos sin fuente oficial o sin ubicación válida antes de guardar o alertar
   if (typeof window.guardarEventoVigente === "function" && !window.guardarEventoVigente._filtroOficialActivo) {
     const _guardarOrig = window.guardarEventoVigente;
     guardarEventoVigente = window.guardarEventoVigente = function (ev = {}) {
-      if (!window.tieneFuenteOficialYGeolocalizacionUTEE(ev)) {
-        return false;
-      }
+      if (!window.tieneFuenteOficialYGeolocalizacionUTEE(ev)) return false;
       return _guardarOrig.call(this, ev);
     };
     window.guardarEventoVigente._filtroOficialActivo = true;
@@ -9297,18 +9349,47 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   if (typeof window.dispararAlarmaYTelegram === "function" && !window.dispararAlarmaYTelegram._filtroOficialActivo) {
     const _dispararOrig = window.dispararAlarmaYTelegram;
     window.dispararAlarmaYTelegram = async function (datos = {}) {
-      if (!window.tieneFuenteOficialYGeolocalizacionUTEE(datos)) {
-        return false;
-      }
+      if (!window.tieneFuenteOficialYGeolocalizacionUTEE(datos)) return false;
       return await _dispararOrig.apply(this, arguments);
     };
     window.dispararAlarmaYTelegram._filtroOficialActivo = true;
   }
 
-  window.limpiarEventosNoOficialesMapaYFeedUTEE = function () {
+  if (typeof window.construirFilasCompendioINSARAG === "function" && !window.construirFilasCompendioINSARAG._filtroOficialActivo) {
+    const _compOrig = window.construirFilasCompendioINSARAG;
+    window.construirFilasCompendioINSARAG = function () {
+      const filas = _compOrig.apply(this, arguments) || [];
+      return filas
+        .filter((f) => window.tieneFuenteOficialYGeolocalizacionUTEE({
+          titulo: f["Evento / Título"],
+          ubicacion: f["Ubicación"],
+          coordenadas: f["Coordenadas WGS84"],
+          fuente: f["Fuente"],
+          categoria: f["Categoría"],
+          magnitud: f["Evento / Título"]
+        }))
+        .map((f, idx) => ({ ...f, "N° Reporte": idx + 1 }));
+    };
+    window.construirFilasCompendioINSARAG._filtroOficialActivo = true;
+  }
+
+  function refrescarVistasYContadores() {
+    try { if (typeof actualizarContadoresEtiquetasEventos === "function") actualizarContadoresEtiquetasEventos(); } catch (_) {}
+    try { if (typeof renderizarCalendarioEventos === "function") renderizarCalendarioEventos(); } catch (_) {}
+    try { if (typeof actualizarKpisGlobales === "function") actualizarKpisGlobales(); } catch (_) {}
+    try { if (typeof window.setFiltroFeed === "function") window.setFiltroFeed(typeof filtroFeedActual !== "undefined" ? filtroFeedActual : "TODOS"); } catch (_) {}
+
+    const vComp = document.getElementById("viewCompendio");
+    if (vComp && (vComp.classList.contains("active-view") || vComp.style.display === "block")) {
+      if (typeof window.seleccionarPeriodoInsarag === "function" && typeof window.obtenerPeriodoInsaragActual === "function") {
+        window.seleccionarPeriodoInsarag(window.obtenerPeriodoInsaragActual());
+      }
+    }
+  }
+
+  window.limpiarEventosNoOficialesMapaYFeedUTEE = function (forzarRefresco = false) {
     let removidos = 0;
 
-    // 1. Depurar compendios y vigentes guardados en localStorage
     CLAVES_STORES_EVENTOS.forEach((clave) => {
       try {
         const raw = JSON.parse(localStorage.getItem(clave) || "[]");
@@ -9322,61 +9403,143 @@ window.enviarCompendioActualTelegramUTEE = async function () {
       } catch (_) {}
     });
 
-    // 2. Depurar arreglo en memoria si existe
     if (Array.isArray(window.bitacoraEventos)) {
-      const antes = window.bitacoraEventos.length;
       const filtrados = window.bitacoraEventos.filter((ev) => window.tieneFuenteOficialYGeolocalizacionUTEE(ev));
-      if (filtrados.length !== antes) {
-        removidos += antes - filtrados.length;
+      if (filtrados.length !== window.bitacoraEventos.length) {
+        removidos += window.bitacoraEventos.length - filtrados.length;
         window.bitacoraEventos.length = 0;
         window.bitacoraEventos.push(...filtrados);
       }
     }
 
-    // 3. Retirar marcadores del mapa sin coordenadas válidas
+    if (typeof modeloCentral === "object" && Array.isArray(modeloCentral.incidentes)) {
+      const antes = modeloCentral.incidentes.length;
+      modeloCentral.incidentes = modeloCentral.incidentes.filter((inc) => !estaBloqueadoManual(inc));
+      if (modeloCentral.incidentes.length !== antes) {
+        removidos += antes - modeloCentral.incidentes.length;
+        try { if (typeof guardarModeloCentral === "function") guardarModeloCentral(); } catch (_) {}
+      }
+    }
+
     const mapa = obtenerMapaLeaflet();
-    if (mapa && typeof mapa.eachLayer === "function" && typeof mapa.removeLayer === "function") {
+    if (mapa) {
+      const b = leerBloqueados();
       mapa.eachLayer((layer) => {
         if (!layer || typeof layer.getLatLng !== "function") return;
         const ll = layer.getLatLng();
-        const lat = Number(ll?.lat);
-        const lon = Number(ll?.lng);
-        const latLonOk =
-          Number.isFinite(lat) &&
-          Number.isFinite(lon) &&
-          lat >= -90 &&
-          lat <= 90 &&
-          lon >= -180 &&
-          lon <= 180 &&
-          !(lat === 0 && lon === 0);
+        const lat = Number(ll?.lat), lon = Number(ll?.lng);
+        const latLonOk = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);
+        const htmlPop = normalizarGeoStr(layer.getPopup?.()?.getContent?.() || "");
+        let bloqueadoPop = /cuenca caribe \/ atlantico \/ pacifico/.test(htmlPop);
 
-        if (!latLonOk) {
-          try {
-            mapa.removeLayer(layer);
-            removidos += 1;
-          } catch (_) {}
+        if (!bloqueadoPop && htmlPop && b.size) {
+          for (const item of b) {
+            if (!item.startsWith("par:")) continue;
+            const [tB, uB] = item.slice(4).split("|");
+            if (tB && tB.length >= 3 && htmlPop.includes(tB) && (!uB || htmlPop.includes(uB.slice(0, 14)))) {
+              bloqueadoPop = true;
+              break;
+            }
+          }
+        }
+
+        if (!latLonOk || bloqueadoPop) {
+          try { mapa.removeLayer(layer); removidos += 1; } catch (_) {}
         }
       });
     }
 
-    // 4. Ocultar tarjetas marcadas sin fuente oficial o sin geolocalización
-    document.querySelectorAll("[data-fuente-oficial='false'], [data-geo-valida='false']").forEach((el) => {
-      el.style.display = "none";
-      removidos += 1;
-    });
-if (removidos > 0) {
-      try { if (typeof actualizarContadoresEtiquetasEventos === "function") actualizarContadoresEtiquetasEventos(); } catch (_) {}
-      try { if (typeof renderizarCalendarioEventos === "function") renderizarCalendarioEventos(); } catch (_) {}
-    }
-
+    if (removidos > 0 || forzarRefresco) refrescarVistasYContadores();
     return removidos;
   };
 
-  window.limpiarEventosNoOficialesMapaYFeedUTEE();
-  setTimeout(() => window.limpiarEventosNoOficialesMapaYFeedUTEE(), 900);
-  setInterval(() => window.limpiarEventosNoOficialesMapaYFeedUTEE(), 10000);
+  window.quitarRegistroManualCeroRastroUTEE = function ({ id = "", categoria = "", titulo = "", ubicacion = "" } = {}) {
+    if (!esCreadoraActiva()) {
+      alert("⛔ Solo la Creadora del Sistema puede eliminar registros.");
+      return false;
+    }
+    const h = huellasDeEvento({ id, categoria, titulo, ubicacion });
+    const b = leerBloqueados();
+    if (h.id) b.add("id:" + h.id);
+    if (h.par !== "|") b.add("par:" + h.par);
+    guardarBloqueados(b);
+
+    window.limpiarEventosNoOficialesMapaYFeedUTEE(true);
+
+    fetch("/api/repliegue/compendio-eventos/eliminar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, categoria, titulo, ubicacion })
+    }).catch(() => {});
+    return true;
+  };
+
+  function sincronizarBotonesQuitarCreadora() {
+    const creadora = esCreadoraActiva();
+
+    document.querySelectorAll(".utee-ev-row, .registro-dia-card").forEach((fila) => {
+      let btn = fila.querySelector(".utee-btn-quitar-ev");
+      if (!creadora) { if (btn) btn.style.display = "none"; return; }
+      if (!btn) {
+        btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "utee-btn-quitar-ev";
+        btn.innerHTML = "✕ Quitar";
+        btn.title = "Eliminar sin rastro de Bitácora, Mapa, Contadores y Compendios";
+        btn.style.cssText = "margin-left:8px;background:rgba(255,23,68,0.15);color:#fda4af;border:1px solid rgba(255,23,68,0.45);border-radius:5px;padding:1px 7px;font-size:0.66rem;font-weight:800;cursor:pointer;flex-shrink:0;";
+        btn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const lns = (fila.innerText || "").replace("✕ Quitar", "").split("\n").map((s) => s.trim()).filter(Boolean);
+          const tit = fila.dataset?.titulo || (lns[0] || "").replace(/^\d+\.\s*/, "").replace(/^\[(NACIONAL|INTERNACIONAL)\]\s*/i, "").replace(/\s*\(\d{2}:\d{2}\)\s*$/, "").replace(/\s*\d{1,2}\/\d{1,2}\/\d{4}.*$/, "").trim();
+          const ubi = fila.dataset?.ubicacion || (lns.find((l) => l.includes("📍")) || lns[1] || "").replace(/^📍\s*/, "").trim();
+          if (confirm(`¿Quitar definitivamente este registro de Bitácora, Mapa, Contadores y Compendios?\n\n${tit}\n${ubi}`)) {
+            window.quitarRegistroManualCeroRastroUTEE({ categoria: fila.dataset?.categoria || "", titulo: tit, ubicacion: ubi });
+            fila.remove();
+          }
+        }, true);
+        (fila.firstElementChild || fila).appendChild(btn);
+      } else {
+        btn.style.display = "inline-block";
+      }
+    });
+
+    document.querySelectorAll("#tablaVistaPreviaInsarag tr").forEach((tr) => {
+      if (tr.children.length < 7) return;
+      let btnC = tr.querySelector(".utee-btn-quitar-comp");
+      if (!creadora) { if (btnC) btnC.style.display = "none"; return; }
+      if (!btnC) {
+        btnC = document.createElement("button");
+        btnC.type = "button";
+        btnC.className = "utee-btn-quitar-comp";
+        btnC.innerHTML = "✕ Quitar";
+        btnC.style.cssText = "margin-top:5px;background:rgba(255,23,68,0.15);color:#fda4af;border:1px solid rgba(255,23,68,0.45);border-radius:5px;padding:2px 7px;font-size:0.64rem;font-weight:800;cursor:pointer;display:inline-block;";
+        btnC.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          const tit = tr.children[2]?.querySelector("strong")?.textContent?.trim() || "";
+          const cat = tr.children[2]?.querySelector("small")?.textContent?.trim() || "";
+          const ubi = (tr.children[3]?.childNodes?.[0]?.textContent || "").trim();
+          if (confirm(`¿Quitar definitivamente este registro de Compendios, Contadores, Bitácora y Mapa?\n\n${tit}\n${ubi}`)) {
+            window.quitarRegistroManualCeroRastroUTEE({ categoria: cat, titulo: tit, ubicacion: ubi });
+          }
+        });
+        tr.children[0].appendChild(document.createElement("br"));
+        tr.children[0].appendChild(btnC);
+      } else {
+        btnC.style.display = "inline-block";
+      }
+    });
+  }
+
+  window.limpiarEventosNoOficialesMapaYFeedUTEE(true);
+  setTimeout(() => window.limpiarEventosNoOficialesMapaYFeedUTEE(true), 900);
+  setInterval(() => window.limpiarEventosNoOficialesMapaYFeedUTEE(false), 10000);
+  setTimeout(sincronizarBotonesQuitarCreadora, 700);
+  setInterval(sincronizarBotonesQuitarCreadora, 1500);
 })();
 </script>
+        
         <script id="uteeSinRelevoYOcultarClave">
 (function aplicarPoliticaCierreYClaveOcultaUTEE() {
     if (window._uteePoliticaCierreYClaveActiva) return;
