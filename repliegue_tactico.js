@@ -179,11 +179,16 @@
       if (!claveCmd) return;
     }
 
+    const headersCmd = {
+      "X-Usuario-Utee": "comandante",
+      "X-Clave-Utee": claveCmd
+    };
+
     if (estadoActual && estadoActual.activo) {
       if (!confirm("¿Confirmar FINALIZACIÓN del repliegue?")) return;
       const r = await fetch("/api/repliegue/finalizar", {
         method: "POST",
-        headers: { "X-Clave-Comandante": claveCmd }
+        headers: headersCmd
       });
       if (r.status === 403) {
         sessionStorage.removeItem("utee_clave_cmd");
@@ -223,11 +228,11 @@
         );
         if (!ok) return;
 
-        const r = await fetch("/api/repliegue/activar", {
+        const r = await fetch("/api/repliegue/ordenar", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "X-Clave-Comandante": claveCmd
+            ...headersCmd
           },
           body: JSON.stringify({ lat, lng, precision_m: acc })
         });
@@ -241,7 +246,7 @@
         const mapa = obtenerMapa();
         if (mapa) mapa.setView([lat, lng], 15);
         await sincronizarEstado();
-        alert(`Repliegue activado. Unidades notificadas: ${data.alertados_telegram}`);
+        alert(`Repliegue activado. Unidades notificadas: ${data.notificados ?? 0}`);
       },
       (err) => {
         btn.innerHTML = txtOriginal;
@@ -251,7 +256,6 @@
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
   }
-
   function renderizarRepliegue(data) {
     const mapa = asegurarCapaAislada();
     const btnCmd = document.getElementById("utee-btn-orden-cmd");
