@@ -1186,6 +1186,7 @@
           <input type="text" id="ctrlUsuGrado" class="form-control" style="margin-bottom:0;" placeholder="Grado (Ej. TCNEL, CC)">
           <select id="ctrlUsuRol" class="form-control" style="margin-bottom:0;">
             <option value="sala_situacional">Sala Situacional</option>
+            <option value="usar_terreno">USAR Terreno (Operaciones)</option>
             <option value="segundo_comandante">Segundo Comandante</option>
             <option value="comandante">Comandante</option>
             <option value="redi">REDI (Regional)</option>
@@ -1220,6 +1221,7 @@
           <option value="comandante">Comandante</option>
           <option value="segundo">Segundo Comandante</option>
           <option value="sala">Sala Situacional</option>
+          <option value="usar_terreno">USAR Terreno (Operaciones)</option>  
           <option value="redi">REDI</option>
         </select>
       </div>
@@ -3314,13 +3316,13 @@
         let climaRegionesCache = [];
 
         async function obtenerResumenClimaPorRegiones() {
-            const listaRegiones = (Array.isArray(window.climaRegionesCache) && window.climaRegionesCache.length)
+            let regionesActivas = (Array.isArray(window.climaRegionesCache) && window.climaRegionesCache.length)
                 ? window.climaRegionesCache
                 : climaRegionesCache;
 
-            if (!listaRegiones.length && window.location.protocol !== "file:") {
+            if (!regionesActivas.length && window.location.protocol !== "file:") {
                 const controlador = new AbortController();
-                const temporizador = setTimeout(() => controlador.abort(), 2500);
+                const temporizador = setTimeout(() => controlador.abort(), 6000);
                 try {
                     const r = await fetch("/api/monitoreo-nacional", { signal: controlador.signal });
                     if (r.ok) {
@@ -3328,6 +3330,7 @@
                         if (Array.isArray(d.clima_regiones) && d.clima_regiones.length) {
                             climaRegionesCache = d.clima_regiones;
                             window.climaRegionesCache = d.clima_regiones;
+                            regionesActivas = d.clima_regiones;
                         }
                     }
                 } catch (_) {
@@ -3336,9 +3339,12 @@
                 }
             }
 
-            const regionesActivas = (Array.isArray(window.climaRegionesCache) && window.climaRegionesCache.length)
-                ? window.climaRegionesCache
-                : climaRegionesCache;
+            if (!regionesActivas.length) {
+                try { await vigilarClimaRespaldoLocal(); } catch (_) {}
+                regionesActivas = (Array.isArray(window.climaRegionesCache) && window.climaRegionesCache.length)
+                    ? window.climaRegionesCache
+                    : climaRegionesCache;
+            }
 
             if (regionesActivas.length) {
                 return regionesActivas.map(reg => {
@@ -3350,6 +3356,61 @@
             return "- Sin lectura meteorológica regional disponible en este momento.";
         }
 
+        function dividirTextoLargoTelegram(texto = "", maxLen = 3500) {
+            const limpio = String(texto || "").replace(/\r\n/g, "\n").trim();
+            if (!limpio) return [];
+            if (limpio.length <= maxLen) return [limpio];
+
+            const partes = [];
+            let actual = "";
+            for (const linea of limpio.split("\n")) {
+                const candidato = actual ? `${actual}\n${linea}` : linea;
+                if (candidato.length > maxLen) {
+                    if (actual) {
+                        partes.push(actual);
+                        actual = linea;
+                    } else {
+                        for (let i = 0; i < linea.length; i += maxLen) {
+                            partes.push(linea.slice(i, i + maxLen));
+                        }
+                        actual = "";
+                    }
+                } else {
+                    actual = candidato;
+                }
+            }
+            if (actual) partes.push(actual);
+            return partes.map((p, i) => partes.length > 1 ? `📄 [Parte ${i + 1}/${partes.length}]\n${p}` : p);
+        }
+
+        async function despacharTextoCompletoATelegram(textoCrudo = "") {
+            const limpio = limpiarTextoParaDifusion(depurarTextoReporteEscrito(textoCrudo));
+            const bloques = dividirTextoLargoTelegram(limpio, 3500);
+            if (!bloques.length) return { ok: false, enviados: 0, total: 0, error: "Reporte vacío." };
+
+            let enviados = 0;
+            let ultimoError = "";
+            for (let i = 0; i < bloques.length; i++) {
+                const resp = await fetch("/api/alerta-telegram", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        mensaje: bloques[i],
+                        texto: bloques[i],
+                        solo_texto: true,
+                        formato: "texto"
+                    })
+                });
+                const data = await resp.json().catch(() => ({}));
+                if (resp.ok && data.telegram_ok) {
+                    enviados += 1;
+                } else {
+                    ultimoError = data.error || data.detail || `HTTP ${resp.status}`;
+                }
+            }
+            return { ok: enviados === bloques.length && enviados > 0, enviados, total: bloques.length, error: ultimoError };
+        }
+
         async function generarParteSituacional(forzarTipoCorte = null) {
             const selectCorte = document.getElementById("tipoCorteParte");
             const tipoCorte = forzarTipoCorte || selectCorte?.value || "CORTE 06:00";
@@ -3358,16 +3419,30 @@
             const area = document.getElementById("textoParteSituacional");
             if (area) area.value = "Generando reporte situacional completo...";
 
-            const ahora = new Date().toLocaleString("es-VE", { hour12: false });
-            const guardia = `${perfilSesion.jerarquia} • ${perfilSesion.nombres} ${perfilSesion.apellidos}`;
+            const ahora = new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false });
+            const guardia = `${perfilSesion.jerarquia || "Guardia"} • ${perfilSesion.nombres || "Sala"} ${perfilSesion.apellidos || "UTEE"}`.trim();
 
-            const vigentes = leerStorageArray(CLAVE_EVENTOS_VIGENTES)
-                .filter(e => (Date.now() - Number(e.timestampMs || Date.now())) <= UN_MES_MS)
-                .map(sanearEventoGuardado);
+            const ventana24hMs = 24 * 60 * 60 * 1000;
+            const crudos = [
+                ...leerStorageArray(CLAVE_EVENTOS_VIGENTES),
+                ...leerStorageArray("utee_compendio_historico_permanente_v2")
+            ];
+            const vistosParte = new Set();
+            const vigentes = crudos
+                .filter(e => e && typeof e === "object")
+                .filter(e => typeof window.tieneFuenteOficialYGeolocalizacionUTEE === "function" ? window.tieneFuenteOficialYGeolocalizacionUTEE(e) : true)
+                .filter(e => (Date.now() - Number(e.timestampMs || Date.now())) <= ventana24hMs)
+                .map(sanearEventoGuardado)
+                .filter(e => {
+                    const k = `${canonizarCategoriaEvento(e.categoria)}|${normalizarComparacion(e.titulo)}|${normalizarComparacion(e.ubicacion)}`;
+                    if (vistosParte.has(k)) return false;
+                    vistosParte.add(k);
+                    return true;
+                });
 
             const esNacEv = (e) =>
                 String(e.ambito || "").toLowerCase() === "nacional" ||
-                (!e.ambito && /\bvenezuela\b/i.test(String(e.ubicacion || "")));
+                (!e.ambito && /\bvenezuela\b/i.test(String(e.ubicacion || "")) && !/^internacional/i.test(String(e.ubicacion || "")));
 
             const porCat = (catCanon) =>
                 vigentes.filter(e => canonizarCategoriaEvento(e.categoria) === catCanon);
@@ -3377,15 +3452,18 @@
                 const info = ESTILO_EVENTOS[canonizarCategoriaEvento(e.categoria)] || { label: e.categoria };
                 const tit = formatearTituloConCategoria(info.label, e.titulo);
                 const ubi = String(e.ubicacion || "Monitoreo").replace(/^(Internacional|Nacional)\s*•\s*/i, "");
-                return `- [${amb}] ${tit} | ${ubi}`;
+                const horaEv = e.timestampMs
+                    ? new Date(Number(e.timestampMs)).toLocaleTimeString("es-VE", { timeZone: "America/Caracas", hour: "2-digit", minute: "2-digit", hour12: false })
+                    : "";
+                return `- [${amb}${horaEv ? " " + horaEv : ""}] ${tit} | ${ubi}`;
             };
 
             const armarSeccionAmbito = (num, tituloSec, items, msgNac, msgInt) => {
                 const nac = items.filter(esNacEv);
                 const intl = items.filter(e => !esNacEv(e));
-                const txtNac = nac.length ? nac.slice(0, 5).map(fmtEv).join("\n") : `- [Nacional] ${msgNac}`;
-                const txtInt = intl.length ? intl.slice(0, 5).map(fmtEv).join("\n") : `- [Internacional] ${msgInt}`;
-                return `${num}. ${tituloSec}:\n  • Nacional:\n${txtNac}\n\n  • Internacional:\n${txtInt}`;
+                const txtNac = nac.length ? nac.slice(0, 10).map(fmtEv).join("\n") : `- [Nacional] ${msgNac}`;
+                const txtInt = intl.length ? intl.slice(0, 10).map(fmtEv).join("\n") : `- [Internacional] ${msgInt}`;
+                return `${num}. ${tituloSec} (Nac: ${nac.length} | Int: ${intl.length}):\n  • Nacional:\n${txtNac}\n\n  • Internacional:\n${txtInt}`;
             };
 
             const climaLineasBase = await obtenerResumenClimaPorRegiones();
@@ -3394,8 +3472,13 @@
                 : "- [Nacional] Sin lectura meteorológica regional disponible en este momento.";
             const climaIntItems = porCat("CLIMA / EL NIÑO").filter(e => !esNacEv(e));
             const climaIntStr = climaIntItems.length
-                ? climaIntItems.slice(0, 5).map(fmtEv).join("\n")
+                ? climaIntItems.slice(0, 10).map(fmtEv).join("\n")
                 : "- [Internacional] Sin eventos internacionales de clima / El Niño registrados.";
+
+            const kpiLes = document.getElementById("kpiLesionados")?.innerText || "0";
+            const kpiFal = document.getElementById("kpiFallecidos")?.innerText || "0";
+            const kpiDam = document.getElementById("kpiDamnificados")?.innerText || "0";
+            const kpiInf = document.getElementById("kpiInfra")?.innerText || "0";
 
             const encabezadoCorte = tipoCorte.includes("21:00")
                 ? `🌙 REPORTE NOCTURNO UTEE — ${tipoCorte}`
@@ -3403,8 +3486,9 @@
 
             const reporteCompleto = [
                 `${encabezadoCorte}`,
-                `Fecha/Hora: ${ahora} | Guardia: ${guardia}`,
-                ``,
+                `Fecha/Hora HLV: ${ahora} | Guardia: ${guardia}`,
+                `Consolidado últimas 24h | Impacto INSARAG -> Lesionados: ${kpiLes} | Fallecidos: ${kpiFal} | Damnificados: ${kpiDam} | Infraestructuras: ${kpiInf}`,
+                `========================================`,
                 armarSeccionAmbito(1, "SISMOS", porCat("SISMO"), "Sin sismos nacionales registrados.", "Sin sismos internacionales registrados."),
                 ``,
                 armarSeccionAmbito(2, "TERREMOTOS", porCat("TERREMOTO"), "Sin terremotos nacionales registrados.", "Sin terremotos internacionales registrados."),
@@ -3419,14 +3503,18 @@
                 ``,
                 armarSeccionAmbito(7, "INCENDIOS", porCat("INCENDIO"), "Sin incendios nacionales registrados.", "Sin incendios internacionales registrados."),
                 ``,
-                `8. CLIMA POR REGIONES:\n  • Nacional:\n${climaRegionesStr}\n\n  • Internacional:\n${climaIntStr}`,
+                `8. CLIMA POR REGIONES (8 REDI):\n  • Nacional:\n${climaRegionesStr}\n\n  • Internacional:\n${climaIntStr}`,
                 ``,
-                armarSeccionAmbito(9, "VOLCANES", porCat("VOLCÁN"), "Sin actividad volcánica nacional.", "Sin actividad volcánica internacional registrada.")
+                armarSeccionAmbito(9, "VOLCANES", porCat("VOLCÁN"), "Sin actividad volcánica nacional.", "Sin actividad volcánica internacional registrada."),
+                ``,
+                armarSeccionAmbito(10, "EPIDEMIOLOGÍA (OMS / OPS)", porCat("EPIDEMIOLOGÍA"), "Sin alertas epidemiológicas nacionales.", "Sin alertas epidemiológicas internacionales registradas."),
+                `========================================`,
+                `FIN DEL PARTE — ${LEMA_UTEE}`
             ].join("\n");
 
             const parte = depurarTextoReporteEscrito(reporteCompleto);
             if (area) {
-                area.rows = 24;
+                area.rows = 26;
                 area.value = parte;
             }
             return parte;
@@ -3437,23 +3525,19 @@
             const baseTexto = area && area.value.trim() && !area.value.startsWith("Generando")
                 ? area.value.trim()
                 : await generarParteSituacional();
-            const texto = limpiarTextoParaDifusion(depurarTextoReporteEscrito(baseTexto));
 
             if (window.location.protocol === "file:") {
                 return alert("Abra el sistema por http://127.0.0.1:8000 para enviar a Telegram.");
             }
 
             try {
-                const resp = await fetch("/api/alerta-telegram", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ mensaje: texto, mensaje_markdown: texto })
-                });
-                const data = await resp.json().catch(() => ({}));
-                if (resp.ok && data.telegram_ok) {
-                    alert("✅ Reporte programado enviado a Telegram correctamente.");
+                const res = await despacharTextoCompletoATelegram(baseTexto);
+                if (res.ok) {
+                    alert(`✅ Reporte programado enviado completo a Telegram (${res.enviados}/${res.total} parte(s)).`);
+                } else if (res.enviados > 0) {
+                    alert(`⚠️ Se enviaron ${res.enviados} de ${res.total} parte(s). Detalle: ${res.error}`);
                 } else {
-                    alert("⚠️ El servidor respondió pero no pudo entregar a Telegram: " + (data.error || data.detail || "Falta configurar TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID en su archivo Python."));
+                    alert("⚠️ El servidor respondió pero no pudo entregar a Telegram: " + (res.error || "Verifique TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID."));
                 }
             } catch (err) {
                 alert("Error de red al enviar a Telegram: " + err.message);
@@ -3958,18 +4042,20 @@
 
         async function enviarReporteManual(tipo) {
             const esMatutino = tipo === "0600";
-            const parteGenerado = await generarParteSituacional(esMatutino ? "CORTE 06:00" : "CORTE 21:00");
-            window.dispararAlarmaYTelegram({
-                idUnico: "rutina_" + tipo + "_" + new Date().toISOString().slice(0, 10),
-                nivel: "RUTINA PROGRAMADA",
-                categoria: esMatutino ? "CLIMA / EL NIÑO" : "ONDAS / VAGUADAS",
-                magnitud: tipo,
-                titulo: esMatutino ? "Reporte Matutino (06:00)" : "Reporte Nocturno (21:00)",
-                ubicacion: "Venezuela • Aragua • Palo Negro",
-                coordenadas: "10.175, -67.552",
-                fuente: "Cron UTEE",
-                mensajePersonalizadoSinFoto: parteGenerado
-            });
+            const etiquetaCorte = esMatutino ? "CORTE 06:00" : "CORTE 21:00";
+            const claveDia = "rutina_" + tipo + "_" + obtenerFechaISO(new Date());
+            if (vistos.has(claveDia)) return;
+            vistos.add(claveDia);
+            localStorage.setItem("utee_eventos_vistos_v8", JSON.stringify([...vistos].slice(-450)));
+
+            const parteGenerado = await generarParteSituacional(etiquetaCorte);
+            hacerHablarAvatar(esMatutino
+                ? "Atención Sala Situacional. Emitiendo reporte matutino programado de las cero seis horas."
+                : "Atención Sala Situacional. Emitiendo reporte nocturno programado de las veintiuna horas.");
+
+            if (window.location.protocol !== "file:") {
+                await despacharTextoCompletoATelegram(parteGenerado);
+            }
         }
 
         function actualizarRelojYProximoCorte() {
@@ -5560,6 +5646,7 @@ function canonizarRolSesionUTEE(r = "", u = "") {
     if (raw === "comandante" || usu === "comandante") return "comandante";
     if (["segundo_comandante", "segundo_cmdte", "2do_comandante"].includes(raw) || ["segundo_comandante", "segundo_cmdte"].includes(usu)) return "segundo_comandante";
     if (raw === "sala_situacional" || raw === "sala" || usu === "sala_situacional") return "sala_situacional";
+    if (raw === "usar_terreno" || usu === "usar_terreno") return "usar_terreno";
     if (raw === "redi" || usu.startsWith("redi_")) return "redi";
     return raw || "invitado";
 }
@@ -5643,20 +5730,21 @@ async function cargarBitacoraSesiones() {
             ? canonizarRolSesionUTEE(credencialesSesion.rolReal, credencialesSesion.usuario)
             : "invitado";
         const esCreador = rol === "creadora", esCmdte = rol === "comandante";
-        const es2do = rol === "segundo_comandante", esSala = rol === "sala_situacional";
-        const editaCentral = esCreador || esCmdte;
-        const esCentral = editaCentral || es2do || esSala;
+        const es2do = rol === "segundo_comandante", esSala = rol === "sala_situacional", esUsar = rol === "usar_terreno";
+   const editaCentral = esCreador || esCmdte;
+   const esCentral = editaCentral || es2do || esSala;
 
         document.body.classList.toggle("utee-modo-solo-lectura", es2do);
 
         const badge = document.getElementById("badgeRolUI");
         const sesTxt = document.getElementById("sesionActivaTxt");
         if (badge && credencialesSesion) {
-            badge.innerText = esCreador ? "CREADORA"
-                : (esCmdte ? "COMANDANTE"
-                : (es2do ? "SEGUNDO COMANDANTE"
-                : (esSala ? "SALA SITUACIONAL" : (perfilSesion.redi || "REDI").toUpperCase())));
-        }
+       badge.innerText = esCreador ? "CREADORA"
+           : (esCmdte ? "COMANDANTE"
+           : (es2do ? "SEGUNDO COMANDANTE"
+           : (esSala ? "SALA SITUACIONAL"
+           : (esUsar ? "USAR TERRENO" : (perfilSesion.redi || "REDI").toUpperCase()))));
+   }
         if (sesTxt && credencialesSesion) {
             sesTxt.innerText = `${perfilSesion.jerarquia} ${perfilSesion.nombres} (${credencialesSesion.usuario.toUpperCase()})`;
         }
@@ -5669,7 +5757,7 @@ async function cargarBitacoraSesiones() {
         mostrar("btnReiniciarKpi", esCreador, "inline-block");
         mostrar("formRegistroSaludBox", editaCentral, "block");
         mostrar("formRegistroSenBox", editaCentral, "block");
-        mostrar("formFamiliaBox", editaCentral || esSala, "block");
+        mostrar("formFamiliaBox", editaCentral || esSala || esUsar, "block");
         mostrar("btnEnviarParteTelegram", editaCentral || esSala, "inline-flex");
 
         const liArch = document.getElementById("navArchivarMes")?.parentElement;
@@ -5689,7 +5777,7 @@ async function cargarBitacoraSesiones() {
         if (vista === "sesiones" && !["creadora", "comandante"].includes(rol)) return alert("Exclusivo para Comandante y Creadora.");
         if (vista === "inventario" && !["creadora", "comandante", "segundo_comandante"].includes(rol)) return alert("Reservado para Nivel Comando.");
         if (vista === "reporte" && rol === "segundo_comandante") return alert("Perfil Segundo Comandante en Modo Solo Lectura.");
-        if (vista === "programados" && rol === "redi") return alert("Exclusivo de Nivel Central y Sala Situacional.");
+        if (vista === "programados" && ["redi", "usar_terreno"].includes(rol)) return alert("Exclusivo de Nivel Central y Sala Situacional.");
         if (vista === "compendio" && !window.puedeVerCompendiosRolActualUTEE()) return alert("Los Compendios INSARAG están reservados para Nivel Central y Sala Situacional.");
 
         const prev = perfilSesion.rol;
@@ -5723,6 +5811,7 @@ async function cargarBitacoraSesiones() {
                         <option value="comandante">Comandante</option>
                         <option value="segundo_comandante">Segundo Comandante</option>
                         <option value="sala_situacional">Sala Situacional</option>
+                        <option value="usar_terreno">USAR Terreno (Operaciones)</option>
                         <option value="redi_capital">REDI Capital</option>
                         <option value="redi_central">REDI Central</option>
                         <option value="redi_llanos">REDI Los Llanos</option>
@@ -8180,7 +8269,7 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
     const usuario = normalizarTextoGeo(ses?.usuario || "");
     const rediCampo = normalizarTextoGeo(ses?.redi || (typeof perfilSesion !== "undefined" ? perfilSesion?.redi : ""));
 
-    if (rol === "creadora" || rol === "comandante" || rediCampo.includes("nivel central")) {
+    if (["creadora", "creador", "comandante", "segundo_comandante", "sala_situacional", "usar_terreno"].includes(rol) || rediCampo.includes("nivel central") || rediCampo.includes("operaciones usar")) {
       return null;
     }
 
