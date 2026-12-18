@@ -1098,6 +1098,41 @@ async def sincronizar_eventos_locales_a_compendio(lote: LoteEventosSincronizar):
     guardados = await asyncio.to_thread(_guardar_compendio_disco, combinados, None)
     return {"ok": True, "total": len(guardados)}
 
+@router_repliegue.post("/compendio-eventos/eliminar")
+async def eliminar_evento_de_compendio_disco(
+    request: Request,
+    x_usuario_utee: Optional[str] = Header(default=None),
+    x_clave_utee: Optional[str] = Header(default=None)
+):
+    sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
+    if not sesion or sesion["rol"] != "creador":
+        raise HTTPException(status_code=403, detail="Solo la Creadora puede depurar el compendio en disco.")
+    body = await request.json()
+    id_b = str(body.get("id") or "").strip().lower()
+    tit_b = _norm_txt(body.get("titulo") or "")
+    ubi_b = _norm_txt(body.get("ubicacion") or "")
+    modo_b = str(body.get("modo") or "").upper()
+
+    actual = _cargar_compendio_disco().get("eventos", [])
+    restantes = []
+    for ev in actual:
+        ev_id = str(ev.get("id") or "").strip().lower()
+        ev_tit = _norm_txt(ev.get("titulo") or "")
+        ev_ubi = _norm_txt(ev.get("ubicacion") or "")
+        ev_cat = str(ev.get("categoria") or "").upper()
+        if modo_b == "NO_VERIFICABLES" and (_PRUEBA_RE.search(f"{ev_tit} {ev_ubi}") or not ev.get("coordenadas")):
+            continue
+        if modo_b.startswith("CAT:") and modo_b[4:] in f"{ev_cat} {ev_tit.upper()}":
+            continue
+        if id_b and ev_id == id_b:
+            continue
+        if tit_b and (ev_tit == tit_b or tit_b in ev_tit) and (not ubi_b or ubi_b[:16] in ev_ubi or ev_ubi[:16] in ubi_b):
+            continue
+        restantes.append(ev)
+
+    guardados = await asyncio.to_thread(_guardar_compendio_disco, restantes, None)
+    return {"ok": True, "total": len(guardados)}
+
 # === INICIO MOTOR PWA APP INSTALABLE UTEE ===
 import base64 as _b64_pwa
 import io as _io_pwa
