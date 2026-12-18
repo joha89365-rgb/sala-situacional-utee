@@ -6703,7 +6703,7 @@ if (!coords) {
         return layer instanceof L.Marker;
     }
 
-    function detectarScriptRepliegueExterno() {
+   function detectarScriptRepliegueExterno() {
         const tieneFuncionExterna =
             typeof window.activarModoRepliegue === "function" ||
             typeof window.toggleModoRepliegue === "function" ||
@@ -6711,7 +6711,13 @@ if (!coords) {
             Boolean(window._uteeRepliegueScriptCargado);
 
         const tieneControlesExternos = Array.from(document.querySelectorAll("button")).some((b) => {
-            if (b.id === "btnSwitchMapaEventosUtee" || b.id === "btnSwitchMapaRepliegueUtee" || b.id === "btnRelevoGuardiaManualUtee") {
+            if (
+                b.id === "btnSwitchMapaEventosUtee" ||
+                b.id === "btnSwitchMapaRepliegueUtee" ||
+                b.id === "btnRelevoGuardiaManualUtee" ||
+                b.id === "btnNominaRepliegueCreadora" ||
+                b.id === "btnNominaMapaUtee"
+            ) {
                 return false;
             }
             const txt = (b.textContent || "").trim();
@@ -6721,94 +6727,6 @@ if (!coords) {
         scriptExternoPresente = Boolean(tieneFuncionExterna || tieneControlesExternos);
         return scriptExternoPresente;
     }
-
-    function aplicarPrioridadesBotonesRepliegue() {
-        const perm = permisosRepliegueActuales();
-        const externoActivo = detectarScriptRepliegueExterno();
-
-        if (!perm.puedeVerMapaRepliegue && modoRepliegueActivo) {
-            modoRepliegueActivo = false;
-        }
-
-        const boxSwitch = document.getElementById("switchModoMapaRepliegueBox");
-        if (boxSwitch) {
-            if (externoActivo) {
-                boxSwitch.remove();
-            } else {
-                boxSwitch.style.display = perm.puedeVerMapaRepliegue ? "inline-flex" : "none";
-            }
-        }
-
-        document.querySelectorAll("button").forEach((b) => {
-            if (b.id === "btnRelevoGuardiaManualUtee") return;
-            const txt = (b.textContent || "").trim();
-            if (!txt || txt.length > 65) return;
-
-            if (/n[oó]mina\s+repliegue/i.test(txt)) {
-                b.style.display = perm.puedeNomina ? "" : "none";
-            } else if (/ordenar\s+repliegue|finalizar\s+repliegue/i.test(txt)) {
-                b.style.display = perm.puedeOrdenarYFinalizar ? "" : "none";
-            } else if (/mapa\s+repliegue/i.test(txt)) {
-                b.style.display = perm.puedeVerMapaRepliegue ? "" : "none";
-            } else if (/mapa\s+eventos/i.test(txt) && b.id !== "btnSwitchMapaEventosUtee") {
-                b.style.display = perm.puedeVerMapaRepliegue ? "" : "none";
-            }
-        });
-    }
-
-    function sincronizarCapasSegunModo() {
-        aplicarPrioridadesBotonesRepliegue();
-        const perm = permisosRepliegueActuales();
-        const m = obtenerInstanciaMapa();
-        const mostrarRepliegue = Boolean(modoRepliegueActivo && perm.puedeVerMapaRepliegue);
-
-        document.body.classList.toggle("utee-modo-mapa-repliegue", mostrarRepliegue);
-
-        const bEv = document.getElementById("btnSwitchMapaEventosUtee");
-        const bRp = document.getElementById("btnSwitchMapaRepliegueUtee");
-        if (bEv) bEv.classList.toggle("activo-eventos", !mostrarRepliegue);
-        if (bRp) bRp.classList.toggle("activo-repliegue", mostrarRepliegue);
-
-        const st = document.getElementById("mapStatus");
-        if (st) {
-            if (mostrarRepliegue) {
-                st.innerText = perm.rol === "segundo_comandante"
-                    ? "● MAPA DE REPLIEGUE (SUPERVISIÓN • SOLO LECTURA)"
-                    : "● MAPA TÁCTICO DE REPLIEGUE (PUNTO DE ENCUENTRO Y UNIDADES)";
-                st.style.color = "var(--accent-yellow)";
-            } else if (/REPLIEGUE/i.test(st.innerText || "")) {
-                st.innerText = "● VENEZUELA EN VIVO";
-                st.style.color = "var(--accent-green)";
-            }
-        }
-
-        if (!m) return;
-        m.eachLayer((layer) => {
-            if (typeof L !== "undefined" && layer instanceof L.TileLayer) return;
-            const el = layer.getElement ? layer.getElement() : (layer._path || null);
-            if (!el) return;
-
-            if (esCapaDeRepliegue(layer)) {
-                el.style.display = mostrarRepliegue ? "" : "none";
-            } else if (esCapaEventoDesastre(layer)) {
-                el.style.display = mostrarRepliegue ? "none" : "";
-            }
-        });
-
-        if (mostrarRepliegue) {
-            try { m.closePopup(); } catch (_) {}
-        }
-    }
-
-    window.activarModoMapaUTEE = function(modo) {
-        const perm = permisosRepliegueActuales();
-        if (modo === "repliegue" && !perm.puedeVerMapaRepliegue) {
-            alert("⛔ Acceso restringido: El Mapa de Repliegue está reservado para Nivel Central y Sala Situacional.");
-            return;
-        }
-        modoRepliegueActivo = (modo === "repliegue");
-        sincronizarCapasSegunModo();
-    };
 
     function insertarSelectorEnCabeceraMapa() {
         if (detectarScriptRepliegueExterno()) {
@@ -6830,6 +6748,9 @@ if (!coords) {
             `</button>` +
             `<button type="button" id="btnSwitchMapaRepliegueUtee" class="btn-modo-mapa-utee" onclick="window.activarModoMapaUTEE('repliegue')">` +
                 `<i class="fas fa-shield-halved"></i> Mapa Repliegue` +
+            `</button>` +
+            `<button type="button" id="btnNominaMapaUtee" class="btn-modo-mapa-utee" style="border-color:#ffab00;color:#fde047;" onclick="window.abrirNominaRepliegueUTEE()">` +
+                `<i class="fas fa-users-cog"></i> Nómina Repliegue` +
             `</button>`;
         barraDerecha.insertBefore(box, barraDerecha.firstChild);
         aplicarPrioridadesBotonesRepliegue();
