@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+from urllib.parse import urljoin
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
@@ -41,6 +42,116 @@ ARCHIVO_SESIONES = BASE_DIR / "bitacora_sesiones.json"
 ARCHIVO_USUARIOS = BASE_DIR / "usuarios_utee.json"
 ARCHIVO_VICTIMAS = BASE_DIR / "registro_victimas_insarag.json"
 ARCHIVO_WORKSITES = BASE_DIR / "worksites_insarag.json"
+ARCHIVO_MAPA_INAMEH_STATE = BASE_DIR / "inameh_mapa_riesgo_state.json"
+ARCHIVO_MAPA_INAMEH_IMG = BASE_DIR / "inameh_mapa_riesgo_ultimo.jpg"
+INAMEH_MAPA_RIESGO_URL = "http://inameh.gob.ve/web/mapariesgo.php"
+_lock_mapa_inameh = asyncio.Lock()
+
+
+def _cargar_estado_mapa_inameh() -> dict:
+    estado = _cargar_json_seguro(ARCHIVO_MAPA_INAMEH_STATE, {})
+    return estado if isinstance(estado, dict) else {}
+
+
+def _guardar_estado_mapa_inameh(estado: dict) -> None:
+    _guardar_json_persistente(ARCHIVO_MAPA_INAMEH_STATE, estado)
+
+
+async def obtener_imagen_mapa_riesgo_inameh() -> tuple[bytes, str, str] | None:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) UTEE-Sala-Situacional/1.0",
+        "Referer": "http://inameh.gob.ve/web/",
+    }
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True, verify=False) as client:
+        resp = await client.get(INAMEH_MAPA_RIESGO_URL, headers=headers)
+        resp.raise_for_status()
+        html_txt = _decodificar_html(resp)
+
+        m_validez = re.search(r"V[aá]lido para:\s*([^<\n|]+)", html_txt, flags=re.I)
+        validez = html_lib.unescape(m_validez.group(1)).strip() if m_validez else ""
+
+        candidatos = re.findall(r'<img[^>]+src=["\']([^"\']+)["\'][^>]*>', html_txt, flags=re.I)
+        img_url = None
+        for src in candidatos:
+            low = src.lower()
+            if any(k in low for k in ("riesgo", "incendio", "foco", "viirs", "mapariesgo")):
+                img_url = urljoin(INAMEH_MAPA_RIESGO_URL, src)
+                break
+        if not img_url:
+            for src in candidatos:
+                low = src.lower()
+                if not any(k in low for k in ("logo", "escudo", "banner", "facebook", "instagram", "youtube", "icon")):
+                    img_url = urljoin(INAMEH_MAPA_RIESGO_URL, src)
+                    break
+        if not img_url:
+            return None
+
+        img_resp = await client.get(img_url, headers=headers)
+        img_resp.raise_for_status()
+        if "image" not in (img_resp.headers.get("content-type") or "").lower():
+            return None
+
+        return img_resp.content, img_url, validez
+
+
+async def _enviar_foto_mapa_inameh_telegram(img_bytes: bytes, caption: str) -> tuple[bool, str]:
+    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+        return False, "Falta TELEGRAM_TOKEN o TELEGRAM_CHAT_ID"
+
+    url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
+    async with TELEGRAM_LOCK:
+        async with httpx.AsyncClient(timeout=25.0) as client:
+            r = await client.post(
+                url,
+                data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020]},
+                files={"photo": ("inameh_riesgo_incendios.jpg", img_bytes, "image/jpeg")},
+            )
+            payload = r.json() if r.content else {}
+            if r.status_code == 200 and payload.get("ok"):
+                return True, "ok"
+            return False, payload.get("description") or f"HTTP {r.status_code}"
+
+
+async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
+    async with _lock_mapa_inameh:
+        estado = _cargar_estado_mapa_inameh()
+        hallazgo = await obtener_imagen_mapa_riesgo_inameh()
+        if not hallazgo:
+            return {"ok": False, "enviado": False, "motivo": "No se pudo localizar la imagen del mapa en INAMEH"}
+
+        img_bytes, img_url, validez = hallazgo
+        huella = hashlib.sha256(img_bytes).hexdigest()
+        cambio_detectado = huella != estado.get("sha256", "")
+
+        tz_ve = timezone(timedelta(hours=-4))
+        ahora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M HLV")
+        ahora_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        ARCHIVO_MAPA_INAMEH_IMG.write_bytes(img_bytes)
+
+        if not cambio_detectado and not forzar:
+            estado["ultima_revision_utc"] = ahora_utc
+            _guardar_estado_mapa_inameh(estado)
+            return {"ok": True, "enviado": False, "motivo": "Sin cambios desde el último envío", "sha256": huella}
+
+        caption = (
+            "🔥 UTEE SUCRE — MAPA DE RIESGO DE INCENDIOS (INAMEH)\n"
+            + (f"📅 Validez: {validez}\n" if validez else "")
+            + f"🛰️ Fuente: {INAMEH_MAPA_RIESGO_URL}\n"
+            + f"🕒 Hora HLV: {ahora_ve}"
+        )
+        ok_tg, detalle_tg = await _enviar_foto_mapa_inameh_telegram(img_bytes, caption)
+        if not ok_tg:
+            return {"ok": False, "enviado": False, "motivo": detalle_tg, "sha256": huella}
+
+        estado.update({
+            "sha256": huella,
+            "img_url": img_url,
+            "validez": validez,
+            "ultima_revision_utc": ahora_utc,
+            "ultimo_envio_utc": ahora_utc,
+        })
+        _guardar_estado_mapa_inameh(estado)
+        return {"ok": True, "enviado": True, "cambio_detectado": cambio_detectado, "sha256": huella, "img_url": img_url}
 
 INTENTOS_LOGIN_IP = {}  # {ip: [timestamps]}
 SESIONES_ACTIVAS = {}   # {token_id: dict_sesion}
@@ -2709,12 +2820,22 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
             return {"telegram_ok": False, "error": str(exc), "detail": str(exc)}
 
 
+@app.post("/api/mapa-incendios-telegram")
+async def api_mapa_incendios_telegram(forzar: bool = True):
+    return await verificar_y_enviar_mapa_inameh(forzar=forzar)
+
+
+@app.get("/api/mapa-incendios-telegram/estado")
+async def api_estado_mapa_incendios():
+    return _cargar_estado_mapa_inameh()
+
+
 @app.post("/api/compendio-telegram-archivo")
 async def enviar_compendio_telegram_archivo(request: Request):
     try:
         payload = await request.json()
     except Exception:
-        return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
+        return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)...
 
     periodo = str(payload.get("periodo") or "mensual").lower().strip()
     ambito = str(payload.get("ambito") or "TODOS").upper().strip()
@@ -2934,11 +3055,19 @@ async def _bucle_cortes_diarios_telegram():
             print(f"[Cron Diario Telegram] {e}")
         await asyncio.sleep(30)
 
+async def _bucle_vigilancia_mapa_inameh(intervalo_segundos: int = 1800):
+    while True:
+        try:
+            await verificar_y_enviar_mapa_inameh(forzar=False)
+        except Exception as e:
+            print(f"[Vigilancia Mapa INAMEH] {e}")
+        await asyncio.sleep(intervalo_segundos)
 
 @app.on_event("startup")
 async def iniciar_tareas_programadas_utee():
     asyncio.create_task(_bucle_cortes_diarios_telegram())
-
+    asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
+    
 if __name__ == "__main__":
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
