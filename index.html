@@ -1186,7 +1186,7 @@
           <input type="text" id="ctrlUsuGrado" class="form-control" style="margin-bottom:0;" placeholder="Grado (Ej. TCNEL, CC)">
           <select id="ctrlUsuRol" class="form-control" style="margin-bottom:0;">
             <option value="sala_situacional">Sala Situacional</option>
-            <option value="segundo_cmdte">Segundo Comandante</option>
+            <option value="segundo_comandante">Segundo Comandante</option>
             <option value="comandante">Comandante</option>
             <option value="redi">REDI (Regional)</option>
           </select>
@@ -5462,6 +5462,46 @@ window.exportarBitacoraSesionesCSV = function() {
     URL.revokeObjectURL(url);
 };
 
+function canonizarRolSesionUTEE(r = "", u = "") {
+    const raw = String(r || "").toLowerCase().trim();
+    const usu = String(u || "").toLowerCase().trim();
+    if (["creador", "creadora", "disenador", "diseñadora"].includes(raw) || ["creador", "creadora"].includes(usu)) return "creadora";
+    if (raw === "comandante" || usu === "comandante") return "comandante";
+    if (["segundo_comandante", "segundo_cmdte", "2do_comandante"].includes(raw) || ["segundo_comandante", "segundo_cmdte"].includes(usu)) return "segundo_comandante";
+    if (raw === "sala_situacional" || raw === "sala" || usu === "sala_situacional") return "sala_situacional";
+    if (raw === "redi" || usu.startsWith("redi_")) return "redi";
+    return raw || "invitado";
+}
+
+window.puedeVerCompendiosRolActualUTEE = function() {
+    const rol = credencialesSesion
+        ? canonizarRolSesionUTEE(credencialesSesion.rolReal, credencialesSesion.usuario)
+        : canonizarRolSesionUTEE(obtenerRolSesionLocal(), "");
+    return ["creadora", "comandante", "segundo_comandante", "sala_situacional"].includes(rol);
+};
+
+window.sincronizarVisibilidadMenuCompendiosUTEE = function() {
+    const permitido = window.puedeVerCompendiosRolActualUTEE();
+    ["liCompendioSemanal", "liCompendioMensual", "liCompendioAnual"].forEach((id) => {
+        const li = document.getElementById(id);
+        if (li) li.style.display = permitido ? "list-item" : "none";
+    });
+    document.querySelectorAll(".nav-section-label").forEach((lbl) => {
+        if (/bit[aá]cora\s+y\s+archivo/i.test(lbl.textContent || "")) {
+            lbl.style.display = permitido ? "" : "none";
+        }
+    });
+    if (!permitido) {
+        const vComp = document.getElementById("viewCompendio");
+        if (vComp && (vComp.classList.contains("active-view") || vComp.style.display === "block")) {
+            vComp.classList.remove("active-view");
+            vComp.style.display = "none";
+            const vDash = document.getElementById("viewDashboard");
+            if (vDash) { vDash.classList.add("active-view"); vDash.style.display = "block"; }
+        }
+    }
+};
+
 async function cargarBitacoraSesiones() {
     actualizarTarjetaSesionActiva();
     const tb = document.getElementById("tablaBitacoraSesiones");
@@ -5470,7 +5510,8 @@ async function cargarBitacoraSesiones() {
     const kpiBloq = document.getElementById("kpiSesBloqueos");
     if (!tb) return;
 
-    if (!["creador", "comandante"].includes(credencialesSesion?.rolReal || "")) {
+    const rolCanon = credencialesSesion ? canonizarRolSesionUTEE(credencialesSesion.rolReal, credencialesSesion.usuario) : "invitado";
+    if (!["creadora", "comandante"].includes(rolCanon)) {
         cacheBitacoraSesiones = [];
         if (kpiTot) kpiTot.textContent = "—";
         if (kpiUlt) kpiUlt.textContent = "Restringido";
@@ -5507,8 +5548,10 @@ async function cargarBitacoraSesiones() {
 }
 
     window.aplicarPermisosPorRol = function() {
-        const rol = credencialesSesion ? credencialesSesion.rolReal : "invitado";
-        const esCreador = rol === "creador", esCmdte = rol === "comandante";
+        const rol = credencialesSesion
+            ? canonizarRolSesionUTEE(credencialesSesion.rolReal, credencialesSesion.usuario)
+            : "invitado";
+        const esCreador = rol === "creadora", esCmdte = rol === "comandante";
         const es2do = rol === "segundo_comandante", esSala = rol === "sala_situacional";
         const editaCentral = esCreador || esCmdte;
         const esCentral = editaCentral || es2do || esSala;
@@ -5521,7 +5564,7 @@ async function cargarBitacoraSesiones() {
             badge.innerText = esCreador ? "CREADORA"
                 : (esCmdte ? "COMANDANTE"
                 : (es2do ? "SEGUNDO COMANDANTE"
-                : (esSala ? "SALA SITUACIONAL" : perfilSesion.redi.toUpperCase())));
+                : (esSala ? "SALA SITUACIONAL" : (perfilSesion.redi || "REDI").toUpperCase())));
         }
         if (sesTxt && credencialesSesion) {
             sesTxt.innerText = `${perfilSesion.jerarquia} ${perfilSesion.nombres} (${credencialesSesion.usuario.toUpperCase()})`;
@@ -5539,8 +5582,9 @@ async function cargarBitacoraSesiones() {
         mostrar("btnEnviarParteTelegram", editaCentral || esSala, "inline-flex");
 
         const liArch = document.getElementById("navArchivarMes")?.parentElement;
-        if (liArch) liArch.style.display = editaCentral ? "list-item" : "none";
+        if (liArch) liArch.style.display = "none";
 
+        window.sincronizarVisibilidadMenuCompendiosUTEE();
         aplicarVistaSoloLecturaInventario();
         filtrarBotonesRepliegue();
         if (editaCentral) cargarBitacoraSesiones();
@@ -5548,11 +5592,14 @@ async function cargarBitacoraSesiones() {
 
     const _origVista = window.cambiarVista;
     window.cambiarVista = function(vista) {
-        const rol = credencialesSesion ? credencialesSesion.rolReal : "invitado";
-        if (vista === "sesiones" && !["creador", "comandante"].includes(rol)) return alert("Exclusivo para Comandante y Creadora.");
-        if (vista === "inventario" && !["creador", "comandante", "segundo_comandante"].includes(rol)) return alert("Reservado para Nivel Comando.");
+        const rol = credencialesSesion
+            ? canonizarRolSesionUTEE(credencialesSesion.rolReal, credencialesSesion.usuario)
+            : "invitado";
+        if (vista === "sesiones" && !["creadora", "comandante"].includes(rol)) return alert("Exclusivo para Comandante y Creadora.");
+        if (vista === "inventario" && !["creadora", "comandante", "segundo_comandante"].includes(rol)) return alert("Reservado para Nivel Comando.");
         if (vista === "reporte" && rol === "segundo_comandante") return alert("Perfil Segundo Comandante en Modo Solo Lectura.");
         if (vista === "programados" && rol === "redi") return alert("Exclusivo de Nivel Central y Sala Situacional.");
+        if (vista === "compendio" && !window.puedeVerCompendiosRolActualUTEE()) return alert("Los Compendios INSARAG están reservados para Nivel Central y Sala Situacional.");
 
         const prev = perfilSesion.rol;
         if (rol === "segundo_comandante") perfilSesion.rol = "comandante";
@@ -5624,11 +5671,12 @@ async function cargarBitacoraSesiones() {
     }));
 
     function activarSesion(s) {
+        s.rolReal = canonizarRolSesionUTEE(s.rolReal, s.usuario);
         credencialesSesion = s;
         perfilSesion = {
             nombres: s.nombres, apellidos: s.apellidos, jerarquia: s.jerarquia,
-            rol: ["creador", "comandante"].includes(s.rolReal) ? "comandante" : (s.rolReal === "redi" ? "redi" : "sala"),
-            rolReal: s.rolReal, redi: s.redi, esDisenador: s.rolReal === "creador"
+            rol: ["creadora", "comandante"].includes(s.rolReal) ? "comandante" : (s.rolReal === "redi" ? "redi" : "sala"),
+            rolReal: s.rolReal, redi: s.redi, esDisenador: s.rolReal === "creadora"
         };
         overlay.style.display = "none";
         window.aplicarPermisosPorRol();
@@ -6598,10 +6646,16 @@ if (!coords) {
     function obtenerRolRealSesion() {
         try {
             const ses = JSON.parse(sessionStorage.getItem(CLAVE_SESION_TAB) || "null");
-            if (ses && ses.rolReal) return String(ses.rolReal).toLowerCase();
+            if (ses && ses.rolReal) {
+                const r = String(ses.rolReal).toLowerCase();
+                if (r === "creadora" || r === "creador") return "creador";
+                if (r === "segundo_cmdte" || r === "segundo_comandante") return "segundo_comandante";
+                return r;
+            }
             if (ses && ses.usuario) {
                 const u = String(ses.usuario).toLowerCase();
                 if (u === "creadora" || u === "creador") return "creador";
+                if (u === "segundo_cmdte" || u === "segundo_comandante") return "segundo_comandante";
                 if (u.startsWith("redi_")) return "redi";
                 return u;
             }
@@ -7523,27 +7577,33 @@ function esEventoNacionalSeparado(ev = {}) {
 
     const navComp = document.getElementById("navCompendio");
     const liComp = navComp ? navComp.closest("li") : null;
-    if (!liComp || !liComp.parentElement || document.getElementById("liCompendioSemanal")) return;
+    if (!liComp || !liComp.parentElement) return;
 
-    let referencia = liComp;
-    ["semanal", "mensual", "anual"].forEach((key) => {
-      const cfg = CONFIG_PERIODOS[key];
-      const li = document.createElement("li");
-      li.id = "liCompendio" + key.charAt(0).toUpperCase() + key.slice(1);
-      const a = document.createElement("a");
-      a.className = "nav-item";
-      a.id = "navCompendio_" + key;
-      const iconClass = key === "semanal" ? "fa-calendar-week" : key === "mensual" ? "fa-calendar-alt" : "fa-calendar";
-      a.innerHTML = `<span class="nav-item-left"><i class="fas ${iconClass}"></i> ${cfg.tituloMenu}</span>`;
-      a.addEventListener("click", function (e) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        window.abrirCompendioPorPeriodo(key);
-      }, true);
-      li.appendChild(a);
-      referencia.insertAdjacentElement("afterend", li);
-      referencia = li;
-    });
+    if (!document.getElementById("liCompendioSemanal")) {
+      let referencia = liComp;
+      ["semanal", "mensual", "anual"].forEach((key) => {
+        const cfg = CONFIG_PERIODOS[key];
+        const li = document.createElement("li");
+        li.id = "liCompendio" + key.charAt(0).toUpperCase() + key.slice(1);
+        const a = document.createElement("a");
+        a.className = "nav-item";
+        a.id = "navCompendio_" + key;
+        const iconClass = key === "semanal" ? "fa-calendar-week" : key === "mensual" ? "fa-calendar-alt" : "fa-calendar";
+        a.innerHTML = `<span class="nav-item-left"><i class="fas ${iconClass}"></i> ${cfg.tituloMenu}</span>`;
+        a.addEventListener("click", function (e) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          window.abrirCompendioPorPeriodo(key);
+        }, true);
+        li.appendChild(a);
+        referencia.insertAdjacentElement("afterend", li);
+        referencia = li;
+      });
+    }
+
+    if (typeof window.sincronizarVisibilidadMenuCompendiosUTEE === "function") {
+      window.sincronizarVisibilidadMenuCompendiosUTEE();
+    }
   }
 
   function marcarSoloBotonActivo(k) {
@@ -7827,6 +7887,10 @@ function renderizarVistaCompendio(periodo, ambitoFiltro = filtroAmbitoCompendio)
   };
 
   window.abrirCompendioPorPeriodo = function (periodo = "mensual") {
+    if (typeof window.puedeVerCompendiosRolActualUTEE === "function" && !window.puedeVerCompendiosRolActualUTEE()) {
+      alert("⛔ Acceso restringido: Los Compendios INSARAG están reservados para Nivel Central y Sala Situacional.");
+      return;
+    }
     const k = normalizarPeriodo(periodo);
     periodoActivo = k;
 
