@@ -373,12 +373,12 @@ async def obtener_imagen_mapa_riesgo_inameh() -> tuple[bytes, str, str] | None:
         print(f"[INAMEH Mapa Riesgo] {e}")
         return None
 
-
 async def _enviar_foto_mapa_inameh_telegram(img_bytes: bytes, caption: str) -> tuple[bool, str]:
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
         return False, "Falta TELEGRAM_TOKEN o TELEGRAM_CHAT_ID"
 
     url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendPhoto"
+
     async with TELEGRAM_LOCK:
         async with httpx.AsyncClient(timeout=25.0) as client:
             r = await client.post(
@@ -391,47 +391,6 @@ async def _enviar_foto_mapa_inameh_telegram(img_bytes: bytes, caption: str) -> t
                 return True, "ok"
             return False, payload.get("description") or f"HTTP {r.status_code}"
 
-
-async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
-    async with _lock_mapa_inameh:
-        estado = _cargar_estado_mapa_inameh()
-        hallazgo = await obtener_imagen_mapa_riesgo_inameh()
-        if not hallazgo:
-            return {"ok": False, "enviado": False, "motivo": "No se pudo localizar la imagen del mapa en INAMEH"}
-
-        img_bytes, img_url, validez = hallazgo
-        huella = hashlib.sha256(img_bytes).hexdigest()
-        cambio_detectado = huella != estado.get("sha256", "")
-
-        tz_ve = timezone(timedelta(hours=-4))
-        ahora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M HLV")
-        ahora_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        ARCHIVO_MAPA_INAMEH_IMG.write_bytes(img_bytes)
-
-        if not cambio_detectado and not forzar:
-            estado["ultima_revision_utc"] = ahora_utc
-            _guardar_estado_mapa_inameh(estado)
-            return {"ok": True, "enviado": False, "motivo": "Sin cambios desde el último envío", "sha256": huella}
-
-        caption = (
-            "🔥 UTEE SUCRE — MAPA DE RIESGO DE INCENDIOS (INAMEH)\n"
-            + (f"📅 Validez: {validez}\n" if validez else "")
-            + f"🛰️ Fuente: {INAMEH_MAPA_RIESGO_URL}\n"
-            + f"🕒 Hora HLV: {ahora_ve}"
-        )
-        ok_tg, detalle_tg = await _enviar_foto_mapa_inameh_telegram(img_bytes, caption)
-        if not ok_tg:
-            return {"ok": False, "enviado": False, "motivo": detalle_tg, "sha256": huella}
-
-        estado.update({
-            "sha256": huella,
-            "img_url": img_url,
-            "validez": validez,
-            "ultima_revision_utc": ahora_utc,
-            "ultimo_envio_utc": ahora_utc,
-        })
-        _guardar_estado_mapa_inameh(estado)
-        return {"ok": True, "enviado": True, "cambio_detectado": cambio_detectado, "sha256": huella, "img_url": img_url}
 
 HEADERS_NO_CACHE = {
     "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -2828,12 +2787,6 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
 async def api_mapa_incendios_telegram(forzar: bool = True):
     return await verificar_y_enviar_mapa_inameh(forzar=forzar)
 
-
-@app.get("/api/mapa-incendios-telegram/estado")
-async def api_estado_mapa_incendios():
-    return _cargar_estado_mapa_inameh()
-
-
 @app.post("/api/compendio-telegram-archivo")
 async def enviar_compendio_telegram_archivo(request: Request):
     try:
@@ -3059,13 +3012,67 @@ async def _bucle_cortes_diarios_telegram():
             print(f"[Cron Diario Telegram] {e}")
         await asyncio.sleep(30)
 
+async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
+    async with _lock_mapa_inameh:
+        estado = _cargar_estado_mapa_inameh()
+        hallazgo = await obtener_imagen_mapa_riesgo_inameh()
+        if not hallazgo:
+            return {"ok": False, "enviado": False, "motivo": "No se pudo localizar la imagen del mapa en INAMEH"}
+
+        img_bytes, img_url, validez = hallazgo
+        huella = hashlib.sha256(img_bytes).hexdigest()
+        cambio_detectado = huella != estado.get("sha256", "")
+
+        tz_ve = timezone(timedelta(hours=-4))
+        ahora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M HLV")
+        ahora_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        ARCHIVO_MAPA_INAMEH_IMG.write_bytes(img_bytes)
+
+        ahora_ts = datetime.now(timezone.utc).timestamp()
+        ultimo_envio_ts = float(estado.get("ultimo_envio_ts") or 0)
+        en_cooldown = (ahora_ts - ultimo_envio_ts) < 7200  # 2 horas
+
+        if not cambio_detectado and (not forzar or en_cooldown):
+            estado["ultima_revision_utc"] = ahora_utc
+            _guardar_estado_mapa_inameh(estado)
+            return {
+                "ok": True,
+                "enviado": False,
+                "motivo": "Cooldown activo / sin cambios",
+                "sha256": huella,
+            }
+
+        caption = (
+            "🔥 UTEE SUCRE — MAPA DE RIESGO DE INCENDIOS (INAMEH)\n"
+            + (f"📅 Validez: {validez}\n" if validez else "")
+            + f"🛰️ Fuente: {INAMEH_MAPA_RIESGO_URL}\n"
+            + f"🕒 Hora HLV: {ahora_ve}"
+        )
+        ok_tg, detalle_tg = await _enviar_foto_mapa_inameh_telegram(img_bytes, caption)
+        if not ok_tg:
+            return {"ok": False, "enviado": False, "motivo": detalle_tg, "sha256": huella}
+
+        estado.update({
+            "sha256": huella,
+            "img_url": img_url,
+            "validez": validez,
+            "ultima_revision_utc": ahora_utc,
+            "ultimo_envio_utc": ahora_utc,
+            "ultimo_envio_ts": ahora_ts,
+        })
+        _guardar_estado_mapa_inameh(estado)
+        return {"ok": True, "enviado": True, "cambio_detectado": cambio_detectado, "sha256": huella, "img_url": img_url}
+
+
 async def _bucle_vigilancia_mapa_inameh(intervalo_segundos: int = 1800):
+    await asyncio.sleep(60)
     while True:
         try:
             await verificar_y_enviar_mapa_inameh(forzar=False)
         except Exception as e:
             print(f"[Vigilancia Mapa INAMEH] {e}")
         await asyncio.sleep(intervalo_segundos)
+
 
 # --- PUENTE AUTOMÁTICO SAM-AT (TELETHON EN LA NUBE) ---
 async def _iniciar_puente_sam_at_en_nube():
@@ -3100,20 +3107,28 @@ async def _iniciar_puente_sam_at_en_nube():
             print("[SAM-AT] No se encontró el canal SAM-AT en los diálogos.")
             return
 
+        sam_at_vistos = set()
+
         @client.on(events.NewMessage(chats=canal_origen))
         async def _reenviar_mapa_sam_at(event):
+            if event.id in sam_at_vistos:
+                return
             if event.photo or event.document:
+                sam_at_vistos.add(event.id)
+                if len(sam_at_vistos) > 500:
+                    sam_at_vistos.clear()
                 caption = event.raw_text or "🔥 Mapa actualizado desde SAM-AT (INAMEH)"
                 await client.send_file(
                     canal_destino,
                     event.media,
                     caption=f"{caption}\n\n📡 Fuente: SAM-AT • UTEE Sucre",
                 )
-                print("[SAM-AT] Mapa reenviado al canal UTEE.")
+                print(f"[SAM-AT] Mapa {event.id} reenviado al canal UTEE.")
 
         await client.run_until_disconnected()
     except Exception as e:
         print(f"[SAM-AT] Error en puente nube: {e}")
+
 
 @app.on_event("startup")
 async def iniciar_tareas_programadas_utee():
