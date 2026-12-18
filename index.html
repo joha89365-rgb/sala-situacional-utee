@@ -5691,13 +5691,27 @@ window.abrirNominaRepliegueUTEE = async function () {
 window.exportarBitacoraSesionesCSV = function() {
     if (!cacheBitacoraSesiones.length) return alert("No hay registros de sesiones para exportar.");
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const claveReg = (x) => x?.sid || `${x?.cedula || ""}|${x?.fechaHora || x?.hora_inicio || ""}`;
+    const regAperturaServ = cacheBitacoraSesiones.find(x => Boolean(x?.es_apertura || x?.apertura));
+    const claveApertura = regAperturaServ
+        ? claveReg(regAperturaServ)
+        : claveReg(cacheBitacoraSesiones[cacheBitacoraSesiones.length - 1]);
+
     const filas = [
-        ["Efectivo", "Cedula", "Grado", "Rol", "REDI", "Fecha/Hora", "Dispositivo", "IP"].join(","),
-        ...cacheBitacoraSesiones.map((s) => [
-            esc(`${s.nombres || ""} ${s.apellidos || ""}`.trim()),
-            esc(s.cedula), esc(s.jerarquia), esc(s.rol_etiqueta || s.rol),
-            esc(s.redi), esc(s.fechaHora || s.hora_inicio), esc(s.dispositivo), esc(s.ip || "")
-        ].join(","))
+        ["Efectivo", "Cedula", "Grado", "Rol", "REDI", "Fecha/Hora", "Dispositivo", "IP", "Apertura", "Estado"].join(","),
+        ...cacheBitacoraSesiones.map((s) => {
+            const sid = s.sid || "";
+            const esBloqueo = Boolean(s.bloqueo) || /⛔|bloquead|fallida/i.test(`${s.rol_etiqueta || ""} ${s.redi || ""}`);
+            const estaActiva = Boolean(sid && cacheSesionesActivas.some(a => a.sid === sid && !a.revocada));
+            const estadoTxt = esBloqueo ? "BLOQUEADO" : (s.revocada ? "REVOCADA" : (estaActiva ? "ACTIVA" : "HISTORICA"));
+            const aperturaTxt = (claveApertura && claveReg(s) === claveApertura) ? "SI" : "NO";
+            return [
+                esc(`${s.nombres || ""} ${s.apellidos || ""}`.trim()),
+                esc(s.cedula), esc(s.jerarquia), esc(s.rol_etiqueta || s.rol),
+                esc(s.redi), esc(s.fechaHora || s.hora_inicio), esc(s.dispositivo), esc(s.ip || ""),
+                esc(aperturaTxt), esc(estadoTxt)
+            ].join(",");
+        })
     ];
     const blob = new Blob(["\uFEFF" + filas.join("\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
