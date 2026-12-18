@@ -1031,11 +1031,77 @@ async def actualizar_nomina_repliegue(
     despertar_bot_si_requerido()
     return {"ok": True, "nomina": actual["personal"], "registros": actual["personal"]}
 
-
 @router_repliegue.get("/estado")
 async def obtener_estado_repliegue():
     est = cargar_estado()
     return {"ok": True, **est, "repliegue_activo_reserva": bool(est.get("activo"))}
+
+@router_repliegue.post("/ordenar")
+async def ordenar_repliegue_comandante(
+    orden: OrdenRepliegue,
+    x_usuario_utee: Optional[str] = Header(default=None),
+    x_clave_utee: Optional[str] = Header(default=None),
+):
+    sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
+    if not sesion or sesion["rol"] not in ("comandante", "creador"):
+        raise HTTPException(
+            status_code=403,
+            detail="Orden de repliegue reservada exclusivamente al Comandante y Creadora."
+        )
+
+    estado = cargar_estado()
+    estado["activo"] = True
+    estado["inicio_ts"] = int(time.time())
+    estado["punto_encuentro"] = {
+        "lat": float(orden.lat),
+        "lng": float(orden.lng),
+        "precision_m": float(orden.precision_m or 15.0),
+    }
+    estado["posiciones"] = {}
+    guardar_estado(estado)
+    despertar_bot_si_requerido()
+
+    nomina = cargar_nomina()
+    enviados = 0
+    for p in nomina.get("personal", []):
+        cid = p.get("chat_id")
+        if not cid:
+            continue
+        texto_orden = (
+            "🚨 ORDEN DE REPLIEGUE INMEDIATO — UTEE SUCRE\n"
+            f"Unidad: #{p.get('numero')} · {p.get('nombre')}\n"
+            f"📍 Punto de Encuentro: {orden.lat:.5f}, {orden.lng:.5f}\n"
+            f"🗺️ Mapa: https://maps.google.com/?q={orden.lat:.6f},{orden.lng:.6f}\n\n"
+            "Envíe su ubicación en tiempo real (o ubicación actual) a este bot ahora."
+        )
+        res = await tg_api("sendMessage", {"chat_id": cid, "text": texto_orden})
+        if res.get("ok"):
+            enviados += 1
+
+    return {
+        "ok": True,
+        "activo": True,
+        "punto_encuentro": estado["punto_encuentro"],
+        "notificados": enviados,
+    }
+
+
+@router_repliegue.post("/finalizar")
+async def finalizar_repliegue_comandante(
+    x_usuario_utee: Optional[str] = Header(default=None),
+    x_clave_utee: Optional[str] = Header(default=None),
+):
+    sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
+    if not sesion or sesion["rol"] not in ("comandante", "creador"):
+        raise HTTPException(
+            status_code=403,
+            detail="Finalización reservada exclusivamente al Comandante y Creadora."
+        )
+
+    estado = cargar_estado()
+    estado["activo"] = False
+    guardar_estado(estado)
+    return {"ok": True, "activo": False}
 
 
 # ==============================================================================
