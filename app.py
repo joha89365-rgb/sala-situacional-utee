@@ -201,6 +201,8 @@ def _verificar_token_sesion(request: Request) -> dict | None:
         return {"cedula": "10000002", "nombre": "SEGUNDO COMANDANTE UTEE", "grado": "2DO CMDTE", "rol": "segundo_comandante", "redi": "NIVEL CENTRAL"}
     if usu_hdr == "sala_situacional" and clv_hdr in (clave_sala, clave_central):
         return {"cedula": "18302367", "nombre": "SALA SITUACIONAL", "grado": "GUARDIA", "rol": "sala_situacional", "redi": "SALA SITUACIONAL"}
+    if usu_hdr == "usar_terreno" and clv_hdr in (os.getenv("UTEE_CLAVE_USAR", "UTEE-USAR-2026"), "UTEE-USAR-2026", clave_central):
+        return {"cedula": "20000001", "nombre": "OPERADOR USAR TERRENO", "grado": "USAR", "rol": "usar_terreno", "redi": "OPERACIONES USAR"}    
     if usu_hdr.startswith("redi_") and clv_hdr in (clave_redi, clave_central):
         return {"cedula": "30000000", "nombre": usu_hdr.upper(), "grado": "OPERADOR", "rol": "redi", "redi": usu_hdr.upper()}
 
