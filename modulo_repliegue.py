@@ -743,6 +743,27 @@ async def iniciar_sesion_utee(datos: SolicitudLoginUTEE, request: Request):
         }
     }
 
+@router_repliegue.get("/sesiones/guardia-actual")
+async def obtener_guardia_sala_actual():
+    for s in cargar_bitacora_sesiones():
+        rol_s = str(s.get("rol") or "").strip().lower()
+        usu_s = str(s.get("usuario") or "").strip().lower()
+        etq_s = str(s.get("rol_etiqueta") or "").strip().lower()
+        if "⛔" in etq_s or "bloqueado" in etq_s:
+            continue
+        if rol_s == "sala_situacional" or usu_s == "sala_situacional":
+            return {
+                "ok": True,
+                "guardia": {
+                    "jerarquia": s.get("jerarquia", ""),
+                    "nombres": s.get("nombres", ""),
+                    "apellidos": s.get("apellidos", ""),
+                    "cedula": s.get("cedula", ""),
+                    "fechaHora": s.get("fechaHora", ""),
+                },
+            }
+    return {"ok": True, "guardia": None}
+
 @router_repliegue.get("/sesiones/bitacora")
 async def obtener_bitacora_sesiones(
     x_usuario_utee: Optional[str] = Header(default=None),
