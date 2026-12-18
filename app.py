@@ -3067,11 +3067,6 @@ async def _bucle_vigilancia_mapa_inameh(intervalo_segundos: int = 1800):
             print(f"[Vigilancia Mapa INAMEH] {e}")
         await asyncio.sleep(intervalo_segundos)
 
-@app.on_event("startup")
-async def iniciar_tareas_programadas_utee():
-    asyncio.create_task(_bucle_cortes_diarios_telegram())
-    asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
-
 # --- PUENTE AUTOMÁTICO SAM-AT (TELETHON EN LA NUBE) ---
 async def _iniciar_puente_sam_at_en_nube():
     tg_api_id = os.getenv("TG_API_ID", "").strip()
@@ -3120,10 +3115,10 @@ async def _iniciar_puente_sam_at_en_nube():
     except Exception as e:
         print(f"[SAM-AT] Error en puente nube: {e}")
 
-
 @app.on_event("startup")
-async def _arrancar_sam_at_startup():
-    import asyncio
+async def iniciar_tareas_programadas_utee():
+    asyncio.create_task(_bucle_cortes_diarios_telegram())
+    asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
     asyncio.create_task(_iniciar_puente_sam_at_en_nube())
     
 if __name__ == "__main__":
