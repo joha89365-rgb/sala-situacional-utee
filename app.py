@@ -3180,6 +3180,60 @@ async def _bucle_vigilancia_mapa_inameh(intervalo_segundos: int = 1800):
 async def iniciar_tareas_programadas_utee():
     asyncio.create_task(_bucle_cortes_diarios_telegram())
     asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
+
+# --- PUENTE AUTOMÁTICO SAM-AT (TELETHON EN LA NUBE) ---
+async def _iniciar_puente_sam_at_en_nube():
+    tg_api_id = os.getenv("TG_API_ID", "").strip()
+    tg_api_hash = os.getenv("TG_API_HASH", "").strip()
+    tg_session = os.getenv("TG_STRING_SESSION", "").strip()
+    canal_destino = int(os.getenv("TELEGRAM_CHAT_ID", "-1004378764314"))
+
+    if not (tg_api_id and tg_api_hash and tg_session):
+        print("[SAM-AT] Faltan variables TG_API_ID / TG_API_HASH / TG_STRING_SESSION. Puente desactivado.")
+        return
+
+    try:
+        from telethon import TelegramClient, events
+        from telethon.sessions import StringSession
+
+        client = TelegramClient(StringSession(tg_session), int(tg_api_id), tg_api_hash)
+        await client.connect()
+
+        if not await client.is_user_authorized():
+            print("[SAM-AT] La sesión StringSession no está autorizada.")
+            return
+
+        canal_origen = None
+        async for dialog in client.iter_dialogs():
+            if "sam-at" in (dialog.name or "").lower():
+                canal_origen = dialog.entity
+                print(f"[SAM-AT] Conectado en la nube a: {dialog.name} | ID: {dialog.id}")
+                break
+
+        if not canal_origen:
+            print("[SAM-AT] No se encontró el canal SAM-AT en los diálogos.")
+            return
+
+        @client.on(events.NewMessage(chats=canal_origen))
+        async def _reenviar_mapa_sam_at(event):
+            if event.photo or event.document:
+                caption = event.raw_text or "🔥 Mapa actualizado desde SAM-AT (INAMEH)"
+                await client.send_file(
+                    canal_destino,
+                    event.media,
+                    caption=f"{caption}\n\n📡 Fuente: SAM-AT • UTEE Sucre",
+                )
+                print("[SAM-AT] Mapa reenviado al canal UTEE.")
+
+        await client.run_until_disconnected()
+    except Exception as e:
+        print(f"[SAM-AT] Error en puente nube: {e}")
+
+
+@app.on_event("startup")
+async def _arrancar_sam_at_startup():
+    import asyncio
+    asyncio.create_task(_iniciar_puente_sam_at_en_nube())
     
 if __name__ == "__main__":
     import uvicorn
