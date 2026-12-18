@@ -288,6 +288,12 @@ USUARIOS_SISTEMA: Dict[str, Dict[str, str]] = {
         "redi": "NIVEL CENTRAL",
         "etiqueta": "Sala Situacional • Guardia"
     },
+    "usar_terreno": {
+        "clave": os.getenv("UTEE_CLAVE_USAR", "UTEE-USAR-2026"),
+        "rol": "usar_terreno",
+        "redi": "OPERACIONES USAR",
+        "etiqueta": "USAR Terreno • Búsqueda y Rescate"
+    },
     "redi_capital": {
         "clave": os.getenv("UTEE_CLAVE_REDI_CAPITAL", "UTEE-CAPITAL-2026"),
         "rol": "redi",
@@ -411,6 +417,11 @@ def _claves_aceptadas_por_usuario(usr_key: str, cuenta: Dict[str, str]) -> set:
         claves.update({
             os.getenv("UTEE_CLAVE_SALA", "UTEE2026Sala"),
             "UTEE-SALA-2026", "UTEE2026Sala",
+        })
+    elif rol == "usar_terreno":
+        claves.update({
+            os.getenv("UTEE_CLAVE_USAR", "UTEE-USAR-2026"),
+            "UTEE-USAR-2026", "UTEE2026Usar",
         })
     elif rol == "redi":
         claves.update({
