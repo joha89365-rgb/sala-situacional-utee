@@ -3138,11 +3138,19 @@
         }
 
         function registrarHospital() {
-            if (perfilSesion.rol !== "comandante") return alert("Solo el Nivel Central puede registrar centros asistenciales.");
+            const esCentralORedi = perfilSesion.rol === "comandante" || perfilSesion.rolReal === "redi" || String(perfilSesion.redi || "").toLowerCase().includes("redi");
+            if (!esCentralORedi) return alert("Solo Nivel Central o REDI autorizada puede registrar centros asistenciales.");
+
             const nombre = document.getElementById("nombreHospital").value.trim();
             const estadoTerr = document.getElementById("estadoHospital").value.trim();
             const sectorBase = document.getElementById("sectorHospital").value;
             const sector = estadoTerr ? `${sectorBase} • ${estadoTerr}` : sectorBase;
+
+            const checkRedi = typeof window.validarJurisdiccionRediUTEE === "function"
+                ? window.validarJurisdiccionRediUTEE(estadoTerr, `${nombre} ${sector}`, null, null)
+                : { permitido: true };
+            if (checkRedi && !checkRedi.permitido) return alert(`⛔ ${checkRedi.motivo}`);
+
             const especialidad = document.getElementById("especialidadHospital").value.trim() || "General";
             const camas = parseInt(document.getElementById("camasHosp").value, 10);
             const uci = parseInt(document.getElementById("uciHosp").value, 10) || 0;
@@ -5777,39 +5785,41 @@ async function cargarBitacoraSesiones() {
     }
 }
 
-    window.aplicarPermisosPorRol = function() {
+   window.aplicarPermisosPorRol = function() {
         const rol = credencialesSesion
             ? canonizarRolSesionUTEE(credencialesSesion.rolReal, credencialesSesion.usuario)
             : "invitado";
         const esCreador = rol === "creadora", esCmdte = rol === "comandante";
-        const es2do = rol === "segundo_comandante", esSala = rol === "sala_situacional", esUsar = rol === "usar_terreno";
-   const editaCentral = esCreador || esCmdte;
-   const esCentral = editaCentral || es2do || esSala;
+        const es2do = rol === "segundo_comandante", esSala = rol === "sala_situacional", esUsar = rol === "usar_terreno", esRedi = rol === "redi";
+        const editaCentral = esCreador || esCmdte;
+        const esCentral = editaCentral || es2do || esSala;
 
         document.body.classList.toggle("utee-modo-solo-lectura", es2do);
 
         const badge = document.getElementById("badgeRolUI");
         const sesTxt = document.getElementById("sesionActivaTxt");
         if (badge && credencialesSesion) {
-       badge.innerText = esCreador ? "CREADORA"
-           : (esCmdte ? "COMANDANTE"
-           : (es2do ? "SEGUNDO COMANDANTE"
-           : (esSala ? "SALA SITUACIONAL"
-           : (esUsar ? "USAR TERRENO" : (perfilSesion.redi || "REDI").toUpperCase()))));
-   }
+            badge.innerText = esCreador ? "CREADORA"
+                : (esCmdte ? "COMANDANTE"
+                : (es2do ? "SEGUNDO COMANDANTE"
+                : (esSala ? "SALA SITUACIONAL"
+                : (esUsar ? "USAR TERRENO" : (perfilSesion.redi || "REDI").toUpperCase()))));
+        }
         if (sesTxt && credencialesSesion) {
             sesTxt.innerText = `${perfilSesion.jerarquia} ${perfilSesion.nombres} (${credencialesSesion.usuario.toUpperCase()})`;
         }
 
         const mostrar = (id, cond, disp = "list-item") => { const el = document.getElementById(id); if (el) el.style.display = cond ? disp : "none"; };
         mostrar("menuInv", editaCentral || es2do);
+        mostrar("menuSan", true);
+        mostrar("menuSen", true);
         mostrar("menuProg", esCentral);
         mostrar("menuAud", editaCentral);
         mostrar("menuRep", !es2do);
         mostrar("btnReiniciarKpi", esCreador, "inline-block");
-        mostrar("formRegistroSaludBox", editaCentral, "block");
+        mostrar("formRegistroSaludBox", editaCentral || esRedi, "block");
         mostrar("formRegistroSenBox", editaCentral, "block");
-        mostrar("formFamiliaBox", editaCentral || esSala || esUsar, "block");
+        mostrar("formFamiliaBox", editaCentral || esSala || esUsar || esRedi, "block");
         mostrar("btnEnviarParteTelegram", editaCentral || esSala, "inline-flex");
 
         const liArch = document.getElementById("navArchivarMes")?.parentElement;
@@ -5877,7 +5887,7 @@ async function cargarBitacoraSesiones() {
                 <div>
                     <label style="display:block;font-size:0.64rem;color:#7dd3fc;font-weight:700;margin-bottom:4px;">CONTRASEÑA / CLAVE</label>
                     <div style="position:relative;display:flex;align-items:center;">
-                        <input type="password" id="loginUteeClave" placeholder="Escriba la clave..." autocomplete="new-password" data-form-type="other" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly');">style="padding-right:34px !important;">
+                        <input type="password" id="loginUteeClave" placeholder="Escriba la clave..." autocomplete="new-password" data-form-type="other" data-lpignore="true" readonly onfocus="this.removeAttribute('readonly');" style="padding-right:34px !important;">
                     </div>
                 </div>
             </div>
@@ -9378,12 +9388,19 @@ window.enviarCompendioActualTelegramUTEE = async function () {
 
   function renderizarPanelUsarTerreno() {
     const esUsar = esPerfilUsarTerrenoActivo();
+    const barraBase = document.getElementById("kpiBarraFija");
+    const barraHeader = document.querySelector(".kpi-header-bar");
     let tarjeta = document.getElementById("uteePanelContadoresCruzadosUsar");
 
     if (!esUsar) {
       if (tarjeta) tarjeta.style.display = "none";
+      if (barraBase) barraBase.style.display = "";
+      if (barraHeader) barraHeader.style.display = "";
       return;
     }
+
+    if (barraBase) barraBase.style.display = "none";
+    if (barraHeader) barraHeader.style.display = "none";
 
     const host =
       document.getElementById("viewDashboard") ||
@@ -9426,7 +9443,6 @@ window.enviarCompendioActualTelegramUTEE = async function () {
         `</div>` +
       `</div>`;
   }
-
   setTimeout(renderizarPanelUsarTerreno, 700);
   setInterval(renderizarPanelUsarTerreno, 5000);
 })();
