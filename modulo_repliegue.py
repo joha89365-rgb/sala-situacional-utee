@@ -1,12 +1,17 @@
 import asyncio
+import hashlib as _hashlib_ses
 import json
 import math
 import os
+import re
 import time
+import unicodedata
+import urllib.parse
 import urllib.request
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import List, Dict, Any, Optional
-from fastapi import APIRouter, HTTPException, Header
+from fastapi import APIRouter, HTTPException, Header, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -33,11 +38,6 @@ _tarea_bot: Optional[asyncio.Task] = None
 # ==============================================================================
 # PERSISTENCIA AISLADA (NÓMINA DESDE EL N° 1 Y ESTADO TÁCTICO)
 # ==============================================================================
-import unicodedata
-from datetime import datetime, timezone, timedelta
-from fastapi import Request
-
-
 def cargar_nomina() -> Dict[str, Any]:
     if ARCHIVO_NOMINA.exists():
         try:
@@ -436,7 +436,6 @@ def _validar_credencial_unificada(usr_key: str, password: str, cedula: str = "")
     cuenta = USUARIOS_SISTEMA.get(usr_key)
     ced_limpia = limpiar_cedula(cedula)
 
-    # 1. Revisar si el usuario fue gestionado o suspendido en usuarios_utee.json
     if ARCHIVO_USUARIOS_APP.exists():
         try:
             lista_u = json.loads(ARCHIVO_USUARIOS_APP.read_text(encoding="utf-8"))
@@ -467,7 +466,6 @@ def _validar_credencial_unificada(usr_key: str, password: str, cedula: str = "")
         except Exception:
             pass
 
-    # 2. Validar contra las claves del perfil seleccionado
     if cuenta and password in _claves_aceptadas_por_usuario(usr_key, cuenta):
         return {"usuario": usr_key, **cuenta}
     return None
@@ -555,7 +553,7 @@ def verificar_ubicacion_en_redi(redi_objetivo: str, lat: float, lng: float) -> b
 
 
 # ==============================================================================
-# MODELOS Y ENDPOINTS DEL MÓDULO
+# MODELOS Y ENDPOINTS DEL MÓDULO (AUDITORÍA CIBERDEFENSA MULTIDISPOSITIVO)
 # ==============================================================================
 class ItemPersonal(BaseModel):
     numero: int
@@ -643,35 +641,122 @@ def describir_dispositivo_ua(ua: str) -> str:
     return f"{so} • {nav}"
 
 
+SESIONES_VIVAS_MEM: Dict[str, Dict[str, Any]] = {}
+TTL_SESION_ACTIVA_SEG = 180
+
+
+def _generar_sid_dispositivo(usr_key: str, cedula: str, disp_tag: str, ip_cliente: str) -> str:
+    semilla = f"{usr_key}|{limpiar_cedula(cedula)}|{disp_tag}|{ip_cliente}"
+    return "SID-" + _hashlib_ses.sha256(semilla.encode("utf-8")).hexdigest()[:14].upper()
+
+
+def _registrar_o_actualizar_sesion_bitacora(
+    *,
+    sid: str,
+    usr_key: str,
+    rol: str,
+    rol_etiqueta: str,
+    redi: str,
+    jerarquia: str,
+    nombres: str,
+    apellidos: str,
+    cedula: str,
+    equipo: str,
+    ip_cliente: str,
+    disp_tag: str,
+    coord_txt: str = "",
+    es_pulso: bool = False,
+) -> Dict[str, Any]:
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_ts = int(time.time())
+    fecha_hora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M:%S")
+
+    bitacora = cargar_bitacora_sesiones()
+    existente = next((x for x in bitacora if str(x.get("sid") or "") == sid), None)
+
+    if existente and bool(existente.get("revocada")):
+        SESIONES_VIVAS_MEM[sid] = {**existente, "revocada": True, "ultimo_pulso_ts": ahora_ts}
+        return existente
+
+    dispositivo_str = f"{equipo} • [{disp_tag}]{coord_txt}"
+    if existente and es_pulso:
+        existente["ultimoAccesoHLV"] = fecha_hora_ve
+        existente["ultimo_pulso_ts"] = ahora_ts
+        existente["ip"] = ip_cliente
+        existente["dispositivo"] = dispositivo_str
+        registro = existente
+    else:
+        registro = {
+            "sid": sid,
+            "usuario": usr_key,
+            "rol": rol,
+            "rol_etiqueta": rol_etiqueta,
+            "redi": redi,
+            "jerarquia": jerarquia,
+            "nombres": nombres,
+            "apellidos": apellidos,
+            "cedula": cedula,
+            "fechaHora": existente["fechaHora"] if (existente and es_pulso) else fecha_hora_ve,
+            "ultimoAccesoHLV": fecha_hora_ve,
+            "ultimo_pulso_ts": ahora_ts,
+            "ip": ip_cliente,
+            "dispositivo": dispositivo_str,
+            "revocada": False,
+        }
+        bitacora = [x for x in bitacora if str(x.get("sid") or "") != sid]
+        bitacora.insert(0, registro)
+
+    guardar_bitacora_sesiones(bitacora)
+    SESIONES_VIVAS_MEM[sid] = registro
+    return registro
+
+
 @router_repliegue.post("/sesiones/login")
 async def iniciar_sesion_utee(datos: SolicitudLoginUTEE, request: Request):
     usr_key = _normalizar_usuario(datos.usuario)
-    cuenta = _validar_credencial_unificada(usr_key, datos.password.strip(), datos.cedula)
-    if not cuenta:
-        raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos.")
-
-    nombres = datos.nombres.strip()
-    apellidos = datos.apellidos.strip()
-    jerarquia = datos.jerarquia.strip()
-    cedula = limpiar_cedula(datos.cedula)
-    if not nombres or not apellidos or not jerarquia or not cedula:
-        raise HTTPException(
-            status_code=400,
-            detail="Complete grado/jerarquía, nombres, apellidos y cédula del responsable."
-        )
-
     tz_ve = timezone(timedelta(hours=-4))
     fecha_hora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M:%S")
     xff = request.headers.get("x-forwarded-for", "")
     ip_cliente = xff.split(",")[0].strip() if xff else (request.client.host if request.client else "Local")
     equipo = describir_dispositivo_ua(request.headers.get("user-agent", ""))
     disp_tag = datos.dispositivo_id.strip()[:18] or "DISP"
+    cedula = limpiar_cedula(datos.cedula)
 
-    # Validación territorial estricta para cuentas REDI (evita acceso cruzado y fuga de información)
+    cuenta = _validar_credencial_unificada(usr_key, datos.password.strip(), cedula)
+    if not cuenta:
+        bitacora = cargar_bitacora_sesiones()
+        bitacora.insert(0, {
+            "sid": "",
+            "usuario": usr_key,
+            "rol": usr_key,
+            "rol_etiqueta": f"⛔ CLAVE FALLIDA • {usr_key.upper()}",
+            "redi": "ALERTA SEGURIDAD",
+            "jerarquia": datos.jerarquia.strip(),
+            "nombres": datos.nombres.strip() or "Intento",
+            "apellidos": datos.apellidos.strip() or "Fallido",
+            "cedula": cedula or "N/D",
+            "fechaHora": fecha_hora_ve,
+            "ip": ip_cliente,
+            "dispositivo": f"{equipo} • [{disp_tag}]",
+            "bloqueo": True,
+        })
+        guardar_bitacora_sesiones(bitacora)
+        raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos.")
+
+    nombres = datos.nombres.strip()
+    apellidos = datos.apellidos.strip()
+    jerarquia = datos.jerarquia.strip()
+    if not nombres or not apellidos or not jerarquia or not cedula:
+        raise HTTPException(
+            status_code=400,
+            detail="Complete grado/jerarquía, nombres, apellidos y cédula del responsable."
+        )
+
     if cuenta["rol"] == "redi":
         if datos.lat is None or datos.lng is None:
             bitacora = cargar_bitacora_sesiones()
             bitacora.insert(0, {
+                "sid": "",
                 "usuario": usr_key,
                 "rol": cuenta["rol"],
                 "rol_etiqueta": f"⛔ BLOQUEADO SIN GPS • {cuenta['redi']}",
@@ -681,7 +766,9 @@ async def iniciar_sesion_utee(datos: SolicitudLoginUTEE, request: Request):
                 "apellidos": apellidos,
                 "cedula": cedula,
                 "fechaHora": fecha_hora_ve,
-                "dispositivo": f"{equipo} • IP {ip_cliente} • [{disp_tag}]"
+                "ip": ip_cliente,
+                "dispositivo": f"{equipo} • [{disp_tag}]",
+                "bloqueo": True,
             })
             guardar_bitacora_sesiones(bitacora)
             raise HTTPException(
@@ -693,6 +780,7 @@ async def iniciar_sesion_utee(datos: SolicitudLoginUTEE, request: Request):
         if not en_territorio:
             bitacora = cargar_bitacora_sesiones()
             bitacora.insert(0, {
+                "sid": "",
                 "usuario": usr_key,
                 "rol": cuenta["rol"],
                 "rol_etiqueta": f"⛔ BLOQUEADO FUERA DE TERRITORIO • {cuenta['redi']}",
@@ -702,7 +790,9 @@ async def iniciar_sesion_utee(datos: SolicitudLoginUTEE, request: Request):
                 "apellidos": apellidos,
                 "cedula": cedula,
                 "fechaHora": fecha_hora_ve,
-                "dispositivo": f"{equipo} • IP {ip_cliente} • GPS ({datos.lat:.4f}, {datos.lng:.4f}) • [{disp_tag}]"
+                "ip": ip_cliente,
+                "dispositivo": f"{equipo} • GPS ({datos.lat:.4f}, {datos.lng:.4f}) • [{disp_tag}]",
+                "bloqueo": True,
             })
             guardar_bitacora_sesiones(bitacora)
             raise HTTPException(
@@ -711,26 +801,36 @@ async def iniciar_sesion_utee(datos: SolicitudLoginUTEE, request: Request):
             )
 
     coord_txt = f" • GPS ({datos.lat:.4f}, {datos.lng:.4f})" if (datos.lat is not None and datos.lng is not None) else ""
-    registro = {
-        "usuario": usr_key,
-        "rol": cuenta["rol"],
-        "rol_etiqueta": cuenta["etiqueta"],
-        "redi": cuenta["redi"],
-        "jerarquia": jerarquia,
-        "nombres": nombres,
-        "apellidos": apellidos,
-        "cedula": cedula,
-        "fechaHora": fecha_hora_ve,
-        "dispositivo": f"{equipo} • IP {ip_cliente}{coord_txt} • [{disp_tag}]"
-    }
+    sid = _generar_sid_dispositivo(usr_key, cedula, disp_tag, ip_cliente)
 
-    bitacora = cargar_bitacora_sesiones()
-    bitacora.insert(0, registro)
-    guardar_bitacora_sesiones(bitacora)
+    bit_prev = cargar_bitacora_sesiones()
+    for b_item in bit_prev:
+        if str(b_item.get("sid") or "") == sid:
+            b_item["revocada"] = False
+    guardar_bitacora_sesiones(bit_prev)
+
+    _registrar_o_actualizar_sesion_bitacora(
+        sid=sid,
+        usr_key=usr_key,
+        rol=cuenta["rol"],
+        rol_etiqueta=cuenta["etiqueta"],
+        redi=cuenta["redi"],
+        jerarquia=jerarquia,
+        nombres=nombres,
+        apellidos=apellidos,
+        cedula=cedula,
+        equipo=equipo,
+        ip_cliente=ip_cliente,
+        disp_tag=disp_tag,
+        coord_txt=coord_txt,
+        es_pulso=False,
+    )
 
     return {
         "ok": True,
+        "sid": sid,
         "perfil": {
+            "sid": sid,
             "usuario": usr_key,
             "rol": cuenta["rol"],
             "redi": cuenta["redi"],
@@ -743,13 +843,61 @@ async def iniciar_sesion_utee(datos: SolicitudLoginUTEE, request: Request):
         }
     }
 
+@router_repliegue.post("/sesiones/pulso")
+async def pulso_sesion_activa_utee(request: Request):
+    """Mantiene registrados y visibles en tiempo real a todas las PC y teléfonos conectados."""
+    body = await request.json()
+    usr_key = _normalizar_usuario(body.get("usuario") or request.headers.get("x-usuario-utee"))
+    clave = str(body.get("clave") or request.headers.get("x-clave-utee") or "").strip()
+    cedula = limpiar_cedula(body.get("cedula") or "")
+    xff = request.headers.get("x-forwarded-for", "")
+    ip_cliente = xff.split(",")[0].strip() if xff else (request.client.host if request.client else "Local")
+    equipo = describir_dispositivo_ua(request.headers.get("user-agent", ""))
+    disp_tag = str(body.get("dispositivo_id") or "DISP").strip()[:18]
+
+    sid = str(body.get("sid") or "").strip() or _generar_sid_dispositivo(usr_key or "operador", cedula, disp_tag, ip_cliente)
+
+    bitacora = cargar_bitacora_sesiones()
+    for s in bitacora:
+        if str(s.get("sid") or "") == sid and bool(s.get("revocada")):
+            return {"ok": False, "revocada": True, "detail": "Sesión revocada por Mando UTEE."}
+
+    cuenta = None
+    if usr_key and clave:
+        try:
+            cuenta = _validar_credencial_unificada(usr_key, clave, cedula)
+        except HTTPException:
+            return {"ok": False, "revocada": True, "detail": "Usuario suspendido."}
+
+    rol = cuenta["rol"] if cuenta else str(body.get("rol") or usr_key or "operador")
+    etiqueta = cuenta["etiqueta"] if cuenta else str(body.get("etiqueta") or rol.upper())
+    redi = cuenta["redi"] if cuenta else str(body.get("redi") or "NIVEL CENTRAL")
+
+    reg = _registrar_o_actualizar_sesion_bitacora(
+        sid=sid,
+        usr_key=usr_key or rol,
+        rol=rol,
+        rol_etiqueta=etiqueta,
+        redi=redi,
+        jerarquia=str(body.get("jerarquia") or "Operador").strip(),
+        nombres=str(body.get("nombres") or "Efectivo").strip(),
+        apellidos=str(body.get("apellidos") or "").strip(),
+        cedula=cedula or "N/D",
+        equipo=equipo,
+        ip_cliente=ip_cliente,
+        disp_tag=disp_tag,
+        es_pulso=True,
+    )
+    return {"ok": True, "sid": sid, "revocada": bool(reg.get("revocada"))}
+
+
 @router_repliegue.get("/sesiones/guardia-actual")
 async def obtener_guardia_sala_actual():
     for s in cargar_bitacora_sesiones():
         rol_s = str(s.get("rol") or "").strip().lower()
         usu_s = str(s.get("usuario") or "").strip().lower()
         etq_s = str(s.get("rol_etiqueta") or "").strip().lower()
-        if "⛔" in etq_s or "bloqueado" in etq_s:
+        if "⛔" in etq_s or "bloqueado" in etq_s or "fallida" in etq_s or bool(s.get("revocada")):
             continue
         if rol_s == "sala_situacional" or usu_s == "sala_situacional":
             return {
@@ -764,6 +912,7 @@ async def obtener_guardia_sala_actual():
             }
     return {"ok": True, "guardia": None}
 
+
 @router_repliegue.get("/sesiones/bitacora")
 async def obtener_bitacora_sesiones(
     x_usuario_utee: Optional[str] = Header(default=None),
@@ -772,7 +921,52 @@ async def obtener_bitacora_sesiones(
     sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
     if not sesion or sesion["rol"] not in ("creador", "comandante"):
         raise HTTPException(status_code=403, detail="Bitácora reservada únicamente para Comandante y Creadora.")
-    return {"ok": True, "registros": cargar_bitacora_sesiones()}
+
+    registros = cargar_bitacora_sesiones()
+    ahora_ts = int(time.time())
+    activas = [
+        {"sid": r.get("sid"), "usuario": r.get("usuario"), "revocada": bool(r.get("revocada"))}
+        for r in registros
+        if r.get("sid")
+        and not bool(r.get("revocada"))
+        and (ahora_ts - int(r.get("ultimo_pulso_ts") or 0)) <= TTL_SESION_ACTIVA_SEG
+    ]
+    bloqueos = sum(
+        1 for r in registros
+        if bool(r.get("bloqueo")) or "⛔" in str(r.get("rol_etiqueta") or "")
+    )
+    return {
+        "ok": True,
+        "registros": registros,
+        "sesiones_activas": activas,
+        "bloqueos_activos": bloqueos,
+    }
+
+
+@router_repliegue.post("/sesiones/revocar")
+async def revocar_sesion_por_sid(
+    request: Request,
+    x_usuario_utee: Optional[str] = Header(default=None),
+    x_clave_utee: Optional[str] = Header(default=None)
+):
+    sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
+    if not sesion or sesion["rol"] not in ("creador", "comandante"):
+        raise HTTPException(status_code=403, detail="Solo Creadora y Comandante pueden revocar sesiones.")
+    body = await request.json()
+    sid = str(body.get("sid") or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="Falta SID de sesión.")
+    bitacora = cargar_bitacora_sesiones()
+    encontrada = False
+    for r in bitacora:
+        if str(r.get("sid") or "") == sid:
+            r["revocada"] = True
+            encontrada = True
+    guardar_bitacora_sesiones(bitacora)
+    if sid in SESIONES_VIVAS_MEM:
+        SESIONES_VIVAS_MEM[sid]["revocada"] = True
+    return {"ok": True, "revocada": encontrada}
+
 
 @router_repliegue.get("/nomina")
 async def obtener_nomina_repliegue(
@@ -842,13 +1036,12 @@ async def actualizar_nomina_repliegue(
 async def obtener_estado_repliegue():
     est = cargar_estado()
     return {"ok": True, **est, "repliegue_activo_reserva": bool(est.get("activo"))}
-    # ==============================================================================
+
+
+# ==============================================================================
 # COMPENDIO HISTÓRICO PERMANENTE DE EVENTOS POR DÍA (DESDE INICIO DEL PROYECTO)
 # ==============================================================================
-import re
-import urllib.parse
-
-FECHA_INICIO_PROYECTO = "2026-11-01"  # Puedes ajustar esta fecha si iniciaste otro día
+FECHA_INICIO_PROYECTO = "2026-11-01"
 ARCHIVO_COMPENDIO_EVENTOS = BASE_DIR / "bitacora_compendio_utee.json"
 
 _PAISES_EXTERIOR_RE = re.compile(
@@ -996,18 +1189,15 @@ def _http_get_json(url: str, timeout_s: int = 14) -> Optional[Dict[str, Any]]:
 def _reconstruir_catalogo_desde_inicio_sync() -> List[Dict[str, Any]]:
     recopilados: List[Dict[str, Any]] = []
 
-    # 1. USGS Regional (Venezuela y Cuenca del Caribe desde FECHA_INICIO_PROYECTO)
     url_ve = (
         f"https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson"
         f"&starttime={FECHA_INICIO_PROYECTO}&minlatitude=0.6&maxlatitude=15.8"
         f"&minlongitude=-73.8&maxlongitude=-58.8&minmagnitude=2.5&limit=550"
     )
-    # 2. USGS Global significativo desde FECHA_INICIO_PROYECTO (cubre todos los días sin huecos)
     url_glob = (
         f"https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson"
         f"&starttime={FECHA_INICIO_PROYECTO}&minmagnitude=4.9&limit=900"
     )
-    # 3. Respaldo rápido USGS último mes M4.5+
     url_mes = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_month.geojson"
 
     for fuente_url in (url_ve, url_glob, url_mes):
@@ -1045,7 +1235,6 @@ def _reconstruir_catalogo_desde_inicio_sync() -> List[Dict[str, Any]]:
                 "hora": h_ve
             })
 
-    # 4. NASA EONET Multiamenaza (abiertos y cerrados desde FECHA_INICIO_PROYECTO)
     url_eonet = f"https://eonet.gsfc.nasa.gov/api/v3/events?start={FECHA_INICIO_PROYECTO}&status=all&limit=350"
     eonet = _http_get_json(url_eonet, 14)
     for ev in (eonet or {}).get("events", []):
@@ -1130,6 +1319,7 @@ async def sincronizar_eventos_locales_a_compendio(lote: LoteEventosSincronizar):
     guardados = await asyncio.to_thread(_guardar_compendio_disco, combinados, None)
     return {"ok": True, "total": len(guardados)}
 
+
 @router_repliegue.post("/compendio-eventos/eliminar")
 async def eliminar_evento_de_compendio_disco(
     request: Request,
@@ -1164,6 +1354,7 @@ async def eliminar_evento_de_compendio_disco(
 
     guardados = await asyncio.to_thread(_guardar_compendio_disco, restantes, None)
     return {"ok": True, "total": len(guardados)}
+
 
 # === INICIO MOTOR PWA APP INSTALABLE UTEE ===
 import base64 as _b64_pwa
@@ -1358,7 +1549,6 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
 
-  // Nunca almacenar en caché endpoints en tiempo real ni scripts tácticos
   if (url.pathname.startsWith("/api/") && !url.pathname.includes("/pwa-icon/")) {
     return;
   }
@@ -1628,7 +1818,6 @@ PARCHE_PWA_INSTALABLE_UTEE_JS = r"""
         if (esAppYaInstalada() || !document.body) return;
         inyectarEstilosPwa();
 
-        // Botón discreto permanente en la barra superior de sesión
         const barraAuth = document.querySelector(".auth-bar");
         if (barraAuth && !document.getElementById("btnUteeHeaderInstalarApp")) {
             const btnH = document.createElement("button");
@@ -1639,7 +1828,6 @@ PARCHE_PWA_INSTALABLE_UTEE_JS = r"""
             barraAuth.appendChild(btnH);
         }
 
-        // Tarjeta flotante en móviles si no ha sido descartada en esta sesión
         const esMovil = window.innerWidth <= 950;
         if (!esMovil || window.sessionStorage?.getItem("utee_banner_pwa_cerrado") === "1") return;
 
