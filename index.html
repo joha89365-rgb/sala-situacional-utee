@@ -9760,34 +9760,34 @@ window.enviarCompendioActualTelegramUTEE = async function () {
 })();
 </script>
         
-        <script id="uteeSinRelevoYOcultarClave">
-(function aplicarPoliticaCierreYClaveOcultaUTEE() {
-    if (window._uteePoliticaCierreYClaveActiva) return;
-    window._uteePoliticaCierreYClaveActiva = true;
-
-    function limpiarRelevoYBotonVerClave() {
-        ["btnCardRelevoGuardia", "btnRelevoGuardiaManualUtee", "barraRelevoSalaUtee", "bannerRelevoLoginUtee", "btnVerClaveUtee"]
-            .forEach((id) => {
-                const el = document.getElementById(id);
-                if (el) el.remove();
-            });
-
-        document.querySelectorAll("button").forEach((btn) => {
-            const txt = (btn.textContent || "").toLowerCase();
-            if (txt.includes("relevo de guardia")) {
-                btn.remove();
-            }
-        });
-
-        const inputClave = document.getElementById("loginUteeClave");
-        if (inputClave && inputClave.type !== "password") {
-            inputClave.type = "password";
+ <script id="uteeParcheRapidoSinConsola">
+(function () {
+  if (typeof window.cargarBitacoraSesiones !== "function") {
+    window.cargarBitacoraSesiones = async function () {
+      const tb = document.getElementById("tablaBitacoraSesiones");
+      try {
+        const r = await fetch("/api/repliegue/sesiones/bitacora");
+        const d = await r.json().catch(() => ({}));
+        const regs = Array.isArray(d.registros) ? d.registros : [];
+        if (tb) {
+          tb.innerHTML = regs.length
+            ? regs.map(s => `<tr><td>${s.nombres || ""} ${s.apellidos || ""}</td><td>${s.rol_etiqueta || s.rol || ""}</td><td>${s.fechaHora || ""}</td><td>${s.dispositivo || ""}</td><td>${s.revocada ? "REVOCADA" : "ACTIVA"}</td></tr>`).join("")
+            : "<tr><td colspan='5'>Sin registros.</td></tr>";
         }
-    }
-
-    limpiarRelevoYBotonVerClave();
-    setInterval(limpiarRelevoYBotonVerClave, 800);
+      } catch (_) {}
+    };
+  }
+  if (window.L && L.LatLng && !L.LatLng._uteeBlindado) {
+    L.LatLng._uteeBlindado = true;
+    const orig = L.LatLng;
+    L.LatLng = function (lat, lng, alt) {
+      const la = Number(lat), lo = Number(lng);
+      if (!Number.isFinite(la) || !Number.isFinite(lo)) return new orig(7.8, -66.5, alt);
+      return new orig(la, lo, alt);
+    };
+    L.LatLng.prototype = orig.prototype;
+  }
 })();
-</script>
+</script>       
 </body>
 </html>
