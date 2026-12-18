@@ -3890,7 +3890,7 @@
             const colorAlerta = determinarAlertaColorInternacional(canon, magnitud, nivel);
             const encabezadoEvento = formatearTituloConCategoria(info.label, tituloLimpio);
 
-            guardarEventoVigente({ idUnico, ambito, categoria: canon, titulo: tituloLimpio, ubicacion: ubicacionFinal, detalle: detalleLimpio, timestampMs: Date.now() });
+            guardarEventoVigente({ idUnico, ambito, categoria: canon, titulo: tituloLimpio, ubicacion: ubicacionFinal, detalle: detalleLimpio, fuente, coordenadas, magnitud, profundidad, nivel, timestampMs: Date.now() });
             hacerHablarAvatar("", { ambito, categoria: canon, titulo: tituloLimpio, ubicacion: ubicacionFinal, magnitud, nivel });
 
             if (typeof coordenadas === "string" && coordenadas.includes(",")) {
@@ -5622,10 +5622,6 @@ async function cargarBitacoraSesiones() {
         e.stopPropagation();
         if (ev === "keydown" && e.key === "Enter") { e.preventDefault(); enviarLogin(); }
     }));
-    
-        const i = document.getElementById("loginUteeClave");
-        i.type = (i.type === "password") ? "text" : "password";
-    };
 
     function activarSesion(s) {
         credencialesSesion = s;
@@ -9059,18 +9055,24 @@ window.enviarCompendioActualTelegramUTEE = async function () {
 
   const FUENTES_OFICIALES_VALIDAS = [
     "funvisis",
+    "sismosve",
     "inameh",
+    "open-meteo",
     "gdacs",
     "glofas",
     "usgs",
     "emsc",
     "globalquake",
+    "volcanodiscovery",
+    "eonet",
+    "nasa",
     "oms",
     "who",
     "ops",
     "paho",
     "nhc",
     "noaa",
+    "nws",
     "utee",
     "sala situacional",
     "inparques",
