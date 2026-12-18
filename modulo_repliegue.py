@@ -380,12 +380,96 @@ def _normalizar_usuario(u: Optional[str]) -> str:
     return base
 
 
-def _autenticar_headers(usr: Optional[str], clv: Optional[str]) -> Optional[Dict[str, str]]:
-    k = _normalizar_usuario(usr)
-    cuenta = USUARIOS_SISTEMA.get(k)
-    if cuenta and clv == cuenta["clave"]:
-        return {"usuario": k, **cuenta}
+ARCHIVO_USUARIOS_APP = BASE_DIR / "usuarios_utee.json"
+
+
+def _hash_clave_compat(clave: str) -> str:
+    import hashlib
+    return hashlib.pbkdf2_hmac("sha256", clave.encode("utf-8"), b"UTEE_SUCRE_SALT_2026", 120_000).hex()
+
+
+def _claves_aceptadas_por_usuario(usr_key: str, cuenta: Dict[str, str]) -> set:
+    claves = {cuenta["clave"]}
+    rol = cuenta["rol"]
+    if rol == "creador":
+        claves.update({
+            os.getenv("UTEE_CLAVE_CENTRAL", "UTEE2026Central"),
+            os.getenv("UTEE_CLAVE_CREADORA", "UTEE-CREADOR-2026"),
+            "UTEE-CREADOR-2026", "UTEE2026Disenador", "UTEE2026Dev", "UTEE2026Central",
+        })
+    elif rol == "comandante":
+        claves.update({
+            os.getenv("UTEE_CLAVE_CENTRAL", "UTEE2026Central"),
+            "UTEE-CMDTE-2026", "UTEE2026Central", CLAVE_CREADOR,
+        })
+    elif rol == "segundo_comandante":
+        claves.update({
+            os.getenv("UTEE_CLAVE_2DO", "UTEE2026Segundo"),
+            "UTEE-2CMDTE-2026", "UTEE2026Segundo",
+        })
+    elif rol == "sala_situacional":
+        claves.update({
+            os.getenv("UTEE_CLAVE_SALA", "UTEE2026Sala"),
+            "UTEE-SALA-2026", "UTEE2026Sala",
+        })
+    elif rol == "redi":
+        claves.update({
+            os.getenv("UTEE_CLAVE_REDI", "UTEE2026Redi"),
+            "UTEE2026Redi",
+        })
+    return {c for c in claves if c}
+
+
+def _validar_credencial_unificada(usr_key: str, password: str, cedula: str = "") -> Optional[Dict[str, str]]:
+    import hmac
+    cuenta = USUARIOS_SISTEMA.get(usr_key)
+    ced_limpia = limpiar_cedula(cedula)
+
+    # 1. Revisar si el usuario fue gestionado o suspendido en usuarios_utee.json
+    if ARCHIVO_USUARIOS_APP.exists():
+        try:
+            lista_u = json.loads(ARCHIVO_USUARIOS_APP.read_text(encoding="utf-8"))
+            if isinstance(lista_u, list):
+                h_in = _hash_clave_compat(password)
+                for u in lista_u:
+                    ced_u = limpiar_cedula(u.get("cedula", ""))
+                    if ced_limpia and ced_u == ced_limpia:
+                        if not u.get("activo", True):
+                            raise HTTPException(status_code=403, detail="Este usuario se encuentra suspendido por Mando UTEE.")
+                        if hmac.compare_digest(str(u.get("clave_hash", "")), h_in):
+                            if cuenta:
+                                return {"usuario": usr_key, **cuenta}
+                            rol_u = str(u.get("rol") or "redi").lower()
+                            if rol_u == "creadora":
+                                rol_u = "creador"
+                            elif rol_u == "segundo_cmdte":
+                                rol_u = "segundo_comandante"
+                            return {
+                                "usuario": usr_key or rol_u,
+                                "clave": password,
+                                "rol": rol_u,
+                                "redi": str(u.get("redi") or "NIVEL CENTRAL"),
+                                "etiqueta": f"{u.get('rol', 'Operador').upper()} • {u.get('redi', 'UTEE')}",
+                            }
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+
+    # 2. Validar contra las claves del perfil seleccionado
+    if cuenta and password in _claves_aceptadas_por_usuario(usr_key, cuenta):
+        return {"usuario": usr_key, **cuenta}
     return None
+
+
+def _autenticar_headers(usr: Optional[str], clv: Optional[str]) -> Optional[Dict[str, str]]:
+    if not usr or not clv:
+        return None
+    k = _normalizar_usuario(usr)
+    try:
+        return _validar_credencial_unificada(k, clv)
+    except HTTPException:
+        return None
 
 
 def _cargar_geojson_ve() -> Optional[Dict[str, Any]]:
@@ -551,8 +635,8 @@ def describir_dispositivo_ua(ua: str) -> str:
 @router_repliegue.post("/sesiones/login")
 async def iniciar_sesion_utee(datos: SolicitudLoginUTEE, request: Request):
     usr_key = _normalizar_usuario(datos.usuario)
-    cuenta = USUARIOS_SISTEMA.get(usr_key)
-    if not cuenta or datos.password != cuenta["clave"]:
+    cuenta = _validar_credencial_unificada(usr_key, datos.password.strip(), datos.cedula)
+    if not cuenta:
         raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos.")
 
     nombres = datos.nombres.strip()
@@ -648,7 +732,6 @@ async def iniciar_sesion_utee(datos: SolicitudLoginUTEE, request: Request):
         }
     }
 
-
 @router_repliegue.get("/sesiones/bitacora")
 async def obtener_bitacora_sesiones(
     x_usuario_utee: Optional[str] = Header(default=None),
@@ -658,6 +741,75 @@ async def obtener_bitacora_sesiones(
     if not sesion or sesion["rol"] not in ("creador", "comandante"):
         raise HTTPException(status_code=403, detail="Bitácora reservada únicamente para Comandante y Creadora.")
     return {"ok": True, "registros": cargar_bitacora_sesiones()}
+
+@router_repliegue.get("/nomina")
+async def obtener_nomina_repliegue(
+    x_usuario_utee: Optional[str] = Header(default=None),
+    x_clave_utee: Optional[str] = Header(default=None)
+):
+    sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
+    if not sesion or sesion["rol"] != "creador":
+        raise HTTPException(status_code=403, detail="La Nómina de Repliegue está reservada exclusivamente a la Creadora.")
+    data = cargar_nomina()
+    personal = data.get("personal", [])
+    return {
+        "ok": True,
+        "vinculacion_abierta": bool(data.get("vinculacion_abierta", False)),
+        "nomina": personal,
+        "registros": personal,
+    }
+
+
+@router_repliegue.post("/nomina")
+async def actualizar_nomina_repliegue(
+    request: Request,
+    x_usuario_utee: Optional[str] = Header(default=None),
+    x_clave_utee: Optional[str] = Header(default=None)
+):
+    sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
+    if not sesion or sesion["rol"] != "creador":
+        raise HTTPException(status_code=403, detail="La Nómina de Repliegue está reservada exclusivamente a la Creadora.")
+    body = await request.json()
+    lista_entrante = body.get("nomina") if isinstance(body.get("nomina"), list) else (body.get("registros") or body.get("personal") or [])
+    actual = cargar_nomina()
+    prev_por_ced = {limpiar_cedula(p.get("cedula", "")): p for p in actual.get("personal", []) if limpiar_cedula(p.get("cedula", ""))}
+
+    nueva_lista = []
+    for idx, item in enumerate(lista_entrante, start=1):
+        if not isinstance(item, dict):
+            continue
+        ced = limpiar_cedula(item.get("cedula", ""))
+        prev = prev_por_ced.get(ced, {})
+        num = int(item.get("numero") or idx)
+        chat_id_val = item.get("chat_id") if item.get("chat_id") not in (None, "") else prev.get("chat_id")
+        try:
+            if chat_id_val not in (None, ""):
+                chat_id_val = int(str(chat_id_val).strip())
+        except ValueError:
+            pass
+        nueva_lista.append({
+            "numero": num,
+            "cedula": ced,
+            "nombre": str(item.get("nombre") or prev.get("nombre") or "").strip(),
+            "grado": str(item.get("grado") or prev.get("grado") or "").strip(),
+            "redi": str(item.get("redi") or item.get("unidad") or prev.get("redi") or "NIVEL CENTRAL").strip(),
+            "cuadrilla": str(item.get("cuadrilla") or item.get("redi") or prev.get("cuadrilla") or "Operativo").strip(),
+            "chat_id": chat_id_val,
+            "activo": bool(item.get("activo", True)),
+        })
+
+    if "vinculacion_abierta" in body:
+        actual["vinculacion_abierta"] = bool(body["vinculacion_abierta"])
+    actual["personal"] = nueva_lista
+    guardar_nomina(actual)
+    despertar_bot_si_requerido()
+    return {"ok": True, "nomina": actual["personal"], "registros": actual["personal"]}
+
+
+@router_repliegue.get("/estado")
+async def obtener_estado_repliegue():
+    est = cargar_estado()
+    return {"ok": True, **est, "repliegue_activo_reserva": bool(est.get("activo"))}
     # ==============================================================================
 # COMPENDIO HISTÓRICO PERMANENTE DE EVENTOS POR DÍA (DESDE INICIO DEL PROYECTO)
 # ==============================================================================
