@@ -5293,6 +5293,12 @@ window.renderizarTablaSesionesFiltrada = function() {
         return pasaRol && (!q || todoTxt.includes(q));
     });
 
+    const claveReg = (x) => x?.sid || `${x?.cedula || ""}|${x?.fechaHora || x?.hora_inicio || ""}`;
+    const regAperturaServ = cacheBitacoraSesiones.find(x => Boolean(x?.es_apertura || x?.apertura));
+    const claveApertura = regAperturaServ
+        ? claveReg(regAperturaServ)
+        : (filtrada.length ? claveReg(filtrada[filtrada.length - 1]) : "");
+
     if (!filtrada.length) {
         tb.innerHTML = "<tr><td colspan='5' style='color:var(--text-muted); text-align:center; padding:18px;'>No hay registros de sesiones que coincidan con el filtro.</td></tr>";
         return;
@@ -5309,6 +5315,7 @@ window.renderizarTablaSesionesFiltrada = function() {
         const estaActiva = Boolean(sid && cacheSesionesActivas.some(a => a.sid === sid && !a.revocada));
         const revocada = Boolean(s.revocada);
         const dispIp = [s.dispositivo || "Equipo", s.ip ? `IP ${s.ip}` : ""].filter(Boolean).join(" • ");
+        const esApertura = Boolean(claveApertura && claveReg(s) === claveApertura);
 
         let celdaEstado = esBloqueo
             ? "<span class='badge-stock badge-critical'>BLOQUEADO</span>"
@@ -5317,6 +5324,10 @@ window.renderizarTablaSesionesFiltrada = function() {
                 : (estaActiva
                     ? "<span class='badge-stock badge-optimal'>ACTIVA</span>"
                     : "<span class='badge-stock' style='background:rgba(148,163,184,0.16); color:#cbd5e1;'>HISTÓRICA</span>"));
+
+        if (esApertura) {
+            celdaEstado += " <span class='badge-stock' style='background:rgba(0,168,255,0.18); color:#7dd3fc; border:1px solid rgba(0,168,255,0.45);' title='Inicio de sesión en el que se realizó la apertura'>APERTURA</span>";
+        }
 
         if (esMando && estaActiva && sid) {
             celdaEstado += ` <button type="button" class="btn-mini" style="margin-left:6px; border-color:rgba(255,23,68,0.55); color:#fda4af;" onclick="revocarSesionEnVivoUTEE('${sid}')">Revocar</button>`;
