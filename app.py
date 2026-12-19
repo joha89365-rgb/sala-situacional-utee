@@ -2803,7 +2803,7 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
                     )
                     data = resp.json() if resp.content else {}
 
-                if resp.status_code == 200 and data.get("ok", False):
+              if resp.status_code == 200 and data.get("ok", False):
                     return {"telegram_ok": True, "status": 200}
 
                 motivo = data.get("description") or f"HTTP {resp.status_code}"
@@ -2817,6 +2817,7 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
 @app.post("/api/mapa-incendios-telegram")
 async def api_mapa_incendios_telegram(forzar: bool = True):
     return await verificar_y_enviar_mapa_inameh(forzar=forzar)
+
 
 @app.post("/api/compendio-telegram-archivo")
 async def enviar_compendio_telegram_archivo(request: Request):
@@ -3043,13 +3044,13 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
             print(f"[Cron Diario Telegram] {e}")
         await asyncio.sleep(30)
 
-    async def _bucle_cortes_diarios_telegram():
-        tz_ve = timezone(timedelta(hours=-4))
-                enviados_hoy = set()
-                reinicios_anio = set()
+        async def _bucle_cortes_diarios_telegram():
+            tz_ve = timezone(timedelta(hours=-4))
+            enviados_hoy = set()
+            reinicios_anio = set()
 
-    while True:
-        try:
+            while True:
+                try:
             ahora = datetime.now(tz_ve)
             clave_dia = ahora.strftime("%Y-%m-%d")
             hora_min = ahora.strftime("%H:%M")
@@ -3082,7 +3083,10 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
                         f"Cuadro por categoría:\n{lineas_cat}"
                     )
                     await despachar_mensaje_telegram(mensaje_corte)
-
+        except Exception as e:
+            print(f"[Cortes Diarios Telegram] {e}")
+        await asyncio.sleep(30)
+        
             marca_sem = f"{clave_dia}_CIERRE_SEMANAL"
             if ahora.weekday() == 6 and hora_min == "21:00" and marca_sem not in enviados_hoy:
                 enviados_hoy.add(marca_sem)
