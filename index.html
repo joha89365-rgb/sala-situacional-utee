@@ -5508,6 +5508,24 @@ window.abrirNominaRepliegueUTEE = async function () {
                         <button type="button" class="btn-mini" style="padding:6px 12px;border-color:rgba(0,230,118,0.5);color:var(--accent-green);" id="btnGuardarNominaRepliegueUtee">
                             <i class="fas fa-save"></i> Guardar Nómina
                         </button>
+                        <button
+  type="button"
+  id="btnToggleVinculacionNomina"
+  onclick="alternarVinculacionNomina()"
+  style="
+    background: #1e293b;
+    color: #f8fafc;
+    border: 1px solid #475569;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    margin-left: 8px;
+  "
+>
+  🔒 Vinculación: Cerrada
+</button>
                         <span style="font-size:0.7rem;color:#94a3b8;margin-left:auto;">💡 Si deja <b>N° Lista</b> vacío, asigna el siguiente correlativo automático desde #1.</span>
                     </div>
                     <div style="overflow-x:auto;border:1px solid #1e293b;border-radius:8px;background:#070d1a;">
@@ -5529,11 +5547,50 @@ window.abrirNominaRepliegueUTEE = async function () {
             </div>`;
         document.body.appendChild(modal);
 
-        document.getElementById("btnCerrarNominaRepliegueUtee").onclick = () => {
-            modal.style.display = "none";
-        };
+        document.getElementById("btnCerrarNominaRepliegueUtee").onclick = () => { modal.style.display = "none"; };
 
         let listaNominaLocal = [];
+        let _vinculacionNominaAbierta = false;
+
+        function _pintarBotonVinculacion(abierta) {
+          _vinculacionNominaAbierta = !!abierta;
+          const btn = document.getElementById("btnToggleVinculacionNomina");
+          if (!btn) return;
+          if (_vinculacionNominaAbierta) {
+            btn.textContent = "🔓 Vinculación: Abierta (Click para cerrar)";
+            btn.style.background = "#166534";
+            btn.style.borderColor = "#22c55e";
+            btn.style.color = "#dcfce7";
+          } else {
+            btn.textContent = "🔒 Vinculación: Cerrada (Click para abrir)";
+            btn.style.background = "#1e293b";
+            btn.style.borderColor = "#475569";
+            btn.style.color = "#f8fafc";
+          }
+        }
+
+        window.alternarVinculacionNomina = async function () {
+          const nuevoEstado = _vinculacionNominaAbierta ? 0 : 1;
+          try {
+            const res = await fetch(`/api/repliegue/nomina/vinculacion/${nuevoEstado}`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Usuario-Utee": sessionStorage.getItem("utee_usuario") || "creadora",
+                "X-Clave-Utee": sessionStorage.getItem("utee_clave") || "",
+              },
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              alert(data.detail || data.error || `Error HTTP ${res.status}`);
+              return;
+            }
+            _pintarBotonVinculacion(nuevoEstado === 1);
+          } catch (err) {
+            console.error("[Vinculación Nómina]", err);
+            alert("No se pudo comunicar con el servidor para cambiar el estado de vinculación.");
+          }
+        }
 
         const normalizarYOrdenarNomina = () => {
             listaNominaLocal = listaNominaLocal
