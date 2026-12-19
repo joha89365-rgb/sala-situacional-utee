@@ -7215,9 +7215,155 @@ if (!coords) {
         }
         modoRepliegueActivo = (modo === "repliegue");
         sincronizarCapasSegunModo();
+        if (typeof _actualizarMonitorRepliegueEnVivo === "function") {
+            _actualizarMonitorRepliegueEnVivo();
+        }
     };
 
     let _marcadorPuntoEncuentroCmdte = null;
+
+    let _capaUnidadesRepliegue = null;
+    let _timerMonitorRepliegue = null;
+
+    function _asegurarPanelMonitorRepliegue() {
+        let panel = document.getElementById("panelMonitorPersonalRepliegue");
+        if (panel) return panel;
+        const mapEl = document.getElementById("map");
+        if (!mapEl || !mapEl.parentElement) return null;
+
+        panel = document.createElement("div");
+        panel.id = "panelMonitorPersonalRepliegue";
+        panel.style.cssText = "display:none;margin-top:10px;background:#070d1a;border:1px solid #1e3a5f;border-radius:8px;padding:10px 12px;";
+        panel.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px;">
+                <strong style="color:#fde047;font-size:0.78rem;">
+                    <i class="fas fa-satellite-dish"></i> MONITOREO EN VIVO — PERSONAL EN CAMINO AL PUNTO DE ENCUENTRO
+                </strong>
+                <span id="resumenMonitorRepliegue" style="font-size:0.7rem;color:#7dd3fc;font-weight:700;">Sincronizando...</span>
+            </div>
+            <div style="overflow-x:auto;max-height:220px;overflow-y:auto;">
+                <table class="inventory-table" style="margin-top:0;font-size:0.74rem;">
+                    <thead>
+                        <tr>
+                            <th>Unidad</th>
+                            <th>Efectivo / Grado</th>
+                            <th>Acción / Estado</th>
+                            <th>Distancia al PE</th>
+                            <th>Última Señal</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tbodyMonitorPersonalRepliegue"></tbody>
+                </table>
+            </div>`;
+        mapEl.parentElement.appendChild(panel);
+        return panel;
+    }
+
+    async function _actualizarMonitorRepliegueEnVivo() {
+        const perm = permisosRepliegueActuales();
+        const panel = _asegurarPanelMonitorRepliegue();
+        if (!modoRepliegueActivo || !perm.puedeVerMapaRepliegue) {
+            if (panel) panel.style.display = "none";
+            if (_capaUnidadesRepliegue) _capaUnidadesRepliegue.clearLayers();
+            return;
+        }
+        if (panel) panel.style.display = "block";
+
+        try {
+            const res = await fetch("/api/repliegue/estado");
+            if (!res.ok) return;
+            const d = await res.json().catch(() => ({}));
+            const m = obtenerInstanciaMapa();
+            if (!m || typeof L === "undefined") return;
+
+            if (!_capaUnidadesRepliegue) {
+                _capaUnidadesRepliegue = L.layerGroup().addTo(m);
+            }
+            _capaUnidadesRepliegue.clearLayers();
+
+            const pe = d.punto_encuentro || d.punto || (d.lat && d.lng ? { lat: d.lat, lng: d.lng } : null);
+            const unidades = Array.isArray(d.unidades)
+                ? d.unidades
+                : (Array.isArray(d.personal) ? d.personal : (Array.isArray(d.posiciones) ? d.posiciones : []));
+
+            // Pintar Punto de Encuentro si viene del backend
+            if (pe && Number.isFinite(Number(pe.lat)) && Number.isFinite(Number(pe.lng))) {
+                const mkPe = L.marker([Number(pe.lat), Number(pe.lng)], {
+                    esRepliegue: true,
+                    icon: L.divIcon({
+                        className: "pe-pin",
+                        html: `<div style="background:#ef4444;color:#fff;border:2px solid #fff;border-radius:999px;padding:4px 8px;font-weight:900;font-size:11px;white-space:nowrap;box-shadow:0 0 12px #ef4444;">📍 PE</div>`,
+                        iconSize: [52, 26],
+                        iconAnchor: [26, 13]
+                    })
+                }).addTo(_capaUnidadesRepliegue);
+                mkPe._esRepliegue = true;
+            }
+
+            const tbody = document.getElementById("tbodyMonitorPersonalRepliegue");
+            const resTxt = document.getElementById("resumenMonitorRepliegue");
+            if (resTxt) {
+                resTxt.textContent = d.activo
+                    ? `● REPLIEGUE ACTIVO • ${unidades.length} efectivo(s) reportando`
+                    : `○ En espera • ${unidades.length} registro(s)`;
+            }
+
+            if (tbody) {
+                tbody.innerHTML = unidades.length
+                    ? unidades.map((u, idx) => {
+                        const num = u.numero || (idx + 1);
+                        const nom = `${u.grado ? u.grado + " " : ""}${u.nombre || u.efectivo || "Efectivo"}`.trim();
+                        const accion = String(u.estado || u.accion || (u.en_camino ? "En camino" : "Ubicación recibida"));
+                        const dist = u.distancia_m != null
+                            ? (Number(u.distancia_m) >= 1000 ? `${(Number(u.distancia_m) / 1000).toFixed(2)} km` : `${Math.round(Number(u.distancia_m))} m`)
+                            : (u.distancia_txt || "Calculando...");
+                        const hora = u.hora_hlv || u.actualizado || u.timestamp || "Ahora";
+                        const colEst = /lleg|punto/i.test(accion) ? "badge-optimal" : (/camino|confirm/i.test(accion) ? "badge-low" : "badge-stock");
+                        const latU = Number(u.lat ?? u.latitud);
+                        const lngU = Number(u.lng ?? u.longitud ?? u.lon);
+
+                        if (Number.isFinite(latU) && Number.isFinite(lngU)) {
+                            const mkU = L.marker([latU, lngU], {
+                                esRepliegue: true,
+                                icon: L.divIcon({
+                                    className: "utee-unidad-pin",
+                                    html: `<div style="background:#0ea5e9;color:#fff;border:2px solid #fde047;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:11px;box-shadow:0 0 10px #0ea5e9;">#${num}</div>`,
+                                    iconSize: [28, 28],
+                                    iconAnchor: [14, 14]
+                                })
+                            }).addTo(_capaUnidadesRepliegue);
+                            mkU._esRepliegue = true;
+                            mkU.bindPopup(`<b>Unidad: #${num}</b><br>${nom}<br>Estado: <b>${accion}</b><br>Distancia al PE: ${dist}<br><small>${hora}</small>`);
+
+                            if (pe && Number.isFinite(Number(pe.lat)) && Number.isFinite(Number(pe.lng))) {
+                                const linea = L.polyline([[latU, lngU], [Number(pe.lat), Number(pe.lng)]], {
+                                    color: "#fde047",
+                                    weight: 2,
+                                    dashArray: "6,6",
+                                    esRepliegue: true
+                                }).addTo(_capaUnidadesRepliegue);
+                                linea._esRepliegue = true;
+                            }
+                        }
+
+                        return `<tr style="cursor:pointer;" onclick="if(${Number.isFinite(latU) && Number.isFinite(lngU)}){obtenerInstanciaMapa()?.flyTo([${latU},${lngU}],14);}">` +
+                            `<td><strong style="color:#fde047;">#${num}</strong></td>` +
+                            `<td>${nom}</td>` +
+                            `<td><span class="badge-stock ${colEst}">${accion}</span></td>` +
+                            `<td>${dist}</td>` +
+                            `<td><small style="color:#94a3b8;">${hora}</small></td>` +
+                        `</tr>`;
+                    }).join("")
+                    : `<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:10px;">Aún no hay ubicaciones recibidas del personal en camino.</td></tr>`;
+            }
+        } catch (err) {
+            console.error("[Monitor Repliegue]", err);
+        }
+    }
+
+    if (!_timerMonitorRepliegue) {
+        _timerMonitorRepliegue = setInterval(_actualizarMonitorRepliegueEnVivo, 5000);
+    }
 
     async function _enviarOrdenRepliegueCoordenadas(lat, lng, precision_m = 15.0) {
         try {
@@ -7355,6 +7501,9 @@ if (!coords) {
                 alert(data.detail || data.error || `Error HTTP ${res.status}`);
                 return;
             }
+            if (_capaUnidadesRepliegue) _capaUnidadesRepliegue.clearLayers();
+            const panel = document.getElementById("panelMonitorPersonalRepliegue");
+            if (panel) panel.style.display = "none";
             alert("✅ Repliegue finalizado.");
             window.activarModoMapaUTEE("eventos");
         } catch (err) {
