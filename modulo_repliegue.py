@@ -1279,18 +1279,34 @@ async def ordenar_repliegue_comandante(
 
     nomina = cargar_nomina()
     enviados = 0
+    reply_markup_repliegue = {
+        "keyboard": [
+            [{"text": "✅ CONFIRMAR REPLIEGUE", "request_location": True}]
+        ],
+        "resize_keyboard": True,
+        "one_time_keyboard": False,
+        "is_persistent": True,
+    }
     for p in nomina.get("personal", []):
         cid = p.get("chat_id")
         if not cid:
             continue
         texto_orden = (
             "🚨 ORDEN DE REPLIEGUE INMEDIATO — UTEE SUCRE\n"
-            f"Unidad: #{p.get('numero')} · {p.get('nombre')}\n"
-            f"📍 Punto de Encuentro: {orden.lat:.5f}, {orden.lng:.5f}\n"
+            f"Unidad: #{p.get('numero')} · {p.get('nombre')}\n\n"
+            f"Diríjase al Punto de Encuentro ({orden.lat:.5f}, {orden.lng:.5f}).\n"
             f"🗺️ Mapa: https://maps.google.com/?q={orden.lat:.6f},{orden.lng:.6f}\n\n"
-            "Envíe su ubicación en tiempo real (o ubicación actual) a este bot ahora."
+            "1️⃣ Pulse abajo '✅ CONFIRMAR REPLIEGUE' para enviar su ubicación inmediata.\n"
+            "2️⃣ En desplazamiento: clip (📎) → Ubicación → Tiempo real (1 h) y guarde el teléfono."
         )
-        res = await tg_api("sendMessage", {"chat_id": cid, "text": texto_orden})
+        res = await tg_api(
+            "sendMessage",
+            {
+                "chat_id": cid,
+                "text": texto_orden,
+                "reply_markup": reply_markup_repliegue,
+            },
+        )
         if res.get("ok"):
             enviados += 1
 
