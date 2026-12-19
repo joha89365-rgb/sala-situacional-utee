@@ -48,8 +48,32 @@ def cargar_nomina() -> Dict[str, Any]:
 
 
 def guardar_nomina(data: Dict[str, Any]) -> None:
-    data["personal"] = sorted(data.get("personal", []), key=lambda x: int(x["numero"]))
-    ARCHIVO_NOMINA.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    personal = data.get("personal", [])
+    if not isinstance(personal, list):
+        personal = []
+
+    def _num_seguro(item: Dict[str, Any], idx: int) -> int:
+        try:
+            n = int(item.get("numero", idx + 1))
+            return n if n >= 1 else idx + 1
+        except Exception:
+            return idx + 1
+
+    normalizados = []
+    for i, p in enumerate(personal):
+        if not isinstance(p, dict):
+            continue
+        copia = dict(p)
+        copia["numero"] = _num_seguro(copia, i)
+        normalizados.append(copia)
+
+    data["personal"] = sorted(normalizados, key=lambda x: int(x["numero"]))
+    tmp_path = ARCHIVO_NOMINA.with_suffix(".json.tmp")
+    tmp_path.write_text(
+        json.dumps(data, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    os.replace(tmp_path, ARCHIVO_NOMINA)
 
 
 def cargar_estado() -> Dict[str, Any]:
@@ -995,27 +1019,59 @@ async def actualizar_nomina_repliegue(
     sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
     if not sesion or sesion["rol"] != "creador":
         raise HTTPException(status_code=403, detail="La Nómina de Repliegue está reservada exclusivamente a la Creadora.")
+
     body = await request.json()
-    lista_entrante = body.get("nomina") if isinstance(body.get("nomina"), list) else (body.get("registros") or body.get("personal") or [])
+    lista_entrante = (
+        body.get("nomina")
+        if isinstance(body.get("nomina"), list)
+        else (body.get("registros") or body.get("personal") or [])
+    )
+
     actual = cargar_nomina()
-    prev_por_ced = {limpiar_cedula(p.get("cedula", "")): p for p in actual.get("personal", []) if limpiar_cedula(p.get("cedula", ""))}
+    personal_actual = actual.get("personal", []) if isinstance(actual.get("personal"), list) else []
+
+    if not lista_entrante and personal_actual and not bool(body.get("confirmar_vaciar")):
+        return {
+            "ok": True,
+            "nomina": personal_actual,
+            "registros": personal_actual,
+            "aviso": "Se conservó la nómina existente para evitar borrado accidental."
+        }
+
+    prev_por_ced = {
+        limpiar_cedula(p.get("cedula", "")): p
+        for p in personal_actual
+        if isinstance(p, dict) and limpiar_cedula(p.get("cedula", ""))
+    }
+    prev_por_num = {
+        str(p.get("numero")): p
+        for p in personal_actual
+        if isinstance(p, dict) and p.get("numero") is not None
+    }
 
     nueva_lista = []
     for idx, item in enumerate(lista_entrante, start=1):
         if not isinstance(item, dict):
             continue
         ced = limpiar_cedula(item.get("cedula", ""))
-        prev = prev_por_ced.get(ced, {})
-        num = int(item.get("numero") or idx)
+        try:
+            num = int(item.get("numero") or idx)
+            if num < 1:
+                num = idx
+        except Exception:
+            num = idx
+
+        prev = prev_por_ced.get(ced) or prev_por_num.get(str(num)) or {}
         chat_id_val = item.get("chat_id") if item.get("chat_id") not in (None, "") else prev.get("chat_id")
         try:
             if chat_id_val not in (None, ""):
                 chat_id_val = int(str(chat_id_val).strip())
         except ValueError:
             pass
+
         nueva_lista.append({
             "numero": num,
-            "cedula": ced,
+            "cedula": ced or limpiar_cedula(prev.get("cedula", "")),
             "nombre": str(item.get("nombre") or prev.get("nombre") or "").strip(),
             "grado": str(item.get("grado") or prev.get("grado") or "").strip(),
             "redi": str(item.get("redi") or item.get("unidad") or prev.get("redi") or "NIVEL CENTRAL").strip(),
@@ -1026,6 +1082,7 @@ async def actualizar_nomina_repliegue(
 
     if "vinculacion_abierta" in body:
         actual["vinculacion_abierta"] = bool(body["vinculacion_abierta"])
+
     actual["personal"] = nueva_lista
     guardar_nomina(actual)
     despertar_bot_si_requerido()
