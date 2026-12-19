@@ -1937,6 +1937,28 @@ PARCHE_PWA_INSTALABLE_UTEE_JS = r"""
 })();
 """
 
+@router_repliegue.post("/api/repliegue/nomina/vinculacion/{estado}")
+async def cambiar_estado_vinculacion_nomina(estado: int, request: Request):
+    abierta = estado == 1
+    ruta_estado = Path(__file__).resolve().parent / "vinculacion_estado.json"
+    ruta_estado.write_text(
+        json.dumps({"vinculacion_abierta": abierta}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return {"ok": True, "vinculacion_abierta": abierta}
+
+
+@router_repliegue.get("/api/repliegue/nomina/vinculacion")
+async def obtener_estado_vinculacion_nomina():
+    ruta_estado = Path(__file__).resolve().parent / "vinculacion_estado.json"
+    if ruta_estado.exists():
+        try:
+            data = json.loads(ruta_estado.read_text(encoding="utf-8"))
+            return {"ok": True, "vinculacion_abierta": bool(data.get("vinculacion_abierta"))}
+        except Exception:
+            pass
+    return {"ok": True, "vinculacion_abierta": False}
+
 if "PARCHE_UI_MAPA_REPLIEGUE_JS" in globals():
     PARCHE_UI_MAPA_REPLIEGUE_JS = PARCHE_UI_MAPA_REPLIEGUE_JS + "\n;\n" + PARCHE_PWA_INSTALABLE_UTEE_JS
 # === FIN MOTOR PWA APP INSTALABLE UTEE ===
