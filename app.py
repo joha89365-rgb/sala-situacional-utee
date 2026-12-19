@@ -8,6 +8,9 @@ import json
 import os
 import re
 import secrets
+import time
+import feedparser
+from fastapi import APIRouter
 from urllib.parse import urljoin
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -2746,9 +2749,7 @@ async def enviar_alerta_telegram(request: Request):
         if _es_duplicado_telegram(f"msg:{huella}"):
             return {"telegram_ok": True, "deduplicado": True}
 
-    # Se llama FUERA del lock de deduplicación porque despachar_mensaje_telegram ya usa TELEGRAM_LOCK
     return await despachar_mensaje_telegram(texto)
-
 
 @app.get("/api/probar-telegram")
 async def probar_telegram(request: Request):
@@ -3165,10 +3166,6 @@ async def iniciar_tareas_programadas_utee():
     asyncio.create_task(_bucle_cortes_diarios_telegram())
     asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
     asyncio.create_task(_iniciar_puente_sam_at_en_nube())
-
-import time
-import feedparser
-from fastapi import APIRouter
 
 rss_router = APIRouter()
 
