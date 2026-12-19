@@ -2928,22 +2928,22 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
     return manana.day == 1
 
 
-def _reiniciar_sistema_inicio_anio_hlv(ahora_ve: datetime) -> None:
-    fecha_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    _guardar_json_persistente(
-        ARCHIVO_COMPENDIO,
-        {"eventos": [], "meses_cerrados": [], "reinicio_anual_hlv": ahora_ve.isoformat()},
-        sync_gh=True,
-        msg=f"Reinicio anual automático {ahora_ve.year} ({fecha_utc})",
+    def _reiniciar_sistema_inicio_anio_hlv(ahora_ve: datetime) -> None:
+        fecha_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        _guardar_json_persistente(
+            ARCHIVO_COMPENDIO,
+            {"eventos": [], "meses_cerrados": [], "reinicio_anual_hlv": ahora_ve.isoformat()},
+            sync_gh=True,
+            msg=f"Reinicio anual automático {ahora_ve.year} ({fecha_utc})",
     )
     _guardar_json_persistente(ARCHIVO_VICTIMAS, [], sync_gh=True, msg=f"Reinicio víctimas {ahora_ve.year}")
     _guardar_json_persistente(ARCHIVO_WORKSITES, [], sync_gh=True, msg=f"Reinicio worksites {ahora_ve.year}")
 
 
-async def _bucle_cortes_diarios_telegram():
-    tz_ve = timezone(timedelta(hours=-4))
-    enviados_hoy = set()
-    reinicios_anio = set()
+    async def _bucle_cortes_diarios_telegram():
+        tz_ve = timezone(timedelta(hours=-4))
+        enviados_hoy = set()
+        reinicios_anio = set()
 
     while True:
         try:
@@ -3044,9 +3044,9 @@ async def _bucle_cortes_diarios_telegram():
         await asyncio.sleep(30)
 
     async def _bucle_cortes_diarios_telegram():
-    tz_ve = timezone(timedelta(hours=-4))
-    enviados_hoy = set()
-    reinicios_anio = set()
+        tz_ve = timezone(timedelta(hours=-4))
+                enviados_hoy = set()
+                reinicios_anio = set()
 
     while True:
         try:
@@ -3222,19 +3222,19 @@ async def _bucle_cortes_diarios_telegram():
 
 
 # --- PUENTE AUTOMÁTICO SAM-AT (TELETHON EN LA NUBE) ---
-async def _iniciar_puente_sam_at_en_nube():
-    tg_api_id = os.getenv("TG_API_ID", "").strip()
-    tg_api_hash = os.getenv("TG_API_HASH", "").strip()
-    tg_session = os.getenv("TG_STRING_SESSION", "").strip()
-    canal_destino = int(os.getenv("TELEGRAM_CHAT_ID", "-1004378764314"))
+    async def _iniciar_puente_sam_at_en_nube():
+        tg_api_id = os.getenv("TG_API_ID", "").strip()
+        tg_api_hash = os.getenv("TG_API_HASH", "").strip()
+        tg_session = os.getenv("TG_STRING_SESSION", "").strip()
+        canal_destino = int(os.getenv("TELEGRAM_CHAT_ID", "-1004378764314"))
 
 
 # --- PUENTE AUTOMÁTICO SAM-AT (TELETHON EN LA NUBE) ---
-async def _iniciar_puente_sam_at_en_nube():
-    tg_api_id = os.getenv("TG_API_ID", "").strip()
-    tg_api_hash = os.getenv("TG_API_HASH", "").strip()
-    tg_session = os.getenv("TG_STRING_SESSION", "").strip()
-    canal_destino = int(os.getenv("TELEGRAM_CHAT_ID", "-1004378764314"))
+    async def _iniciar_puente_sam_at_en_nube():
+        tg_api_id = os.getenv("TG_API_ID", "").strip()
+        tg_api_hash = os.getenv("TG_API_HASH", "").strip()
+        tg_session = os.getenv("TG_STRING_SESSION", "").strip()
+        canal_destino = int(os.getenv("TELEGRAM_CHAT_ID", "-1004378764314"))
 
     if not (tg_api_id and tg_api_hash and tg_session):
         print("[SAM-AT] Faltan variables TG_API_ID / TG_API_HASH / TG_STRING_SESSION. Puente desactivado.")
@@ -3285,34 +3285,34 @@ async def _iniciar_puente_sam_at_en_nube():
         print(f"[SAM-AT] Error en puente nube: {e}")
 
 
-@app.on_event("startup")
-async def iniciar_tareas_programadas_utee():
-    asyncio.create_task(_bucle_cortes_diarios_telegram())
-    asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
-    asyncio.create_task(_iniciar_puente_sam_at_en_nube())
+    @app.on_event("startup")
+    async def iniciar_tareas_programadas_utee():
+        asyncio.create_task(_bucle_cortes_diarios_telegram())
+        asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
+        asyncio.create_task(_iniciar_puente_sam_at_en_nube())
 
-rss_router = APIRouter()
+    rss_router = APIRouter()
 
-RSS_SOURCES = [
-    {
-        "nombre": "Prensa ES (Emergencias 24h)",
-        "categoria": "emergencia",
-        "url": "https://news.google.com/rss/search?q=(inundaci%C3%B3n+OR+inundaciones+OR+temporal+OR+desborde+OR+derrumbe+OR+evacuados)+when:1d&hl=es-419&gl=US&ceid=US:es-419",
-    },
-    {
-        "nombre": "Prensa EN (Global 24h)",
-        "categoria": "emergencia",
-        "url": "https://news.google.com/rss/search?q=(flood+OR+flooding+OR+landslide+OR+storm+OR+emergency)+when:1d&hl=en-US&gl=US&ceid=US:en",
-    },
-    {
-        "nombre": "ReliefWeb (ONU Desastres)",
-        "categoria": "emergencia",
-        "url": "https://reliefweb.int/disasters/rss.xml",
-    },
-    {
-        "nombre": "OMS / WHO Disease Outbreak News",
-        "categoria": "sanitario",
-        "url": "https://www.who.int/feeds/entity/csr/don/en/rss.xml",
+    RSS_SOURCES = [
+        {
+            "nombre": "Prensa ES (Emergencias 24h)",
+            "categoria": "emergencia",
+            "url": "https://news.google.com/rss/search?q=(inundaci%C3%B3n+OR+inundaciones+OR+temporal+OR+desborde+OR+derrumbe+OR+evacuados)+when:1d&hl=es-419&gl=US&ceid=US:es-419",
+        },
+        {
+            "nombre": "Prensa EN (Global 24h)",
+            "categoria": "emergencia",
+            "url": "https://news.google.com/rss/search?q=(flood+OR+flooding+OR+landslide+OR+storm+OR+emergency)+when:1d&hl=en-US&gl=US&ceid=US:en",
+        },
+        {
+            "nombre": "ReliefWeb (ONU Desastres)",
+            "categoria": "emergencia",
+            "url": "https://reliefweb.int/disasters/rss.xml",
+        },
+        {
+            "nombre": "OMS / WHO Disease Outbreak News",
+            "categoria": "sanitario",
+            "url": "https://www.who.int/feeds/entity/csr/don/en/rss.xml",
     },
     {
         "nombre": "Prensa ES (Brotes y Salud 24h)",
@@ -3326,11 +3326,11 @@ RSS_SOURCES = [
     },
 ]
 
-_rss_cache = {"timestamp": 0, "items": []}
-RSS_CACHE_TTL = 600
+    _rss_cache = {"timestamp": 0, "items": []}
+    RSS_CACHE_TTL = 600
 
-@rss_router.get("/api/alertas-rss")
-def obtener_alertas_rss(pais: str = "", categoria: str = ""):
+    @rss_router.get("/api/alertas-rss")
+    def obtener_alertas_rss(pais: str = "", categoria: str = ""):
     ahora = time.time()
     if ahora - _rss_cache["timestamp"] > RSS_CACHE_TTL or not _rss_cache["items"]:
         vistos = set()
@@ -3366,9 +3366,9 @@ def obtener_alertas_rss(pais: str = "", categoria: str = ""):
         resultados = [i for i in resultados if p in i["titulo"].lower()]
     return {"total": len(resultados), "items": resultados}
 
-app.include_router(rss_router)
+    app.include_router(rss_router)
     
-if __name__ == "__main__":
-    import uvicorn
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))
-    uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
+    if __name__ == "__main__":
+        import uvicorn
+        os.chdir(os.path.dirname(os.path.abspath(__file__)))
+        uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
