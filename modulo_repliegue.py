@@ -211,30 +211,6 @@ def guardar_nomina(data: Dict[str, Any]) -> None:
         except RuntimeError:
             _subir_nomina_a_gist_sync(texto_json)
 
-    def _num_seguro(item: Dict[str, Any], idx: int) -> int:
-        try:
-            n = int(item.get("numero", idx + 1))
-            return n if n >= 1 else idx + 1
-        except Exception:
-            return idx + 1
-
-    normalizados = []
-    for i, p in enumerate(personal):
-        if not isinstance(p, dict):
-            continue
-        copia = dict(p)
-        copia["numero"] = _num_seguro(copia, i)
-        normalizados.append(copia)
-
-    data["personal"] = sorted(normalizados, key=lambda x: int(x["numero"]))
-    tmp_path = ARCHIVO_NOMINA.with_suffix(".json.tmp")
-    tmp_path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    os.replace(tmp_path, ARCHIVO_NOMINA)
-
-
 def cargar_estado() -> Dict[str, Any]:
     if ARCHIVO_ESTADO.exists():
         try:
