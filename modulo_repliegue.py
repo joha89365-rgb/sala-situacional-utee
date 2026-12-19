@@ -1937,7 +1937,7 @@ PARCHE_PWA_INSTALABLE_UTEE_JS = r"""
 })();
 """
 
-@router_repliegue.post("/api/repliegue/nomina/vinculacion/{estado}")
+@router_repliegue.post("/nomina/vinculacion/{estado}")
 async def cambiar_estado_vinculacion_nomina(estado: int, request: Request):
     abierta = estado == 1
     ruta_estado = Path(__file__).resolve().parent / "vinculacion_estado.json"
@@ -1948,7 +1948,7 @@ async def cambiar_estado_vinculacion_nomina(estado: int, request: Request):
     return {"ok": True, "vinculacion_abierta": abierta}
 
 
-@router_repliegue.get("/api/repliegue/nomina/vinculacion")
+@router_repliegue.get("/nomina/vinculacion")
 async def obtener_estado_vinculacion_nomina():
     ruta_estado = Path(__file__).resolve().parent / "vinculacion_estado.json"
     if ruta_estado.exists():
