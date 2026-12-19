@@ -2705,6 +2705,9 @@ async def registrar_victima_insarag(request: Request):
     _guardar_json_persistente(ARCHIVO_VICTIMAS, victimas[:1000], sync_gh=True)
     return {"ok": True, "ficha": ficha}
 
+import time
+
+_TG_DEDUP_LOCK = asyncio.Lock()
 _TG_DEDUP_CACHE: dict[str, float] = {}
 _TG_DEDUP_TTL_SEG = 900  # 15 minutos
 
@@ -2726,6 +2729,7 @@ def _es_duplicado_telegram(clave: str, ttl_seg: int = _TG_DEDUP_TTL_SEG) -> bool
     _TG_DEDUP_CACHE[clave] = ahora + ttl_seg
     return False
 
+
 @app.post("/api/alerta-telegram")
 async def enviar_alerta_telegram(request: Request):
     try:
@@ -2738,10 +2742,12 @@ async def enviar_alerta_telegram(request: Request):
         return JSONResponse({"telegram_ok": False, "error": "Mensaje vacío"}, status_code=400)
 
     huella = _huella_telegram_texto(texto)
-    async with TELEGRAM_LOCK:
+    async with _TG_DEDUP_LOCK:
         if _es_duplicado_telegram(f"msg:{huella}"):
             return {"telegram_ok": True, "deduplicado": True}
-        return await despachar_mensaje_telegram(texto)
+
+    # Se llama FUERA del lock de deduplicación porque despachar_mensaje_telegram ya usa TELEGRAM_LOCK
+    return await despachar_mensaje_telegram(texto)
 
 
 @app.get("/api/probar-telegram")
