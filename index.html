@@ -7122,7 +7122,7 @@ if (!coords) {
                 return false;
             }
             const txt = (b.textContent || "").trim();
-            return /ordenar\s+repliegue|finalizar\s+repliegue|n[oó]mina\s+repliegue|volver\s+a\s+mapa\s+de\s+eventos/i.test(txt);
+            return false;
         });
 
         scriptExternoPresente = Boolean(tieneFuncionExterna || tieneControlesExternos);
@@ -7276,10 +7276,10 @@ if (!coords) {
 
     function insertarSelectorEnCabeceraMapa() {
         if (detectarScriptRepliegueExterno()) {
-            document.getElementById("switchModoMapaRepliegueBox")?.remove();
-            aplicarPrioridadesBotonesRepliegue();
-            return;
-        }
+    document.getElementById("switchModoMapaRepliegueBox")?.remove();
+    aplicarPrioridadesBotonesRepliegue();
+    return;
+}
 
         const btnCentrar = document.querySelector('button[onclick*="volverMapaAVenezuela"]');
         const barraDerecha = btnCentrar?.parentElement;
