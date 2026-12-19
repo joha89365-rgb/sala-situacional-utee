@@ -10,4 +10,3 @@ python-multipart
 aiofiles
 openpyxl>=3.1.2
 telethon
-pip install feedparser
