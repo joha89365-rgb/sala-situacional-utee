@@ -2813,8 +2813,7 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
             print(f"[EXCEPCIÓN TELEGRAM DOCUMENTO] {exc}")
             return {"telegram_ok": False, "error": str(exc), "detail": str(exc)}
 
-
-@app.post("/api/mapa-incendios-telegram")
+    @app.post("/api/mapa-incendios-telegram")
 async def api_mapa_incendios_telegram(forzar: bool = True):
     return await verificar_y_enviar_mapa_inameh(forzar=forzar)
 
@@ -2825,7 +2824,7 @@ async def enviar_compendio_telegram_archivo(request: Request):
         payload = await request.json()
     except Exception:
         return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
-
+        
     periodo = str(payload.get("periodo") or "mensual").lower().strip()
     ambito = str(payload.get("ambito") or "TODOS").upper().strip()
     filas_front = payload.get("filas") if isinstance(payload.get("filas"), list) else []
