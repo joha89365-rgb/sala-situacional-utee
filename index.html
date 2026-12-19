@@ -10474,5 +10474,39 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   });
 })();
 </script>
+        <script id="uteeAutoRefreshRSS">
+(function () {
+  if (window._uteeAutoRefreshRSSActivo) return;
+  window._uteeAutoRefreshRSSActivo = true;
+
+  const INTERVALO_RSS_MS = 10 * 60 * 1000; // 10 minutos (alineado con RSS_CACHE_TTL)
+
+  setInterval(() => {
+    // Evita llamadas innecesarias si la pestaña está oculta
+    if (document.hidden) return;
+    if (typeof window.cargarAlertasRSSGlobal === "function") {
+      window.cargarAlertasRSSGlobal();
+    }
+  }, INTERVALO_RSS_MS);
+
+  // Al volver a la pestaña, refresca solo si han pasado >= 10 min desde la última carga
+  let ultimaCargaMs = Date.now();
+  const _origCarga = window.cargarAlertasRSSGlobal;
+  if (typeof _origCarga === "function") {
+    window.cargarAlertasRSSGlobal = function () {
+      ultimaCargaMs = Date.now();
+      return _origCarga.apply(this, arguments);
+    };
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && Date.now() - ultimaCargaMs >= INTERVALO_RSS_MS) {
+      if (typeof window.cargarAlertasRSSGlobal === "function") {
+        window.cargarAlertasRSSGlobal();
+      }
+    }
+  });
+})();
+</script>
 </body>
 </html>
