@@ -7207,14 +7207,61 @@ if (!coords) {
         }
     }
 
-    window.activarModoMapaUTEE = function(modo) {
+    window.ordenarRepliegueDesdeMapaUTEE = async function () {
         const perm = permisosRepliegueActuales();
-        if (modo === "repliegue" && !perm.puedeVerMapaRepliegue) {
-            alert("⛔ Acceso restringido: El Mapa de Repliegue está reservado para Nivel Central y Sala Situacional.");
+        if (!perm.puedeOrdenarYFinalizar) {
+            alert("⛔ Exclusivo para Comandante y Creadora del Sistema.");
             return;
         }
-        modoRepliegueActivo = (modo === "repliegue");
-        sincronizarCapasSegunModo();
+        const m = obtenerInstanciaMapa();
+        const centro = m ? m.getCenter() : { lat: 10.1750, lng: -67.5520 };
+        const entrada = prompt(
+            "Ingrese coordenadas del Punto de Encuentro (lat, lng):\n(Se usará el centro actual del mapa por defecto)",
+            `${centro.lat.toFixed(5)}, ${centro.lng.toFixed(5)}`
+        );
+        if (!entrada) return;
+        const partes = entrada.split(",").map(x => parseFloat(x.trim()));
+        if (partes.length < 2 || !Number.isFinite(partes[0]) || !Number.isFinite(partes[1])) {
+            alert("Coordenadas inválidas. Use el formato: latitud, longitud");
+            return;
+        }
+        try {
+            const res = await fetch("/api/repliegue/ordenar", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ lat: partes[0], lng: partes[1], precision_m: 15.0 })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) {
+                alert(data.detail || data.error || `Error HTTP ${res.status}`);
+                return;
+            }
+            alert(`✅ ORDEN DE REPLIEGUE ENVIADA.\nNotificados por Telegram: ${data.notificados ?? 0}`);
+            window.activarModoMapaUTEE("repliegue");
+        } catch (err) {
+            alert("Error al ordenar repliegue: " + err.message);
+        }
+    };
+
+    window.finalizarRepliegueDesdeMapaUTEE = async function () {
+        const perm = permisosRepliegueActuales();
+        if (!perm.puedeOrdenarYFinalizar) {
+            alert("⛔ Exclusivo para Comandante y Creadora del Sistema.");
+            return;
+        }
+        if (!confirm("¿Finalizar la maniobra de repliegue actual?")) return;
+        try {
+            const res = await fetch("/api/repliegue/finalizar", { method: "POST" });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) {
+                alert(data.detail || data.error || `Error HTTP ${res.status}`);
+                return;
+            }
+            alert("✅ Repliegue finalizado.");
+            window.activarModoMapaUTEE("eventos");
+        } catch (err) {
+            alert("Error al finalizar repliegue: " + err.message);
+        }
     };
 
     function insertarSelectorEnCabeceraMapa() {
@@ -7240,6 +7287,12 @@ if (!coords) {
             `</button>` +
             `<button type="button" id="btnNominaMapaUtee" class="btn-modo-mapa-utee" style="border-color:#ffab00;color:#fde047;" onclick="window.abrirNominaRepliegueUTEE()">` +
                 `<i class="fas fa-users-cog"></i> Nómina Repliegue` +
+            `</button>`;
+        `<button type="button" id="btnOrdenarRepliegueUtee" class="btn-modo-mapa-utee" style="border-color:#ef4444;color:#fecaca;background:rgba(239,68,68,0.18);" onclick="window.ordenarRepliegueDesdeMapaUTEE()">` +
+                `<i class="fas fa-bullhorn"></i> Ordenar Repliegue` +
+            `</button>` +
+            `<button type="button" id="btnFinalizarRepliegueUtee" class="btn-modo-mapa-utee" style="border-color:#22c55e;color:#bbf7d0;background:rgba(34,197,94,0.16);" onclick="window.finalizarRepliegueDesdeMapaUTEE()">` +
+                `<i class="fas fa-flag-checkered"></i> Finalizar Repliegue` +
             `</button>`;
         barraDerecha.insertBefore(box, barraDerecha.firstChild);
         aplicarPrioridadesBotonesRepliegue();
