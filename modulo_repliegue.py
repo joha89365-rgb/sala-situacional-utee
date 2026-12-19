@@ -38,19 +38,178 @@ _tarea_bot: Optional[asyncio.Task] = None
 # ==============================================================================
 # PERSISTENCIA AISLADA (NÓMINA DESDE EL N° 1 Y ESTADO TÁCTICO)
 # ==============================================================================
+GIST_TOKEN_NOMINA = (os.getenv("GITHUB_GIST_TOKEN") or os.getenv("GITHUB_TOKEN") or "").strip()
+GIST_FILENAME_NOMINA = "utee_repliegue_nomina_backup.json"
+GIST_DESC_NOMINA = "UTEE_REPLIEGUE_NOMINA_PERSISTENTE"
+_GIST_ID_CACHE: Optional[str] = os.getenv("GITHUB_GIST_ID", "").strip() or None
+_NOMINA_HIDRATADA_DESDE_NUBE = False
+
+
+def _buscar_o_crear_gist_nomina_sync(contenido_inicial: Optional[str] = None) -> Optional[str]:
+    global _GIST_ID_CACHE
+    if not GIST_TOKEN_NOMINA:
+        return None
+    if _GIST_ID_CACHE:
+        return _GIST_ID_CACHE
+
+    headers = {
+        "Authorization": f"Bearer {GIST_TOKEN_NOMINA}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "UTEE-SalaSituacional/1.0",
+        "Content-Type": "application/json",
+    }
+    try:
+        req = urllib.request.Request("https://api.github.com/gists?per_page=50", headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            gists = json.loads(resp.read().decode("utf-8"))
+            for g in gists:
+                if GIST_FILENAME_NOMINA in (g.get("files") or {}) or g.get("description") == GIST_DESC_NOMINA:
+                    _GIST_ID_CACHE = g.get("id")
+                    return _GIST_ID_CACHE
+    except Exception as e:
+        print(f"[Gist Buscar Nómina] {e}")
+
+    if contenido_inicial is not None:
+        try:
+            body = json.dumps({
+                "description": GIST_DESC_NOMINA,
+                "public": False,
+                "files": {GIST_FILENAME_NOMINA: {"content": contenido_inicial}},
+            }).encode("utf-8")
+            req_post = urllib.request.Request("https://api.github.com/gists", data=body, headers=headers, method="POST")
+            with urllib.request.urlopen(req_post, timeout=12) as resp:
+                creado = json.loads(resp.read().decode("utf-8"))
+                _GIST_ID_CACHE = creado.get("id")
+                print(f"[Gist Nómina Creado] ID: {_GIST_ID_CACHE}")
+                return _GIST_ID_CACHE
+        except Exception as e:
+            print(f"[Gist Crear Nómina] {e}")
+
+    return None
+
+
+def _leer_nomina_desde_gist_sync() -> Optional[Dict[str, Any]]:
+    gist_id = _buscar_o_crear_gist_nomina_sync(None)
+    if not gist_id:
+        return None
+    headers = {
+        "Authorization": f"Bearer {GIST_TOKEN_NOMINA}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "UTEE-SalaSituacional/1.0",
+    }
+    try:
+        req = urllib.request.Request(f"https://api.github.com/gists/{gist_id}", headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            info = json.loads(resp.read().decode("utf-8"))
+            archivo = (info.get("files") or {}).get(GIST_FILENAME_NOMINA) or {}
+            raw = archivo.get("content")
+            if raw:
+                datos = json.loads(raw)
+                if isinstance(datos, dict) and isinstance(datos.get("personal"), list):
+                    return datos
+    except Exception as e:
+        print(f"[Gist Leer Nómina] {e}")
+    return None
+
+
+def _subir_nomina_a_gist_sync(texto_json: str) -> None:
+    if not GIST_TOKEN_NOMINA:
+        return
+    gist_id = _buscar_o_crear_gist_nomina_sync(texto_json)
+    if not gist_id:
+        return
+    headers = {
+        "Authorization": f"Bearer {GIST_TOKEN_NOMINA}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "UTEE-SalaSituacional/1.0",
+        "Content-Type": "application/json",
+    }
+    try:
+        body = json.dumps({
+            "description": GIST_DESC_NOMINA,
+            "files": {GIST_FILENAME_NOMINA: {"content": texto_json}},
+        }).encode("utf-8")
+        req = urllib.request.Request(f"https://api.github.com/gists/{gist_id}", data=body, headers=headers, method="PATCH")
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            resp.read()
+    except Exception as e:
+        print(f"[Gist Guardar Nómina] {e}")
+
+
 def cargar_nomina() -> Dict[str, Any]:
+    global _NOMINA_HIDRATADA_DESDE_NUBE
+    local_data = {"vinculacion_abierta": False, "last_update_id": 0, "personal": []}
     if ARCHIVO_NOMINA.exists():
         try:
-            return json.loads(ARCHIVO_NOMINA.read_text(encoding="utf-8"))
+            local_data = json.loads(ARCHIVO_NOMINA.read_text(encoding="utf-8"))
         except Exception:
             pass
-    return {"vinculacion_abierta": False, "last_update_id": 0, "personal": []}
+
+    # Al arrancar Render, fusiona automáticamente los chat_id respaldados en el Gist secreto
+    if not _NOMINA_HIDRATADA_DESDE_NUBE and GIST_TOKEN_NOMINA:
+        _NOMINA_HIDRATADA_DESDE_NUBE = True
+        remota = _leer_nomina_desde_gist_sync()
+        if remota and isinstance(remota.get("personal"), list):
+            # Si la nube tiene más registros o vínculos, combinamos sin perder ningún chat_id
+            rem_por_ced = {
+                "".join(c for c in str(p.get("cedula", "")) if c.isdigit()): p
+                for p in remota["personal"] if isinstance(p, dict)
+            }
+            rem_por_num = {str(p.get("numero")): p for p in remota["personal"] if isinstance(p, dict)}
+
+            base_lista = local_data.get("personal") if local_data.get("personal") else remota["personal"]
+            fusion = []
+            vistos_num = set()
+            for item in base_lista:
+                if not isinstance(item, dict):
+                    continue
+                ced_k = "".join(c for c in str(item.get("cedula", "")) if c.isdigit())
+                num_k = str(item.get("numero", ""))
+                r_item = rem_por_ced.get(ced_k) or rem_por_num.get(num_k) or {}
+                copia = {**r_item, **item}
+                if not copia.get("chat_id") and r_item.get("chat_id"):
+                    copia["chat_id"] = r_item["chat_id"]
+                fusion.append(copia)
+                vistos_num.add(str(copia.get("numero")))
+
+            for r_item in remota["personal"]:
+                if isinstance(r_item, dict) and str(r_item.get("numero")) not in vistos_num:
+                    fusion.append(r_item)
+
+            local_data["personal"] = sorted(fusion, key=lambda x: int(x.get("numero", 9999)))
+            local_data["vinculacion_abierta"] = bool(
+                remota.get("vinculacion_abierta", local_data.get("vinculacion_abierta", False))
+            )
+            local_data["last_update_id"] = max(
+                int(local_data.get("last_update_id") or 0),
+                int(remota.get("last_update_id") or 0),
+            )
+            ARCHIVO_NOMINA.write_text(json.dumps(local_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return local_data
 
 
 def guardar_nomina(data: Dict[str, Any]) -> None:
-    personal = data.get("personal", [])
-    if not isinstance(personal, list):
-        personal = []
+    personal = [p for p in data.get("personal", []) if isinstance(p, dict)]
+    for i, p in enumerate(personal, start=1):
+        try:
+            p["numero"] = int(p.get("numero") or i)
+        except Exception:
+            p["numero"] = i
+    data["personal"] = sorted(personal, key=lambda x: int(x["numero"]))
+
+    texto_json = json.dumps(data, ensure_ascii=False, indent=2)
+    tmp_path = ARCHIVO_NOMINA.with_suffix(".json.tmp")
+    tmp_path.write_text(texto_json, encoding="utf-8")
+    os.replace(tmp_path, ARCHIVO_NOMINA)
+
+    # Respaldo automático en segundo plano hacia el Gist secreto (sin bloquear ni reiniciar Render)
+    if GIST_TOKEN_NOMINA:
+        try:
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, _subir_nomina_a_gist_sync, texto_json)
+        except RuntimeError:
+            _subir_nomina_a_gist_sync(texto_json)
 
     def _num_seguro(item: Dict[str, Any], idx: int) -> int:
         try:
