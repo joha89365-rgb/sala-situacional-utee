@@ -73,20 +73,6 @@
       "hora": "18:00"
     },
     {
-      "id": "gq_emsc_20261210_0000293",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 4.6",
-      "titulo": "Sismo M 4.6",
-      "ubicacion": "Venezuela • Estado La Guaira",
-      "ambito": "Nacional",
-      "fuente": "Monitoreo Oficial VE",
-      "coordenadas": "",
-      "timestampMs": 1796940032923,
-      "fechaISO": "2026-12-10",
-      "hora": "18:00"
-    },
-    {
       "id": "ev_1796938838955_0",
       "nivel": "AMARILLA",
       "categoria": "SISMO",
