@@ -7207,6 +7207,16 @@ if (!coords) {
         }
     }
 
+    window.activarModoMapaUTEE = function (modo) {
+        const perm = permisosRepliegueActuales();
+        if (modo === "repliegue" && !perm.puedeVerMapaRepliegue) {
+            alert("⛔ Acceso restringido: El Mapa de Repliegue está reservado para Nivel Central y Sala Situacional.");
+            return;
+        }
+        modoRepliegueActivo = (modo === "repliegue");
+        sincronizarCapasSegunModo();
+    };
+
     window.ordenarRepliegueDesdeMapaUTEE = async function () {
         const perm = permisosRepliegueActuales();
         if (!perm.puedeOrdenarYFinalizar) {
@@ -7287,7 +7297,7 @@ if (!coords) {
             `</button>` +
             `<button type="button" id="btnNominaMapaUtee" class="btn-modo-mapa-utee" style="border-color:#ffab00;color:#fde047;" onclick="window.abrirNominaRepliegueUTEE()">` +
                 `<i class="fas fa-users-cog"></i> Nómina Repliegue` +
-            `</button>`;
+            `</button>`+
         `<button type="button" id="btnOrdenarRepliegueUtee" class="btn-modo-mapa-utee" style="border-color:#ef4444;color:#fecaca;background:rgba(239,68,68,0.18);" onclick="window.ordenarRepliegueDesdeMapaUTEE()">` +
                 `<i class="fas fa-bullhorn"></i> Ordenar Repliegue` +
             `</button>` +
