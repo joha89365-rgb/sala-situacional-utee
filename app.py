@@ -3135,6 +3135,87 @@ async def iniciar_tareas_programadas_utee():
     asyncio.create_task(_bucle_cortes_diarios_telegram())
     asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
     asyncio.create_task(_iniciar_puente_sam_at_en_nube())
+
+import time
+import feedparser
+from fastapi import APIRouter
+
+rss_router = APIRouter()
+
+RSS_SOURCES = [
+    {
+        "nombre": "Prensa ES (Emergencias 24h)",
+        "categoria": "emergencia",
+        "url": "https://news.google.com/rss/search?q=(inundaci%C3%B3n+OR+inundaciones+OR+temporal+OR+desborde+OR+derrumbe+OR+evacuados)+when:1d&hl=es-419&gl=US&ceid=US:es-419",
+    },
+    {
+        "nombre": "Prensa EN (Global 24h)",
+        "categoria": "emergencia",
+        "url": "https://news.google.com/rss/search?q=(flood+OR+flooding+OR+landslide+OR+storm+OR+emergency)+when:1d&hl=en-US&gl=US&ceid=US:en",
+    },
+    {
+        "nombre": "ReliefWeb (ONU Desastres)",
+        "categoria": "emergencia",
+        "url": "https://reliefweb.int/disasters/rss.xml",
+    },
+    {
+        "nombre": "OMS / WHO Disease Outbreak News",
+        "categoria": "sanitario",
+        "url": "https://www.who.int/feeds/entity/csr/don/en/rss.xml",
+    },
+    {
+        "nombre": "Prensa ES (Brotes y Salud 24h)",
+        "categoria": "sanitario",
+        "url": "https://news.google.com/rss/search?q=(brote+OR+epidemia+OR+dengue+OR+leptospirosis+OR+c%C3%B3lera+OR+%22viruela+s%C3%ADmica%22+OR+mpox)+when:1d&hl=es-419&gl=US&ceid=US:es-419",
+    },
+    {
+        "nombre": "Prensa EN (Outbreaks 24h)",
+        "categoria": "sanitario",
+        "url": "https://news.google.com/rss/search?q=(outbreak+OR+epidemic+OR+WHO+OR+PAHO+OR+cholera+OR+mpox)+when:1d&hl=en-US&gl=US&ceid=US:en",
+    },
+]
+
+_rss_cache = {"timestamp": 0, "items": []}
+RSS_CACHE_TTL = 600
+
+@rss_router.get("/api/alertas-rss")
+def obtener_alertas_rss(pais: str = "", categoria: str = ""):
+    ahora = time.time()
+    if ahora - _rss_cache["timestamp"] > RSS_CACHE_TTL or not _rss_cache["items"]:
+        vistos = set()
+        items = []
+        for src in RSS_SOURCES:
+            try:
+                feed = feedparser.parse(src["url"])
+                for entry in feed.entries[:25]:
+                    titulo = getattr(entry, "title", "").strip()
+                    enlace = getattr(entry, "link", "").strip()
+                    if not titulo or enlace in vistos:
+                        continue
+                    vistos.add(enlace)
+                    items.append({
+                        "fuente": src["nombre"],
+                        "categoria": src.get("categoria", "emergencia"),
+                        "titulo": titulo,
+                        "enlace": enlace,
+                        "fecha": getattr(entry, "published", ""),
+                        "ambito": "internacional",
+                    })
+            except Exception as e:
+                print(f"Error leyendo RSS {src['nombre']}: {e}")
+        _rss_cache["items"] = items
+        _rss_cache["timestamp"] = ahora
+
+    resultados = _rss_cache["items"]
+    if categoria:
+        cat = categoria.strip().lower()
+        resultados = [i for i in resultados if i.get("categoria", "").lower() == cat]
+    if pais:
+        p = pais.strip().lower()
+        resultados = [i for i in resultados if p in i["titulo"].lower()]
+    return {"total": len(resultados), "items": resultados}
+
+app.include_router(rss_router)
     
 if __name__ == "__main__":
     import uvicorn
