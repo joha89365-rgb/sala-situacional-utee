@@ -2204,3 +2204,4 @@ async def obtener_estado_vinculacion_nomina():
 if "PARCHE_UI_MAPA_REPLIEGUE_JS" in globals():
     PARCHE_UI_MAPA_REPLIEGUE_JS = PARCHE_UI_MAPA_REPLIEGUE_JS + "\n;\n" + PARCHE_PWA_INSTALABLE_UTEE_JS
 # === FIN MOTOR PWA APP INSTALABLE UTEE ===
+
