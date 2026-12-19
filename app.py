@@ -2771,60 +2771,43 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
         return {"telegram_ok": False, "error": "Configure TELEGRAM_TOKEN y TELEGRAM_CHAT_ID"}
 
     url_doc = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
+    files = {
+        "document": (
+            nombre_archivo,
+            contenido_bytes,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+    }
+
     async with TELEGRAM_LOCK:
         try:
             async with httpx.AsyncClient(timeout=30.0) as client:
                 resp = await client.post(
                     url_doc,
                     data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020]},
-                    files={
-                        "document": (
-                            nombre_archivo,
-                            contenido_bytes,
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        )
-                    },
+                    files=files,
                 )
                 data = resp.json() if resp.content else {}
 
-        if resp.status_code == 429:
+                if resp.status_code == 429:
                     espera = float(data.get("parameters", {}).get("retry_after", 3))
                     await asyncio.sleep(min(espera, 6.0))
                     resp = await client.post(
                         url_doc,
                         data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020]},
-                        files={
-                            "document": (
-                                nombre_archivo,
-                                contenido_bytes,
-                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            )
-                        },
+                        files=files,
                     )
                     data = resp.json() if resp.content else {}
 
-       if resp.status_code == 200 and data.get("ok", False):
-           return {"telegram_ok": True, "status": 200}
+                if resp.status_code == 200 and data.get("ok", False):
+                    return {"telegram_ok": True, "status": 200}
 
-       motivo = data.get("description") or f"HTTP {resp.status_code}"
-       print(f"[ERROR TELEGRAM DOCUMENTO] {resp.status_code}: {motivo}")
-       return {"telegram_ok": False, "status": resp.status_code, "error": motivo, "detail": motivo}
+                motivo = data.get("description") or f"HTTP {resp.status_code}"
+                print(f"[ERROR TELEGRAM DOCUMENTO] {resp.status_code}: {motivo}")
+                return {"telegram_ok": False, "status": resp.status_code, "error": motivo, "detail": motivo}
         except Exception as exc:
-
             print(f"[EXCEPCIÓN TELEGRAM DOCUMENTO] {exc}")
             return {"telegram_ok": False, "error": str(exc), "detail": str(exc)}
-
-    @app.post("/api/mapa-incendios-telegram")
-async def api_mapa_incendios_telegram(forzar: bool = True):
-    return await verificar_y_enviar_mapa_inameh(forzar=forzar)
-
-
-@app.post("/api/compendio-telegram-archivo")
-async def enviar_compendio_telegram_archivo(request: Request):
-    try:
-        payload = await request.json()
-    except Exception:
-        return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
         
     periodo = str(payload.get("periodo") or "mensual").lower().strip()
     ambito = str(payload.get("ambito") or "TODOS").upper().strip()
