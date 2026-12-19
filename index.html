@@ -7217,40 +7217,128 @@ if (!coords) {
         sincronizarCapasSegunModo();
     };
 
-    window.ordenarRepliegueDesdeMapaUTEE = async function () {
-        const perm = permisosRepliegueActuales();
-        if (!perm.puedeOrdenarYFinalizar) {
-            alert("⛔ Exclusivo para Comandante y Creadora del Sistema.");
-            return;
-        }
-        const m = obtenerInstanciaMapa();
-        const centro = m ? m.getCenter() : { lat: 10.1750, lng: -67.5520 };
-        const entrada = prompt(
-            "Ingrese coordenadas del Punto de Encuentro (lat, lng):\n(Se usará el centro actual del mapa por defecto)",
-            `${centro.lat.toFixed(5)}, ${centro.lng.toFixed(5)}`
-        );
-        if (!entrada) return;
-        const partes = entrada.split(",").map(x => parseFloat(x.trim()));
-        if (partes.length < 2 || !Number.isFinite(partes[0]) || !Number.isFinite(partes[1])) {
-            alert("Coordenadas inválidas. Use el formato: latitud, longitud");
-            return;
-        }
+    let _marcadorPuntoEncuentroCmdte = null;
+
+    async function _enviarOrdenRepliegueCoordenadas(lat, lng, precision_m = 15.0) {
         try {
             const res = await fetch("/api/repliegue/ordenar", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ lat: partes[0], lng: partes[1], precision_m: 15.0 })
+                body: JSON.stringify({ lat, lng, precision_m })
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.ok) {
                 alert(data.detail || data.error || `Error HTTP ${res.status}`);
                 return;
             }
-            alert(`✅ ORDEN DE REPLIEGUE ENVIADA.\nNotificados por Telegram: ${data.notificados ?? 0}`);
+            const m = obtenerInstanciaMapa();
+            if (m && typeof L !== "undefined") {
+                if (_marcadorPuntoEncuentroCmdte) {
+                    try { m.removeLayer(_marcadorPuntoEncuentroCmdte); } catch (_) {}
+                }
+                _marcadorPuntoEncuentroCmdte = L.marker([lat, lng], {
+                    esRepliegue: true,
+                    icon: L.divIcon({
+                        className: "pe-pin",
+                        html: `<div style="background:#ef4444;color:#fff;border:2px solid #fff;border-radius:999px;padding:4px 8px;font-weight:900;font-size:11px;white-space:nowrap;box-shadow:0 0 12px #ef4444;">📍 PE</div>`,
+                        iconSize: [52, 26],
+                        iconAnchor: [26, 13]
+                    })
+                }).addTo(m);
+                _marcadorPuntoEncuentroCmdte._esRepliegue = true;
+                _marcadorPuntoEncuentroCmdte.bindPopup(
+                    `<b>📍 Punto de Encuentro (Repliegue)</b><br>Lat: ${lat.toFixed(5)}<br>Lng: ${lng.toFixed(5)}<br>Precisión: ±${Math.round(precision_m)} m`
+                ).openPopup();
+                m.flyTo([lat, lng], 13, { duration: 0.8 });
+            }
+            alert(`✅ ORDEN DE REPLIEGUE ENVIADA.\nPunto: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nNotificados por Telegram: ${data.notificados ?? 0}`);
             window.activarModoMapaUTEE("repliegue");
         } catch (err) {
             alert("Error al ordenar repliegue: " + err.message);
         }
+    }
+
+    window.ordenarRepliegueDesdeMapaUTEE = function () {
+        const perm = permisosRepliegueActuales();
+        if (!perm.puedeOrdenarYFinalizar) {
+            alert("⛔ Exclusivo para Comandante y Creadora del Sistema.");
+            return;
+        }
+        document.getElementById("modalSelectorPuntoRepliegueUtee")?.remove();
+
+        const modal = document.createElement("div");
+        modal.id = "modalSelectorPuntoRepliegueUtee";
+        modal.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:2147483200;display:flex;align-items:center;justify-content:center;padding:16px;";
+        modal.innerHTML = `
+            <div style="background:#0d1424;border:1px solid #243b63;border-radius:12px;width:100%;max-width:390px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,0.85);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                    <strong style="color:#fde047;font-size:0.88rem;">📍 Fijar Punto de Encuentro</strong>
+                    <button type="button" id="btnCerrarSelPe" style="background:#1e293b;color:#fff;border:none;border-radius:6px;padding:3px 9px;cursor:pointer;">✕</button>
+                </div>
+                <p style="font-size:0.75rem;color:#cbd5e1;margin-bottom:12px;">Elige cómo deseas posicionar el Punto de Encuentro para ordenar el repliegue:</p>
+                <div style="display:flex;flex-direction:column;gap:8px;">
+                    <button type="button" id="btnPeUsarGps" class="btn-action" style="background:#166534;border-color:#22c55e;">
+                        <i class="fas fa-location-crosshairs"></i> Usar mi GPS actual
+                    </button>
+                    <button type="button" id="btnPeTocarMapa" class="btn-action" style="background:#1d4ed8;border-color:#60a5fa;">
+                        <i class="fas fa-map-pin"></i> Tocar un punto en el mapa
+                    </button>
+                </div>
+            </div>`;
+        document.body.appendChild(modal);
+
+        document.getElementById("btnCerrarSelPe").onclick = () => modal.remove();
+
+        document.getElementById("btnPeUsarGps").onclick = () => {
+            if (!navigator.geolocation) {
+                alert("Tu navegador no soporta GPS.");
+                return;
+            }
+            const btn = document.getElementById("btnPeUsarGps");
+            btn.disabled = true;
+            btn.textContent = "Obteniendo GPS...";
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    modal.remove();
+                    _enviarOrdenRepliegueCoordenadas(
+                        pos.coords.latitude,
+                        pos.coords.longitude,
+                        pos.coords.accuracy || 15
+                    );
+                },
+                (err) => {
+                    btn.disabled = false;
+                    btn.innerHTML = `<i class="fas fa-location-crosshairs"></i> Usar mi GPS actual`;
+                    alert("No se pudo obtener el GPS: " + (err.message || "Verifica el permiso de ubicación."));
+                },
+                { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+            );
+        };
+
+        document.getElementById("btnPeTocarMapa").onclick = () => {
+            modal.remove();
+            const m = obtenerInstanciaMapa();
+            if (!m) {
+                alert("El mapa aún no está listo.");
+                return;
+            }
+            window.activarModoMapaUTEE("repliegue");
+            const mapEl = document.getElementById("map");
+            if (mapEl) mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
+
+            const st = document.getElementById("mapStatus");
+            if (st) {
+                st.innerText = "● TOCA UN PUNTO EN EL MAPA PARA FIJAR EL PE";
+                st.style.color = "#fde047";
+            }
+
+            m.once("click", (ev) => {
+                const { lat, lng } = ev.latlng;
+                if (confirm(`¿Confirmar Punto de Encuentro en:\nLat: ${lat.toFixed(5)}\nLng: ${lng.toFixed(5)}?`)) {
+                    _enviarOrdenRepliegueCoordenadas(lat, lng, 15.0);
+                }
+            });
+        };
     };
 
     window.finalizarRepliegueDesdeMapaUTEE = async function () {
