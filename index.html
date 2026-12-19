@@ -10416,5 +10416,63 @@ window.enviarCompendioActualTelegramUTEE = async function () {
 })();
 </script>
 <!-- === FIN MÓDULO ADITIVO RSS === -->
+        <style id="uteeLayoutMapaRSS">
+  @media (min-width: 1024px) {
+    .map-centered-wrapper.utee-mapa-rss-lado {
+      max-width: 1520px !important;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(350px, 1fr);
+      gap: 16px;
+      align-items: stretch;
+    }
+    .map-centered-wrapper.utee-mapa-rss-lado > .panel-box {
+      height: 100%;
+    }
+    .map-centered-wrapper.utee-mapa-rss-lado > #panel-rss-global {
+      margin: 0 !important;
+      max-width: none !important;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+    }
+    .map-centered-wrapper.utee-mapa-rss-lado #rss-global-lista {
+      max-height: 410px !important;
+      flex: 1;
+    }
+  }
+</style>
+
+<script id="uteeAnclarRSSAlMapa">
+(function () {
+  function acoplarRSSAlMapa() {
+    const panelRSS = document.getElementById("panel-rss-global");
+    const wrapper = document.querySelector(".map-centered-wrapper");
+    if (!panelRSS || !wrapper) return;
+
+    if (panelRSS.parentElement !== wrapper) {
+      wrapper.appendChild(panelRSS);
+    }
+    wrapper.classList.add("utee-mapa-rss-lado");
+
+    const mapaInst =
+      (typeof map !== "undefined" && map) ||
+      window.mapaUTEE ||
+      window.map ||
+      null;
+
+    if (mapaInst && typeof mapaInst.invalidateSize === "function") {
+      setTimeout(() => mapaInst.invalidateSize(), 180);
+    }
+  }
+
+  window.addEventListener("load", () => setTimeout(acoplarRSSAlMapa, 120));
+  window.addEventListener("resize", () => {
+    const mapaInst = (typeof map !== "undefined" && map) || window.mapaUTEE || window.map || null;
+    if (mapaInst && typeof mapaInst.invalidateSize === "function") {
+      setTimeout(() => mapaInst.invalidateSize(), 150);
+    }
+  });
+})();
+</script>
 </body>
 </html>
