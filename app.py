@@ -2705,6 +2705,26 @@ async def registrar_victima_insarag(request: Request):
     _guardar_json_persistente(ARCHIVO_VICTIMAS, victimas[:1000], sync_gh=True)
     return {"ok": True, "ficha": ficha}
 
+_TG_DEDUP_CACHE: dict[str, float] = {}
+_TG_DEDUP_TTL_SEG = 900  # 15 minutos
+
+
+def _huella_telegram_texto(texto: str) -> str:
+    limpio = re.sub(r"hora\s*(hlv|utc|local)?\s*:?\s*[^\n]*", "", texto.lower())
+    limpio = re.sub(r"\[parte\s+\d+/\d+\]", "", limpio)
+    limpio = " ".join(limpio.split())
+    return hashlib.sha256(limpio.encode("utf-8")).hexdigest()
+
+
+def _es_duplicado_telegram(clave: str, ttl_seg: int = _TG_DEDUP_TTL_SEG) -> bool:
+    ahora = time.monotonic()
+    expiradas = [k for k, exp in _TG_DEDUP_CACHE.items() if exp <= ahora]
+    for k in expiradas:
+        del _TG_DEDUP_CACHE[k]
+    if clave in _TG_DEDUP_CACHE:
+        return True
+    _TG_DEDUP_CACHE[clave] = ahora + ttl_seg
+    return False
 
 @app.post("/api/alerta-telegram")
 async def enviar_alerta_telegram(request: Request):
@@ -2717,7 +2737,11 @@ async def enviar_alerta_telegram(request: Request):
     if not texto:
         return JSONResponse({"telegram_ok": False, "error": "Mensaje vacío"}, status_code=400)
 
-    return await despachar_mensaje_telegram(texto)
+    huella = _huella_telegram_texto(texto)
+    async with TELEGRAM_LOCK:
+        if _es_duplicado_telegram(f"msg:{huella}"):
+            return {"telegram_ok": True, "deduplicado": True}
+        return await despachar_mensaje_telegram(texto)
 
 
 @app.get("/api/probar-telegram")
