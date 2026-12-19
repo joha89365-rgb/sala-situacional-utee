@@ -2923,28 +2923,27 @@ async def enviar_compendio_telegram_archivo(request: Request):
     )
     return await _enviar_documento_telegram(nombre_archivo, excel_bytes, caption)
 
-
 def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
     manana = dt_ve + timedelta(days=1)
     return manana.day == 1
 
 
-    def _reiniciar_sistema_inicio_anio_hlv(ahora_ve: datetime) -> None:
-        fecha_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        _guardar_json_persistente(
-            ARCHIVO_COMPENDIO,
-            {"eventos": [], "meses_cerrados": [], "reinicio_anual_hlv": ahora_ve.isoformat()},
-            sync_gh=True,
-            msg=f"Reinicio anual automático {ahora_ve.year} ({fecha_utc})",
+def _reiniciar_sistema_inicio_anio_hlv(ahora_ve: datetime) -> None:
+    fecha_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    _guardar_json_persistente(
+        ARCHIVO_COMPENDIO,
+        {"eventos": [], "meses_cerrados": [], "reinicio_anual_hlv": ahora_ve.isoformat()},
+        sync_gh=True,
+        msg=f"Reinicio anual automático {ahora_ve.year} ({fecha_utc})",
     )
     _guardar_json_persistente(ARCHIVO_VICTIMAS, [], sync_gh=True, msg=f"Reinicio víctimas {ahora_ve.year}")
     _guardar_json_persistente(ARCHIVO_WORKSITES, [], sync_gh=True, msg=f"Reinicio worksites {ahora_ve.year}")
 
 
-    async def _bucle_cortes_diarios_telegram():
-        tz_ve = timezone(timedelta(hours=-4))
-        enviados_hoy = set()
-        reinicios_anio = set()
+async def _bucle_cortes_diarios_telegram():
+    tz_ve = timezone(timedelta(hours=-4))
+    enviados_hoy = set()
+    reinicios_anio = set()
 
     while True:
         try:
@@ -3044,114 +3043,9 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
             print(f"[Cron Diario Telegram] {e}")
         await asyncio.sleep(30)
 
-        async def _bucle_cortes_diarios_telegram():
-            tz_ve = timezone(timedelta(hours=-4))
-            enviados_hoy = set()
-            reinicios_anio = set()
 
-            while True:
-                try:
-            ahora = datetime.now(tz_ve)
-            clave_dia = ahora.strftime("%Y-%m-%d")
-            hora_min = ahora.strftime("%H:%M")
-
-            if ahora.hour == 0 and ahora.minute == 1:
-                enviados_hoy = {k for k in enviados_hoy if k.startswith(clave_dia)}
-
-            for corte_hm, etiqueta in (("06:00", "MATUTINO (06:00 HLV)"), ("21:00", "NOCTURNO (21:00 HLV)")):
-                marca = f"{clave_dia}_{corte_hm}"
-                if hora_min == corte_hm and marca not in enviados_hoy:
-                    enviados_hoy.add(marca)
-                    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
-                    todos = base.get("eventos", []) if isinstance(base, dict) else base
-                    hace_24h = datetime.now(timezone.utc).timestamp() - 86400
-                    recientes = [e for e in todos if float(e.get("timestamp", 0)) >= hace_24h]
-
-                    por_cat = {}
-                    for ev in recientes:
-                        c = ev.get("categoria", "OTRO")
-                        por_cat[c] = por_cat.get(c, 0) + 1
-                    lineas_cat = (
-                        "\n".join(f"- {k}: {v}" for k, v in sorted(por_cat.items(), key=lambda x: x[1], reverse=True))
-                        or "- Sin eventos recientes"
-                    )
-
-                    mensaje_corte = (
-                        f"🕒 REPORTE DIARIO {etiqueta} — UTEE SUCRE\n"
-                        f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}\n"
-                        f"Eventos últimas 24h: {len(recientes)}\n"
-                        f"Cuadro por categoría:\n{lineas_cat}"
-                    )
-                    await despachar_mensaje_telegram(mensaje_corte)
-        except Exception as e:
-            print(f"[Cortes Diarios Telegram] {e}")
-        await asyncio.sleep(30)
-        
-            marca_sem = f"{clave_dia}_CIERRE_SEMANAL"
-            if ahora.weekday() == 6 and hora_min == "21:00" and marca_sem not in enviados_hoy:
-                enviados_hoy.add(marca_sem)
-                base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
-                todos = base.get("eventos", []) if isinstance(base, dict) else base
-                hace_7d = datetime.now(timezone.utc).timestamp() - (7 * 86400)
-                sel_sem = [e for e in todos if float(e.get("timestamp", 0)) >= hace_7d]
-                titulo_sem = f"Cierre Semanal {ahora.strftime('%d/%m/%Y')}"
-                nombre_sem = f"Compendio_y_Cuadros_INSARAG_Semanal_{clave_dia}.xlsx"
-                xlsx_sem = _generar_excel_insarag(sel_sem, titulo_sem, modo="semanal")
-                cap_sem = (
-                    f"📊 CIERRE SEMANAL AUTOMÁTICO • Estándar INSARAG\n"
-                    f"Registros auditados (7d): {len(sel_sem)}\n"
-                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
-                )
-                await _enviar_documento_telegram(nombre_sem, xlsx_sem, cap_sem)
-
-            marca_mes = f"{clave_dia}_CIERRE_MENSUAL"
-            if _es_ultimo_dia_mes_hlv(ahora) and hora_min == "21:00" and marca_mes not in enviados_hoy:
-                enviados_hoy.add(marca_mes)
-                anio_act, mes_act, _ = _obtener_semana_mes_hlv(ahora)
-                base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
-                todos = base.get("eventos", []) if isinstance(base, dict) else base
-                sel_mes = [e for e in todos if e.get("mes") == mes_act and int(e.get("anio", anio_act)) == anio_act]
-                titulo_mes = f"Cierre Mensual {mes_act} {anio_act}"
-                nombre_mes = f"Compendio_y_Cuadros_INSARAG_Mensual_{mes_act}_{anio_act}.xlsx"
-                xlsx_mes = _generar_excel_insarag(sel_mes, titulo_mes, modo="mensual")
-                cap_mes = (
-                    f"📊 CIERRE MENSUAL AUTOMÁTICO • Estándar INSARAG\n"
-                    f"Período: {mes_act} {anio_act} | Registros: {len(sel_mes)}\n"
-                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
-                )
-                await _enviar_documento_telegram(nombre_mes, xlsx_mes, cap_mes)
-
-            marca_anio = f"{clave_dia}_CIERRE_ANUAL"
-            if ahora.month == 12 and ahora.day == 31 and hora_min == "23:55" and marca_anio not in enviados_hoy:
-                enviados_hoy.add(marca_anio)
-                anio_cierre = ahora.year
-                base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
-                todos = base.get("eventos", []) if isinstance(base, dict) else base
-                sel_anio = [e for e in todos if int(e.get("anio", anio_cierre)) == anio_cierre]
-                titulo_anio = f"Cierre Anual {anio_cierre}"
-                nombre_anio = f"Compendio_y_Cuadros_INSARAG_Anual_{anio_cierre}.xlsx"
-                xlsx_anio = _generar_excel_insarag(sel_anio, titulo_anio, modo="anual")
-                cap_anio = (
-                    f"📊 CIERRE ANUAL AUTOMÁTICO • Estándar INSARAG\n"
-                    f"Año: {anio_cierre} | Registros totales: {len(sel_anio)}\n"
-                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
-                )
-                await _enviar_documento_telegram(nombre_anio, xlsx_anio, cap_anio)
-
-            clave_reset_anio = f"RESET_{ahora.year}"
-            if ahora.month == 1 and ahora.day == 1 and ahora.hour == 0 and ahora.minute == 0 and clave_reset_anio not in reinicios_anio:
-                reinicios_anio.add(clave_reset_anio)
-                _reiniciar_sistema_inicio_anio_hlv(ahora)
-                await despachar_mensaje_telegram(
-                    f"🔄 REINICIO GENERAL DE INICIO DE AÑO ({ahora.year})\n"
-                    f"Contadores y registros reiniciados en cero para el {ahora.strftime('%d/%m/%Y %H:%M HLV')}."
-                )
-        except Exception as e:
-            print(f"[Cron Diario Telegram] {e}")
-        await asyncio.sleep(30)
-
-    async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
-        async with _lock_mapa_inameh:
+async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
+    async with _lock_mapa_inameh:
         estado = _cargar_estado_mapa_inameh()
         hallazgo = await obtener_imagen_mapa_riesgo_inameh()
         if not hallazgo:
@@ -3170,7 +3064,6 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
         ultimo_envio_ts = float(estado.get("ultimo_envio_ts") or 0)
         ultimo_sha_enviado = str(estado.get("ultimo_sha_enviado") or estado.get("sha256") or "")
 
-        # Cooldown duro: evita doble envío en ráfaga (por ejemplo 16:21 y 16:26) incluso si se pulsa forzar
         cooldown_seg = 7200 if not cambio_detectado else 1800
         en_cooldown = (ahora_ts - ultimo_envio_ts) < cooldown_seg
 
@@ -3215,7 +3108,7 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
         return {"ok": True, "enviado": True, "cambio_detectado": cambio_detectado, "sha256": huella, "img_url": img_url}
 
 
-    async def _bucle_vigilancia_mapa_inameh(intervalo_segundos: int = 1800):
+async def _bucle_vigilancia_mapa_inameh(intervalo_segundos: int = 1800):
     await asyncio.sleep(60)
     while True:
         try:
@@ -3226,19 +3119,11 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
 
 
 # --- PUENTE AUTOMÁTICO SAM-AT (TELETHON EN LA NUBE) ---
-    async def _iniciar_puente_sam_at_en_nube():
-        tg_api_id = os.getenv("TG_API_ID", "").strip()
-        tg_api_hash = os.getenv("TG_API_HASH", "").strip()
-        tg_session = os.getenv("TG_STRING_SESSION", "").strip()
-        canal_destino = int(os.getenv("TELEGRAM_CHAT_ID", "-1004378764314"))
-
-
-# --- PUENTE AUTOMÁTICO SAM-AT (TELETHON EN LA NUBE) ---
-    async def _iniciar_puente_sam_at_en_nube():
-        tg_api_id = os.getenv("TG_API_ID", "").strip()
-        tg_api_hash = os.getenv("TG_API_HASH", "").strip()
-        tg_session = os.getenv("TG_STRING_SESSION", "").strip()
-        canal_destino = int(os.getenv("TELEGRAM_CHAT_ID", "-1004378764314"))
+async def _iniciar_puente_sam_at_en_nube():
+    tg_api_id = os.getenv("TG_API_ID", "").strip()
+    tg_api_hash = os.getenv("TG_API_HASH", "").strip()
+    tg_session = os.getenv("TG_STRING_SESSION", "").strip()
+    canal_destino = int(os.getenv("TELEGRAM_CHAT_ID", "-1004378764314"))
 
     if not (tg_api_id and tg_api_hash and tg_session):
         print("[SAM-AT] Faltan variables TG_API_ID / TG_API_HASH / TG_STRING_SESSION. Puente desactivado.")
@@ -3289,34 +3174,34 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
         print(f"[SAM-AT] Error en puente nube: {e}")
 
 
-    @app.on_event("startup")
-    async def iniciar_tareas_programadas_utee():
-        asyncio.create_task(_bucle_cortes_diarios_telegram())
-        asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
-        asyncio.create_task(_iniciar_puente_sam_at_en_nube())
+@app.on_event("startup")
+async def iniciar_tareas_programadas_utee():
+    asyncio.create_task(_bucle_cortes_diarios_telegram())
+    asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
+    asyncio.create_task(_iniciar_puente_sam_at_en_nube())
 
-    rss_router = APIRouter()
+rss_router = APIRouter()
 
-    RSS_SOURCES = [
-        {
-            "nombre": "Prensa ES (Emergencias 24h)",
-            "categoria": "emergencia",
-            "url": "https://news.google.com/rss/search?q=(inundaci%C3%B3n+OR+inundaciones+OR+temporal+OR+desborde+OR+derrumbe+OR+evacuados)+when:1d&hl=es-419&gl=US&ceid=US:es-419",
-        },
-        {
-            "nombre": "Prensa EN (Global 24h)",
-            "categoria": "emergencia",
-            "url": "https://news.google.com/rss/search?q=(flood+OR+flooding+OR+landslide+OR+storm+OR+emergency)+when:1d&hl=en-US&gl=US&ceid=US:en",
-        },
-        {
-            "nombre": "ReliefWeb (ONU Desastres)",
-            "categoria": "emergencia",
-            "url": "https://reliefweb.int/disasters/rss.xml",
-        },
-        {
-            "nombre": "OMS / WHO Disease Outbreak News",
-            "categoria": "sanitario",
-            "url": "https://www.who.int/feeds/entity/csr/don/en/rss.xml",
+RSS_SOURCES = [
+    {
+        "nombre": "Prensa ES (Emergencias 24h)",
+        "categoria": "emergencia",
+        "url": "https://news.google.com/rss/search?q=(inundaci%C3%B3n+OR+inundaciones+OR+temporal+OR+desborde+OR+derrumbe+OR+evacuados)+when:1d&hl=es-419&gl=US&ceid=US:es-419",
+    },
+    {
+        "nombre": "Prensa EN (Global 24h)",
+        "categoria": "emergencia",
+        "url": "https://news.google.com/rss/search?q=(flood+OR+flooding+OR+landslide+OR+storm+OR+emergency)+when:1d&hl=en-US&gl=US&ceid=US:en",
+    },
+    {
+        "nombre": "ReliefWeb (ONU Desastres)",
+        "categoria": "emergencia",
+        "url": "https://reliefweb.int/disasters/rss.xml",
+    },
+    {
+        "nombre": "OMS / WHO Disease Outbreak News",
+        "categoria": "sanitario",
+        "url": "https://www.who.int/feeds/entity/csr/don/en/rss.xml",
     },
     {
         "nombre": "Prensa ES (Brotes y Salud 24h)",
@@ -3330,11 +3215,12 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
     },
 ]
 
-    _rss_cache = {"timestamp": 0, "items": []}
-    RSS_CACHE_TTL = 600
+_rss_cache = {"timestamp": 0, "items": []}
+RSS_CACHE_TTL = 600
 
-    @rss_router.get("/api/alertas-rss")
-    def obtener_alertas_rss(pais: str = "", categoria: str = ""):
+
+@rss_router.get("/api/alertas-rss")
+def obtener_alertas_rss(pais: str = "", categoria: str = ""):
     ahora = time.time()
     if ahora - _rss_cache["timestamp"] > RSS_CACHE_TTL or not _rss_cache["items"]:
         vistos = set()
@@ -3370,9 +3256,10 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
         resultados = [i for i in resultados if p in i["titulo"].lower()]
     return {"total": len(resultados), "items": resultados}
 
-    app.include_router(rss_router)
-    
-    if __name__ == "__main__":
-        import uvicorn
-        os.chdir(os.path.dirname(os.path.abspath(__file__)))
-        uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
+
+app.include_router(rss_router)
+
+if __name__ == "__main__":
+    import uvicorn
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
