@@ -5569,15 +5569,13 @@ window.abrirNominaRepliegueUTEE = async function () {
           }
         }
 
-        window.alternarVinculacionNomina = async function () {
+       window.alternarVinculacionNomina = async function () {
           const nuevoEstado = _vinculacionNominaAbierta ? 0 : 1;
           try {
             const res = await fetch(`/api/repliegue/nomina/vinculacion/${nuevoEstado}`, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
-                "X-Usuario-Utee": sessionStorage.getItem("utee_usuario") || "creadora",
-                "X-Clave-Utee": sessionStorage.getItem("utee_clave") || "",
               },
             });
             const data = await res.json().catch(() => ({}));
@@ -5590,7 +5588,7 @@ window.abrirNominaRepliegueUTEE = async function () {
             console.error("[Vinculación Nómina]", err);
             alert("No se pudo comunicar con el servidor para cambiar el estado de vinculación.");
           }
-        }
+        };
 
         const normalizarYOrdenarNomina = () => {
             listaNominaLocal = listaNominaLocal
