@@ -2787,7 +2787,7 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
                 )
                 data = resp.json() if resp.content else {}
 
-                if resp.status_code == 429:
+        if resp.status_code == 429:
                     espera = float(data.get("parameters", {}).get("retry_after", 3))
                     await asyncio.sleep(min(espera, 6.0))
                     resp = await client.post(
@@ -2803,13 +2803,14 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
                     )
                     data = resp.json() if resp.content else {}
 
-              if resp.status_code == 200 and data.get("ok", False):
-                    return {"telegram_ok": True, "status": 200}
+       if resp.status_code == 200 and data.get("ok", False):
+           return {"telegram_ok": True, "status": 200}
 
-                motivo = data.get("description") or f"HTTP {resp.status_code}"
-                print(f"[ERROR TELEGRAM DOCUMENTO] {resp.status_code}: {motivo}")
-                return {"telegram_ok": False, "status": resp.status_code, "error": motivo, "detail": motivo}
+       motivo = data.get("description") or f"HTTP {resp.status_code}"
+       print(f"[ERROR TELEGRAM DOCUMENTO] {resp.status_code}: {motivo}")
+       return {"telegram_ok": False, "status": resp.status_code, "error": motivo, "detail": motivo}
         except Exception as exc:
+
             print(f"[EXCEPCIÓN TELEGRAM DOCUMENTO] {exc}")
             return {"telegram_ok": False, "error": str(exc), "detail": str(exc)}
 
