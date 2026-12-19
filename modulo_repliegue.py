@@ -1940,17 +1940,51 @@ PARCHE_PWA_INSTALABLE_UTEE_JS = r"""
 @router_repliegue.post("/nomina/vinculacion/{estado}")
 async def cambiar_estado_vinculacion_nomina(estado: int, request: Request):
     abierta = estado == 1
-    ruta_estado = Path(__file__).resolve().parent / "vinculacion_estado.json"
+    base_dir = Path(__file__).resolve().parent
+
+    # 1. Guardar estado en vinculacion_estado.json
+    ruta_estado = base_dir / "vinculacion_estado.json"
     ruta_estado.write_text(
-        json.dumps({"vinculacion_abierta": abierta}, ensure_ascii=False),
+        json.dumps({"vinculacion_abierta": abierta}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+
+    # 2. Actualizar también repliegue_nomina.json si existe (o si existen los helpers)
+    ruta_nomina = base_dir / "repliegue_nomina.json"
+    if "cargar_nomina" in globals() and "guardar_nomina" in globals():
+        try:
+            nom = cargar_nomina()
+            if isinstance(nom, dict):
+                nom["vinculacion_abierta"] = abierta
+                guardar_nomina(nom)
+        except Exception as e:
+            print(f"[Vinculación Nomina helper] {e}")
+    elif ruta_nomina.exists():
+        try:
+            nom = json.loads(ruta_nomina.read_text(encoding="utf-8"))
+            if isinstance(nom, dict):
+                nom["vinculacion_abierta"] = abierta
+                ruta_nomina.write_text(
+                    json.dumps(nom, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+        except Exception as e:
+            print(f"[Vinculación Nomina JSON] {e}")
+
+    # 3. Despertar el bot de Telegram si la función existe en modulo_repliegue.py
+    if abierta and "despertar_bot_si_requerido" in globals():
+        try:
+            despertar_bot_si_requerido()
+        except Exception as e:
+            print(f"[Despertar Bot] {e}")
+
     return {"ok": True, "vinculacion_abierta": abierta}
 
 
 @router_repliegue.get("/nomina/vinculacion")
 async def obtener_estado_vinculacion_nomina():
-    ruta_estado = Path(__file__).resolve().parent / "vinculacion_estado.json"
+    base_dir = Path(__file__).resolve().parent
+    ruta_estado = base_dir / "vinculacion_estado.json"
     if ruta_estado.exists():
         try:
             data = json.loads(ruta_estado.read_text(encoding="utf-8"))
