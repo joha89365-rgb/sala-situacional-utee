@@ -10184,6 +10184,237 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     L.LatLng.prototype = orig.prototype;
   }
 })();
-</script>       
+</script> 
+        <!-- === MÓDULO ADITIVO: MONITOREO DE PRENSA GLOBAL (RSS) === -->
+<section id="panel-rss-global" style="
+  margin: 16px auto;
+  max-width: 1200px;
+  background: #111827;
+  color: #f3f4f6;
+  border: 1px solid #374151;
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-family: system-ui, -apple-system, sans-serif;
+">
+  <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;">
+    <div>
+      <strong style="font-size:15px;">🌐 Monitoreo de Prensa Global (RSS 24h)</strong>
+      <span id="rss-global-contador" style="margin-left:8px; font-size:12px; background:#1f2937; padding:2px 8px; border-radius:999px; color:#93c5fd;">
+        Listo
+      </span>
+      <span id="rss-global-prioritarias" style="margin-left:6px; font-size:12px; background:#1f2937; border:1px solid #374151; padding:2px 8px; border-radius:999px; color:#9ca3af;">
+        0 prioritarias
+      </span>
+    </div>
+
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+      <select id="rss-global-categoria" onchange="cargarAlertasRSSGlobal()" style="
+        background:#1f2937; color:#f3f4f6; border:1px solid #4b5563;
+        border-radius:6px; padding:6px 10px; font-size:13px;
+      ">
+        <option value="">Todas las categorías</option>
+        <option value="emergencia">Emergencias</option>
+        <option value="sanitario">Sanitario / Brotes</option>
+      </select>
+      <input
+        id="rss-global-filtro"
+        type="text"
+        placeholder="Filtrar país (ej: Paraguay)"
+        style="
+          background:#1f2937; color:#f3f4f6; border:1px solid #4b5563;
+          border-radius:6px; padding:6px 10px; font-size:13px; width:190px;
+        "
+      />
+      <button
+        type="button"
+        onclick="cargarAlertasRSSGlobal()"
+        style="
+          background:#2563eb; color:#fff; border:none; border-radius:6px;
+          padding:6px 12px; font-size:13px; cursor:pointer;
+        "
+      >
+        Actualizar
+      </button>
+    </div>
+  </div>
+
+  <div id="rss-global-lista" style="max-height:320px; overflow-y:auto; font-size:13px; line-height:1.45;">
+    <div style="color:#9ca3af; padding:8px 0;">Presiona <strong>Actualizar</strong> para cargar alertas internacionales recientes.</div>
+  </div>
+</section>
+
+<script id="uteeModuloRSSGlobal">
+(function () {
+  function escapeHtmlRSS(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function esAlertaSanitariaPrioritaria(item) {
+    const categoria = String(item?.categoria || "").toLowerCase();
+    const fuente = String(item?.fuente || "").toLowerCase();
+    const titulo = String(item?.titulo || "").toLowerCase();
+
+    const fuenteOficial =
+      fuente.includes("who") ||
+      fuente.includes("oms") ||
+      fuente.includes("disease outbreak news");
+
+    const palabrasCriticas = [
+      "cólera", "colera", "cholera",
+      "brote", "brotes", "outbreak",
+      "epidemia", "epidemic",
+      "mpox", "viruela símica", "viruela simica",
+      "leptospirosis", "dengue"
+    ];
+
+    const coincidePalabra = palabrasCriticas.some((palabra) => titulo.includes(palabra));
+    return (categoria === "sanitario" && coincidePalabra) || fuenteOficial;
+  }
+
+  function actualizarBadgePrioritarias(total) {
+    const el = document.getElementById("rss-global-prioritarias");
+    if (!el) return;
+    el.textContent = `${total} prioritaria${total === 1 ? "" : "s"}`;
+    el.style.background = total > 0 ? "#7f1d1d" : "#1f2937";
+    el.style.borderColor = total > 0 ? "#ef4444" : "#374151";
+    el.style.color = total > 0 ? "#fecaca" : "#9ca3af";
+  }
+
+  window.copiarAlertaRSS = function (idx) {
+    const item = (window._rssGlobalItems || [])[idx];
+    if (!item) return;
+    const texto = `${item.titulo}\nFuente: ${item.fuente}${item.fecha ? " | " + item.fecha : ""}\nEnlace: ${item.enlace}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(texto).then(() => alert("Alerta copiada al portapapeles.")).catch(() => prompt("Copia este texto:", texto));
+    } else {
+      prompt("Copia este texto:", texto);
+    }
+  };
+
+  window.prefillarBitacoraDesdeRSS = function (idx) {
+    const item = (window._rssGlobalItems || [])[idx];
+    if (!item) return;
+
+    const campoTitulo = document.getElementById("bitacora-titulo") || document.getElementById("titulo");
+    const campoDetalle = document.getElementById("bitacora-descripcion") || document.getElementById("descripcion");
+    const campoAmbito = document.getElementById("bitacora-ambito") || document.getElementById("ambito");
+    const campoEnlace = document.getElementById("bitacora-enlace") || document.getElementById("enlace");
+
+    const resumen = `${item.titulo}\nFuente: ${item.fuente}${item.fecha ? " · " + item.fecha : ""}\nEnlace: ${item.enlace}`;
+
+    if (campoTitulo) {
+      campoTitulo.value = item.titulo;
+      campoTitulo.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (campoDetalle) {
+      campoDetalle.value = resumen;
+      campoDetalle.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if (!campoTitulo) {
+      window.copiarAlertaRSS(idx);
+      return;
+    }
+    if (campoAmbito) {
+      campoAmbito.value = "internacional";
+      campoAmbito.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (campoEnlace && item.enlace) {
+      campoEnlace.value = item.enlace;
+    }
+    (campoTitulo || campoDetalle)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
+  window.cargarAlertasRSSGlobal = async function () {
+    const lista = document.getElementById("rss-global-lista");
+    const contador = document.getElementById("rss-global-contador");
+    const pais = (document.getElementById("rss-global-filtro")?.value || "").trim();
+    const cat = (document.getElementById("rss-global-categoria")?.value || "").trim();
+
+    if (!lista || !contador) return;
+
+    contador.textContent = "Cargando...";
+    actualizarBadgePrioritarias(0);
+    lista.innerHTML = `<div style="color:#9ca3af; padding:8px 0;">Consultando fuentes RSS globales...</div>`;
+
+    try {
+      const params = new URLSearchParams();
+      if (pais) params.set("pais", pais);
+      if (cat) params.set("categoria", cat);
+      const query = params.toString() ? `?${params.toString()}` : "";
+
+      const resp = await fetch(`/api/alertas-rss${query}`);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      const rawItems = Array.isArray(data.items) ? data.items : [];
+
+      const itemsOrdenados = [...rawItems].sort((a, b) => {
+        const pa = esAlertaSanitariaPrioritaria(a) ? 0 : 1;
+        const pb = esAlertaSanitariaPrioritaria(b) ? 0 : 1;
+        return pa - pb;
+      });
+      window._rssGlobalItems = itemsOrdenados;
+
+      const totalPrioritarias = itemsOrdenados.filter(esAlertaSanitariaPrioritaria).length;
+      contador.textContent = `${itemsOrdenados.length} alerta${itemsOrdenados.length === 1 ? "" : "s"}`;
+      actualizarBadgePrioritarias(totalPrioritarias);
+
+      if (itemsOrdenados.length === 0) {
+        lista.innerHTML = `<div style="color:#9ca3af; padding:8px 0;">No se encontraron noticias para ese filtro en las últimas 24 horas.</div>`;
+        return;
+      }
+
+      lista.innerHTML = itemsOrdenados.map((item, idx) => {
+        const numero = idx + 1;
+        const titulo = escapeHtmlRSS(item.titulo || "Sin título");
+        const fuente = escapeHtmlRSS(item.fuente || "RSS");
+        const categoria = escapeHtmlRSS(item.categoria || "emergencia");
+        const fecha = escapeHtmlRSS(item.fecha || "");
+        const enlace = item.enlace && item.enlace.startsWith("http") ? item.enlace : "#";
+        const prioritaria = esAlertaSanitariaPrioritaria(item);
+
+        const estiloFila = prioritaria
+          ? "background: rgba(127, 29, 29, 0.35); border-left: 4px solid #ef4444; border-bottom: 1px solid #7f1d1d;"
+          : "border-bottom: 1px solid #1f2937;";
+        const badgePrioridad = prioritaria
+          ? `<span style="background:#dc2626; color:#fff; font-size:10px; font-weight:700; padding:1px 6px; border-radius:4px; margin-left:6px; text-transform:uppercase;">Prioritaria</span>`
+          : "";
+
+        return `
+          <div style="padding:8px 8px; ${estiloFila} display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+            <div>
+              <span style="color:#60a5fa; font-weight:600; margin-right:6px;">${numero}.</span>
+              <a href="${enlace}" target="_blank" rel="noopener noreferrer" style="color:#f9fafb; text-decoration:none;">${titulo}</a>
+              ${badgePrioridad}
+              <div style="font-size:11px; color:#d1d5db; margin-top:2px;">[${categoria}] ${fuente}${fecha ? " · " + fecha : ""}</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:nowrap; white-space:nowrap;">
+              <button type="button" onclick="copiarAlertaRSS(${idx})" style="font-size:11px; background:#374151; color:#f9fafb; border:1px solid #4b5563; border-radius:4px; padding:3px 7px; cursor:pointer;">Copiar</button>
+              <button type="button" onclick="prefillarBitacoraDesdeRSS(${idx})" style="font-size:11px; background:#065f46; color:#ecfdf5; border:1px solid #10b981; border-radius:4px; padding:3px 7px; cursor:pointer;">A bitácora</button>
+              <a href="${enlace}" target="_blank" rel="noopener noreferrer" style="font-size:11px; color:#93c5fd; border:1px solid #374151; border-radius:4px; padding:3px 7px; text-decoration:none;">Ver</a>
+            </div>
+          </div>
+        `;
+      }).join("");
+    } catch (err) {
+      contador.textContent = "Error";
+      actualizarBadgePrioritarias(0);
+      lista.innerHTML = `<div style="color:#f87171; padding:8px 0;">No se pudo conectar con /api/alertas-rss (${escapeHtmlRSS(err.message)}).</div>`;
+    }
+  };
+
+  document.getElementById("rss-global-filtro")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") window.cargarAlertasRSSGlobal();
+  });
+
+  window.addEventListener("load", () => {
+    window.cargarAlertasRSSGlobal();
+  });
+})();
+</script>
+<!-- === FIN MÓDULO ADITIVO RSS === -->
 </body>
 </html>
