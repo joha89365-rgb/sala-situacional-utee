@@ -4421,7 +4421,138 @@ async def _arrancar_servicios_unificados_finales_utee():
     asyncio.create_task(_bucle_cierres_excel_telegram_utee())
     await _hidratar_y_consolidar_sesiones_multi_equipo([], persistir=False)
 
+# ================= CIERRE FORZOSO DE SALA A LAS 09:00 HLV EN SERVIDOR + FIRMA DE GUARDIA EN TELEGRAM =================
+_GUARDIA_SALA_OFICIAL_MEM: dict = {"texto": "Pendiente de recepción de guardia (Relevo 09:00 HLV)", "desde_ts": 0.0}
 
+
+def _obtener_guardia_sala_vigente_servidor() -> str:
+    from modulo_repliegue import cargar_bitacora_sesiones as _leer_ses_rep
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_ve = datetime.now(tz_ve)
+    corte_0900_hoy = ahora_ve.replace(hour=9, minute=0, second=0, microsecond=0)
+    # Si ya pasaron las 09:00 HLV de hoy, el turno válido es el que inició desde las 09:00 HLV de hoy; si es antes de las 09:00, desde las 09:00 de ayer
+    inicio_turno_actual = corte_0900_hoy if ahora_ve >= corte_0900_hoy else (corte_0900_hoy - timedelta(days=1))
+    ts_inicio_turno = inicio_turno_actual.timestamp()
+
+    try:
+        for s in _leer_ses_rep():
+            if not isinstance(s, dict) or s.get("revocada") or s.get("bloqueo"):
+                continue
+            rol_s = f"{s.get('usuario','')} {s.get('rol','')} {s.get('rol_etiqueta','')}".lower()
+            if "sala" not in rol_s:
+                continue
+            fh = str(s.get("fechaHora") or s.get("hora_inicio") or "").strip()
+            ts_s = 0.0
+            for fmt in ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y, %H:%M:%S", "%d/%m/%Y %H:%M"):
+                try:
+                    ts_s = datetime.strptime(fh, fmt).replace(tzinfo=tz_ve).timestamp()
+                    break
+                except Exception:
+                    continue
+            if ts_s >= ts_inicio_turno and (s.get("nombres") or s.get("apellidos")):
+                grado = str(s.get("jerarquia") or "Guardia").strip()
+                nom = f"{s.get('nombres','')} {s.get('apellidos','')}".strip()
+                ci = f" (C.I. {s.get('cedula')})" if s.get("cedula") else ""
+                return f"{grado} • {nom}{ci}"
+    except Exception:
+        pass
+    return _GUARDIA_SALA_OFICIAL_MEM.get("texto") or "Sala Situacional UTEE (En espera de registro de guardia entrante)"
+
+
+@app.post("/api/guardia-sala-registrar")
+async def api_registrar_guardia_sala_entrante(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    grado = str(body.get("jerarquia") or "Guardia").strip()
+    nombres = str(body.get("nombres") or "").strip()
+    apellidos = str(body.get("apellidos") or "").strip()
+    cedula = str(body.get("cedula") or "").strip()
+    if nombres:
+        ci_txt = f" (C.I. {cedula})" if cedula else ""
+        _GUARDIA_SALA_OFICIAL_MEM["texto"] = f"{grado} • {nombres} {apellidos}".strip() + ci_txt
+        _GUARDIA_SALA_OFICIAL_MEM["desde_ts"] = datetime.now(timezone.utc).timestamp()
+    return {"ok": True, "guardia": _GUARDIA_SALA_OFICIAL_MEM["texto"]}
+
+
+@app.get("/api/guardia-sala-actual")
+async def api_obtener_guardia_sala_actual():
+    return {"ok": True, "guardia": _obtener_guardia_sala_vigente_servidor()}
+
+
+# Inyectar automáticamente el nombre del efectivo de guardia entrante en los reportes diarios del servidor a Telegram
+_despachar_tg_original_guardia = despachar_mensaje_telegram
+
+
+async def _despachar_telegram_con_firma_guardia(texto: str) -> dict:
+    txt_final = str(texto or "")
+    if "REPORTE DIARIO" in txt_final and "Guardia:" not in txt_final:
+        guardia_viva = _obtener_guardia_sala_vigente_servidor()
+        txt_final = txt_final.replace(
+            "\nEventos últimas 24h:",
+            f"\n👮 Guardia en Sala: {guardia_viva}\nEventos últimas 24h:",
+        )
+    elif "Sin guardia registrada en turno" in txt_final or "Pendiente de recepción" in txt_final:
+        guardia_viva = _obtener_guardia_sala_vigente_servidor()
+        txt_final = re.sub(r"Guardia:\s*[^\n]+", f"Guardia: {guardia_viva}", txt_final)
+    return await _despachar_tg_original_guardia(txt_final)
+
+
+despachar_mensaje_telegram = _despachar_telegram_con_firma_guardia
+
+
+async def _bucle_cierre_forzoso_0900_sala_servidor():
+    from modulo_repliegue import SESIONES_VIVAS_MEM, cargar_bitacora_sesiones as _cargar_b, guardar_bitacora_sesiones as _guardar_b
+    tz_ve = timezone(timedelta(hours=-4))
+    cortes_aplicados = set()
+    await asyncio.sleep(10)
+    while True:
+        try:
+            ahora = datetime.now(tz_ve)
+            fecha_clave = ahora.strftime("%Y-%m-%d")
+            corte_hoy = ahora.replace(hour=9, minute=0, second=0, microsecond=0)
+
+            # A partir de las 09:00:00 HLV se revoca en el servidor toda sesión activa de Sala Situacional iniciada antes de las 09:00 HLV
+            if ahora >= corte_hoy and fecha_clave not in cortes_aplicados:
+                bitacora = await asyncio.to_thread(_cargar_b)
+                modificado = False
+                for r in bitacora:
+                    if not isinstance(r, dict) or r.get("revocada"):
+                        continue
+                    es_sala = "sala_situacional" in f"{r.get('usuario','')} {r.get('rol','')}".lower()
+                    if not es_sala:
+                        continue
+                    fh = str(r.get("fechaHora") or "").strip()
+                    ts_r = None
+                    for fmt in ("%d/%m/%Y %H:%M:%S", "%d/%m/%Y, %H:%M:%S", "%d/%m/%Y %H:%M"):
+                        try:
+                            ts_r = datetime.strptime(fh, fmt).replace(tzinfo=tz_ve)
+                            break
+                        except Exception:
+                            continue
+                    if ts_r and ts_r < corte_hoy:
+                        r["revocada"] = True
+                        sid_r = str(r.get("sid") or "")
+                        if sid_r and sid_r in SESIONES_VIVAS_MEM:
+                            SESIONES_VIVAS_MEM[sid_r]["revocada"] = True
+                        modificado = True
+
+                if modificado:
+                    _GUARDIA_SALA_OFICIAL_MEM["texto"] = "En relevo 09:00 HLV (Pendiente ingreso de guardia entrante)"
+                    await asyncio.to_thread(_guardar_b, bitacora)
+
+                if ahora.hour == 9 and ahora.minute >= 1 or ahora.hour > 9:
+                    cortes_aplicados.add(fecha_clave)
+        except Exception as e:
+            print(f"[Relevo 09:00 Servidor] {e}")
+        await asyncio.sleep(15)
+
+
+@app.on_event("startup")
+async def _iniciar_vigilancia_cierre_0900_servidor():
+    asyncio.create_task(_bucle_cierre_forzoso_0900_sala_servidor())
+    
 if __name__ == "__main__":
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
