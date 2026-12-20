@@ -8829,12 +8829,35 @@ async function descargarExcelCompendioServidor(modo = "mensual") {
     setTimeout(() => { aplicarMemoriaLogin(); mostrarInternacionalAlEntrar(); }, 2500);
 })();
     
-function asegurarPanelRss() {
+const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
+
+        function leerRssLeidos() {
+            try {
+                const arr = JSON.parse(localStorage.getItem(CLAVE_RSS_LEIDOS) || "[]");
+                return Array.isArray(arr) ? arr : [];
+            } catch (_) {
+                return [];
+            }
+        }
+
+        function claveRssItem(it) {
+            return String(it?.link || it?.url || `${it?.fuente || ""}|${it?.titulo || ""}`).trim();
+        }
+
+        function marcarRssLeido(it) {
+            const clave = claveRssItem(it);
+            if (!clave) return;
+            const leidos = leerRssLeidos().filter(k => k !== clave);
+            leidos.push(clave);
+            localStorage.setItem(CLAVE_RSS_LEIDOS, JSON.stringify(leidos.slice(-250)));
+        }
+
+        function asegurarPanelRss() {
             if (document.getElementById("panelMonitoreoRssUTEE")) return;
             const ancla = document.querySelector(".cronologia-diaria-stack") || document.getElementById("viewDashboard");
             if (!ancla) return;
 
-                const sec = document.createElement("section");
+            const sec = document.createElement("section");
             sec.id = "panelMonitoreoRssUTEE";
             sec.className = "panel-box";
             sec.innerHTML =
@@ -8847,19 +8870,19 @@ function asegurarPanelRss() {
                 `</div>` +
                 `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">` +
                     `<input type="text" id="filtroRssTexto" class="form-control" style="flex:1;min-width:140px;margin-bottom:0;" placeholder="Filtrar país, brote...">` +
-                    <select id="filtroRssCat" class="form-control" style="max-width:210px;margin-bottom:0;">
-                        <option value="TODOS">Todas las categorías</option>
-                        <option value="EPIDEMIOLOGÍA">Epidemiología</option>
-                        <option value="ONDAS / VAGUADAS">Clima / Tormentas</option>
-                        <option value="INUNDACIÓN">Inundaciones</option>
-                        <option value="DESLIZAMIENTO">Deslizamientos</option>
-                        <option value="INCENDIO">Incendios</option>
-                        <option value="SISMO">Sismos</option>
-                        <option value="TERREMOTO">Terremotos</option>
-                        <option value="TSUNAMI">Tsunamis</option>
-                        <option value="VOLCÁN">Volcanes</option>
-                        <option value="SEGURIDAD">Seguridad / Incidentes</option>
-                </select>
+                    `<select id="filtroRssCat" class="form-control" style="max-width:210px;margin-bottom:0;">` +
+                        `<option value="TODOS">Todas las categorías</option>` +
+                        `<option value="EPIDEMIOLOGÍA">Epidemiología</option>` +
+                        `<option value="ONDAS / VAGUADAS">Clima / Tormentas</option>` +
+                        `<option value="INUNDACIÓN">Inundaciones</option>` +
+                        `<option value="DESLIZAMIENTO">Deslizamientos</option>` +
+                        `<option value="INCENDIO">Incendios</option>` +
+                        `<option value="SISMO">Sismos</option>` +
+                        `<option value="TERREMOTO">Terremotos</option>` +
+                        `<option value="TSUNAMI">Tsunamis</option>` +
+                        `<option value="VOLCÁN">Volcanes</option>` +
+                        `<option value="SEGURIDAD">Seguridad / Incidentes</option>` +
+                    `</select>` +
                 `</div>` +
                 `<div id="listaRssUTEE" class="lista-registros-dia" style="max-height:365px;">Cargando feeds RSS...</div>`;
 
@@ -8913,8 +8936,10 @@ function asegurarPanelRss() {
             const cont = document.getElementById("listaRssUTEE");
             const items = Array.isArray(window._itemsRssUTEE) ? window._itemsRssUTEE : [];
             if (!cont) return;
+
             const q = (document.getElementById("filtroRssTexto")?.value || "").trim().toLowerCase();
             const cat = document.getElementById("filtroRssCat")?.value || "TODOS";
+            const leidosSet = new Set(leerRssLeidos());
 
             const filtrados = items.filter(it => {
                 const c = String(it.categoria || "ONDAS / VAGUADAS").toUpperCase();
@@ -8923,19 +8948,42 @@ function asegurarPanelRss() {
                 return true;
             });
 
-            if (!filtrados.length) {
+            const ordenados = [
+                ...filtrados.filter(it => !leidosSet.has(claveRssItem(it))),
+                ...filtrados.filter(it => leidosSet.has(claveRssItem(it)))
+            ];
+
+            if (!ordenados.length) {
                 cont.innerHTML = `<div style="color:var(--text-muted);font-size:0.75rem;">Sin boletines RSS para el filtro actual.</div>`;
                 return;
             }
 
-            cont.innerHTML = filtrados.slice(0, 25).map((it, idx) => {
+            cont.innerHTML = ordenados.slice(0, 25).map((it, idx) => {
                 const t = String(it.titulo || "Boletín RSS").replace(/</g, "&lt;");
                 const f = String(it.fuente || "RSS").replace(/</g, "&lt;");
-                return `<div class="registro-dia-card" style="border-left-color:#ffab00;">` +
-                    `<strong style="color:#f8fafc;">${idx + 1}. [${f}] ${t}</strong>` +
-                    `<div style="color:#94a3b8;font-size:0.69rem;margin-top:3px;">${it.fecha || "Reciente"}</div>` +
+                const url = String(it.link || it.url || "").trim();
+                const esLeida = leidosSet.has(claveRssItem(it));
+                const estiloLeida = esLeida ? "opacity:0.55;border-left-color:#64748b;" : "border-left-color:#ffab00;";
+                const badge = esLeida
+                    ? `<span style="font-size:0.62rem;color:#94a3b8;font-weight:800;margin-left:6px;">LEÍDA</span>`
+                    : `<span style="font-size:0.62rem;color:#00e676;font-weight:800;margin-left:6px;">NUEVA</span>`;
+
+                return `<div class="registro-dia-card" data-rss-idx="${idx}" style="${estiloLeida}cursor:pointer;">` +
+                    `<strong style="color:#f8fafc;">${idx + 1}. [${f}] ${t}</strong>${badge}` +
+                    `<div style="color:#94a3b8;font-size:0.69rem;margin-top:3px;">${it.fecha || "Reciente"}${url ? " • Abrir canal ↗" : ""}</div>` +
                 `</div>`;
             }).join("");
+
+            cont.querySelectorAll("[data-rss-idx]").forEach(card => {
+                card.onclick = () => {
+                    const it = ordenados[Number(card.dataset.rssIdx)];
+                    if (!it) return;
+                    const url = String(it.link || it.url || "").trim();
+                    marcarRssLeido(it);
+                    if (url) window.open(url, "_blank", "noopener,noreferrer");
+                    pintarRssUTEE();
+                };
+            });
         }
 
         async function cargarRssUTEE(manual = false) {
