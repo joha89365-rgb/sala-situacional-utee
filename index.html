@@ -8828,6 +8828,7 @@ async function descargarExcelCompendioServidor(modo = "mensual") {
     document.getElementById("loginUteeUsuario")?.addEventListener("change", aplicarMemoriaLogin);
     setTimeout(() => { aplicarMemoriaLogin(); mostrarInternacionalAlEntrar(); }, 2500);
 })();
+    
 function colocarRssAlLadoDelMapa() {
             const panel = document.getElementById("panelMonitoreoRssUTEE");
             const mapSec = document.querySelector(".map-centered-section");
@@ -8893,7 +8894,6 @@ function colocarRssAlLadoDelMapa() {
         } else {
             arrancarRss();
         }
-    })(); 
 </script>
 </body>
 </html>
