@@ -10424,5 +10424,233 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   }
 })();
 </script>
+        <script id="uteeSincronizarEtiquetasConMapa">
+(function sincronizarContadoresEtiquetasConMapaUTEE() {
+  if (window._uteeSyncEtiquetasMapaActivo) return;
+  window._uteeSyncEtiquetasMapaActivo = true;
+
+  const UN_MES = 30 * 24 * 60 * 60 * 1000;
+  const MAPA_IDS_ETIQUETAS = {
+    "SISMO": "statusSismo",
+    "TERREMOTO": "statusTerremoto",
+    "TSUNAMI": "statusTsunami",
+    "ONDAS / VAGUADAS": "statusOndas",
+    "INUNDACIÓN": "statusInundacion",
+    "DESLIZAMIENTO": "statusDeslizamiento",
+    "INCENDIO": "statusIncendio",
+    "VOLCÁN": "statusVolcan",
+    "EPIDEMIOLOGÍA": "statusEpidemiologia"
+  };
+
+  let cacheEventosMapaYBackend = [];
+
+  function leerArr(clave) {
+    try {
+      const r = JSON.parse(localStorage.getItem(clave) || "[]");
+      return Array.isArray(r) ? r : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function clasificarCat(ev) {
+    if (typeof window.canonizarCategoriaEvento === "function") {
+      return window.canonizarCategoriaEvento(ev.categoria || "", ev.titulo || "");
+    }
+    return String(ev.categoria || "ONDAS / VAGUADAS").toUpperCase();
+  }
+
+  function recalcularEtiquetasUnificadas() {
+    const ahora = Date.now();
+    const combinados = [
+      ...leerArr("utee_eventos_vigentes_v1"),
+      ...leerArr("utee_compendio_historico_permanente_v2"),
+      ...cacheEventosMapaYBackend
+    ];
+
+    const vistos = new Set();
+    const conteo = {};
+    Object.keys(MAPA_IDS_ETIQUETAS).forEach((k) => { conteo[k] = 0; });
+
+    combinados.forEach((ev) => {
+      if (!ev || typeof ev !== "object") return;
+      const tit = String(ev.titulo || ev.categoria || "").trim();
+      if (tit.length < 3) return;
+      if (/\b(test\s+message|simulacro|prescribed\s+fire|rx-|no\s+active\s+tropical|no\s+tsunami)\b/i.test(tit)) return;
+
+      const rawTs = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : ahora));
+      const ts = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : ahora;
+      if ((ahora - ts) > UN_MES) return;
+
+      const cat = clasificarCat(ev);
+      const ubi = String(ev.ubicacion || "")
+        .toLowerCase()
+        .replace(/^\[?(internacional|nacional|venezuela)\]?\s*[•|:-]?\s*/i, "")
+        .trim();
+      const huella = `${cat}|${tit.toLowerCase().slice(0, 48)}|${ubi.slice(0, 32)}`;
+      if (vistos.has(huella)) return;
+      vistos.add(huella);
+
+      if (cat in conteo) conteo[cat] += 1;
+    });
+
+    Object.entries(MAPA_IDS_ETIQUETAS).forEach(([cat, elId]) => {
+      const el = document.getElementById(elId);
+      if (!el) return;
+      const n = conteo[cat] || 0;
+      el.innerText = n + (n === 1 ? " REGISTRO (1M)" : " REGISTROS (1M)");
+      el.style.color = n > 0 ? "var(--accent-blue)" : "var(--accent-green)";
+    });
+  }
+
+  async function cosecharEventosActivosMapaYBackend() {
+    const recolectados = [];
+    const empujar = (ev, catDef, fuenteDef) => {
+      if (!ev || typeof ev !== "object") return;
+      const tit = String(ev.titulo || ev.title || "").trim();
+      if (!tit || /\bno\s+active\b/i.test(tit)) return;
+      const ubi = String(ev.ubicacion || ev.place || fuenteDef).trim();
+      const coords = (ev.lat != null && ev.lon != null)
+        ? `${Number(ev.lat).toFixed(4)}, ${Number(ev.lon).toFixed(4)}`
+        : (ev.coordenadas || "");
+      recolectados.push({
+        idUnico: ev.id || ev.idUnico || "",
+        categoria: clasificarCat({ categoria: ev.categoria || catDef, titulo: tit }),
+        titulo: tit,
+        ubicacion: ubi,
+        coordenadas: coords,
+        magnitud: ev.magnitud || "Activo",
+        nivel: ev.nivel || "AMARILLA",
+        fuente: ev.fuente || fuenteDef,
+        ambito: ev.ambito || (/\bvenezuela\b/i.test(`${tit} ${ubi}`) ? "Nacional" : "Internacional"),
+        timestampMs: Number(ev.timestampMs || Date.now())
+      });
+    };
+
+    // 1. Fuentes del backend (/api/monitoreo-nacional)
+    if (window.location.protocol !== "file:") {
+      try {
+        const r = await fetch("/api/monitoreo-nacional", { cache: "no-store" });
+        if (r.ok) {
+          const d = await r.json();
+          (d.sismos || []).forEach((x) => empujar(x, Number(x.mag_num || 0) >= 5 ? "TERREMOTO" : "SISMO", "FUNVISIS Oficial"));
+          (d.sismos_globalquake || []).forEach((x) => empujar(x, Number(x.mag_num || 0) >= 5 ? "TERREMOTO" : "SISMO", "GlobalQuake / EMSC"));
+          (d.volcanes_discovery || []).forEach((x) => empujar(x, "VOLCÁN", "VolcanoDiscovery"));
+          (d.eventos_gdacs || []).forEach((x) => empujar(x, x.categoria || "INUNDACIÓN", "GDACS ONU"));
+          (d.eventos_eonet || []).forEach((x) => empujar(x, x.categoria || "INCENDIO", "NASA EONET"));
+          (d.eventos_epidemiologicos || []).forEach((x) => empujar(x, "EPIDEMIOLOGÍA", "OMS / OPS"));
+          (d.eventos_nhc || []).forEach((x) => empujar(x, "ONDAS / VAGUADAS", "NHC / NOAA"));
+          (d.alertas_hidro_ve || []).forEach((x) => empujar(x, x.categoria || "ONDAS / VAGUADAS", "INAMEH VE"));
+        }
+      } catch (_) {}
+    }
+
+    // 2. Mismas fuentes directas que dibuja el mapa (USGS 24h + NASA EONET abiertos)
+    try {
+      const rU = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson");
+      if (rU.ok) {
+        const dU = await rU.json();
+        (dU.features || []).slice(0, 45).forEach((f) => {
+          const mag = Number(f.properties?.mag || 0);
+          const place = String(f.properties?.place || "").trim();
+          const c = f.geometry?.coordinates || [];
+          if (!place || mag <= 0) return;
+          empujar({
+            id: "usgs_" + f.id,
+            categoria: mag >= 5.0 ? "TERREMOTO" : "SISMO",
+            titulo: `${mag >= 5.0 ? "Terremoto" : "Sismo"} M ${mag.toFixed(1)}`,
+            ubicacion: place,
+            lat: c[1],
+            lon: c[0],
+            magnitud: `M ${mag.toFixed(1)}`,
+            fuente: "USGS",
+            timestampMs: Number(f.properties?.time || Date.now())
+          }, "SISMO", "USGS");
+        });
+      }
+    } catch (_) {}
+
+    try {
+      const rE = await fetch("https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=25");
+      if (rE.ok) {
+        const dE = await rE.json();
+        const mapCat = {
+          "Severe Storms": "ONDAS / VAGUADAS",
+          "Floods": "INUNDACIÓN",
+          "Landslides": "DESLIZAMIENTO",
+          "Wildfires": "INCENDIO",
+          "Volcanoes": "VOLCÁN"
+        };
+        (dE.events || []).forEach((ev) => {
+          const tit = String(ev.title || "").trim();
+          if (!tit || /\b(prescribed\s+fire|rx-)\b/i.test(tit)) return;
+          const g = ev.geometry?.[ev.geometry.length - 1];
+          const coords = g?.coordinates || [];
+          const cat = mapCat[ev.categories?.[0]?.title] || "INCENDIO";
+          empujar({
+            id: "eonet_" + ev.id,
+            categoria: cat,
+            titulo: tit,
+            ubicacion: tit,
+            lat: coords[1],
+            lon: coords[0],
+            fuente: "NASA EONET",
+            timestampMs: Date.parse(g?.date || "") || Date.now()
+          }, cat, "NASA EONET");
+        });
+      }
+    } catch (_) {}
+
+    if (recolectados.length) {
+      cacheEventosMapaYBackend = recolectados;
+
+      // Sincronizar también en utee_eventos_vigentes_v1 (en silencio, sin disparar voz ni Telegram)
+      // para que al hacer clic en cada tarjeta su modal muestre exactamente los mismos registros
+      const actuales = leerArr("utee_eventos_vigentes_v1");
+      const idsActuales = new Set(actuales.map((x) => `${x.idUnico || ""}|${(x.titulo || "").toLowerCase()}`));
+      let agregados = 0;
+      recolectados.forEach((ev) => {
+        const k = `${ev.idUnico || ""}|${ev.titulo.toLowerCase()}`;
+        if (!idsActuales.has(k)) {
+          idsActuales.add(k);
+          actuales.push(ev);
+          agregados += 1;
+        }
+      });
+      if (agregados > 0) {
+        actuales.sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0));
+        try {
+          localStorage.setItem("utee_eventos_vigentes_v1", JSON.stringify(actuales.slice(0, 450)));
+        } catch (_) {}
+      }
+    }
+
+    recalcularEtiquetasUnificadas();
+  }
+
+  // Enlazar con actualizarContadoresEtiquetasEventos para que nunca vuelva a pisar con 0
+  if (typeof window.actualizarContadoresEtiquetasEventos === "function") {
+    const _origAct = window.actualizarContadoresEtiquetasEventos;
+    window.actualizarContadoresEtiquetasEventos = function () {
+      const r = _origAct.apply(this, arguments);
+      recalcularEtiquetasUnificadas();
+      return r;
+    };
+  }
+
+  const iniciar = () => {
+    recalcularEtiquetasUnificadas();
+    cosecharEventosActivosMapaYBackend();
+    setInterval(cosecharEventosActivosMapaYBackend, 60000);
+    setInterval(recalcularEtiquetasUnificadas, 6000);
+  };
+
+  if (document.readyState === "loading") {
+    window.addEventListener("DOMContentLoaded", iniciar, { once: true });
+  } else {
+    iniciar();
+  }
+})();
+</script>
 </body>
 </html>
