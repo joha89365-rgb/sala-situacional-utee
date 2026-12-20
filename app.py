@@ -4186,9 +4186,17 @@ async def _bucle_cierres_excel_telegram_utee():
 
 # 4. MONITOREO RSS MULTICANAL (CUBRE LOS 11 CANALES DE ENLACE Y LOS 10 EVENTOS ADVERSOS — SOLO ÚLTIMAS 24-36H)
 CANALES_RSS_MULTIAMENAZA_UTEE = [
+    # --- CANALES DE NOTICIAS Y PRENSA 24H (NACIONAL E INTERNACIONAL) ---
+    ("Prensa Nacional VE", "Nacional", "ONDAS / VAGUADAS", 36, "https://news.google.com/rss/search?q=(sismo+OR+terremoto+OR+inundacion+OR+lluvias+OR+desborde+OR+deslizamiento+OR+derrumbe+OR+incendio+OR+emergencia+OR+%22Proteccion+Civil%22+OR+bomberos)+Venezuela+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("Prensa Nacional VE", "Nacional", "EPIDEMIOLOGÍA", 36, "https://news.google.com/rss/search?q=(alerta+sanitaria+OR+brote+OR+dengue+OR+epidemia+OR+hospital+emergencia+OR+salud)+Venezuela+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("Prensa Internacional", "Internacional", "INUNDACIÓN", 24, "https://news.google.com/rss/search?q=(terremoto+OR+tsunami+OR+inundaciones+OR+alud+OR+derrumbe+OR+huracan+OR+%22incendio+forestal%22+OR+erupcion+OR+evacuados)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("Prensa Global (EN)", "Internacional", "INUNDACIÓN", 24, "https://news.google.com/rss/search?q=(earthquake+OR+tsunami+OR+%22flash+flood%22+OR+landslide+OR+wildfire+OR+volcanic+eruption+OR+hurricane+evacuation)+when:1d&hl=en-US&gl=US&ceid=US:en"),
+    ("ReliefWeb ONU", "Internacional", "INUNDACIÓN", 48, "https://reliefweb.int/disasters/rss.xml"),
+    ("Prensa Sanitaria 24h", "Internacional", "EPIDEMIOLOGÍA", 36, "https://news.google.com/rss/search?q=(brote+OR+epidemia+OR+%22alerta+sanitaria%22+OR+dengue+OR+H5N1+OR+H1N1+OR+influenza+OR+mpox+OR+colera+OR+leptospirosis+OR+sarampion)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+
+    # --- 11 CANALES TÉCNICOS DE ENLACES SIMULTÁNEOS EXTERNOS ---
     ("FUNVISIS", "Nacional", "SISMO", 36, "https://news.google.com/rss/search?q=(FUNVISIS+OR+%22sismo+en+Venezuela%22+OR+%22temblor+en+Venezuela%22+OR+terremoto+Venezuela)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
     ("INAMEH", "Nacional", "ONDAS / VAGUADAS", 36, "https://news.google.com/rss/search?q=(INAMEH+OR+%22onda+tropical%22+OR+vaguada+OR+aguacero+OR+lluvias+OR+%22riesgo+de+incendios%22)+Venezuela+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
-    ("INAMEH", "Nacional", "INUNDACIÓN", 36, "https://news.google.com/rss/search?q=(inundacion+OR+desborde+OR+deslizamiento+OR+derrumbe+OR+%22incendio+forestal%22+OR+%22Proteccion+Civil%22)+Venezuela+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
     ("GDACS ONU", "Internacional", "INUNDACIÓN", 36, "https://www.gdacs.org/xml/rss_7d.xml"),
     ("VolcanoDiscovery", "Internacional", "VOLCÁN", 36, "https://www.volcanodiscovery.com/news.rss"),
     ("VolcanoDiscovery", "Internacional", "VOLCÁN", 36, "https://news.google.com/rss/search?q=(%22erupcion+volcanica%22+OR+%22volcan%22+ceniza+OR+%22volcanic+eruption%22)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
@@ -4199,8 +4207,9 @@ CANALES_RSS_MULTIAMENAZA_UTEE = [
     ("NHC / NOAA", "Internacional", "ONDAS / VAGUADAS", 36, "https://www.nhc.noaa.gov/index-at.xml"),
     ("NHC / NOAA", "Internacional", "ONDAS / VAGUADAS", 36, "https://news.google.com/rss/search?q=(huracan+OR+%22tormenta+tropical%22+OR+ciclon+OR+%22National+Hurricane+Center%22)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
     ("OMS / OPS", "Internacional", "EPIDEMIOLOGÍA", 48, "https://www.paho.org/es/rss/alertas-actualizaciones-epidemiologicas"),
-    ("OMS / OPS", "Internacional", "EPIDEMIOLOGÍA", 36, "https://news.google.com/rss/search?q=(OMS+OR+OPS+OR+%22alerta+epidemiologica%22+OR+brote+OR+epidemia+OR+dengue+OR+H5N1+OR+mpox+OR+colera)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
-    ("NASA EONET", "Internacional", "INCENDIO", 36, "https://news.google.com/rss/search?q=(%22incendio+forestal%22+OR+wildfire+OR+deslizamiento+de+tierra+OR+alud+OR+inundaciones)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("OMS / OPS", "Internacional", "EPIDEMIOLOGÍA", 48, "https://www.who.int/feeds/entity/csr/don/en/rss.xml"),
+    ("OMS / OPS", "Internacional", "EPIDEMIOLOGÍA", 36, "https://news.google.com/rss/search?q=(OMS+OR+OPS+OR+%22alerta+epidemiologica%22+OR+WHO+OR+PAHO)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("NASA EONET", "Internacional", "INCENDIO", 36, "https://news.google.com/rss/search?q=(%22incendio+forestal%22+OR+wildfire+OR+%22deslizamiento+de+tierra%22+OR+NASA+EONET)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
     ("Open-Meteo", "Nacional", "CLIMA / EL NIÑO", 36, "https://news.google.com/rss/search?q=(%22El+Ni%C3%B1o%22+clima+OR+%22ola+de+calor%22+OR+%22anomalia+termica%22+OR+sequia+OR+temporal+lluvias)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
 ]
 
