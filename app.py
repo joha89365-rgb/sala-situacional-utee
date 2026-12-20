@@ -4552,6 +4552,80 @@ async def _bucle_cierre_forzoso_0900_sala_servidor():
 @app.on_event("startup")
 async def _iniciar_vigilancia_cierre_0900_servidor():
     asyncio.create_task(_bucle_cierre_forzoso_0900_sala_servidor())
+
+# ================= PERSISTENCIA EN NUBE DEL ESTADO DE VINCULACIÓN DEL BOT (SIN DEPENDER DE PC) =================
+_ESTADO_VINCULACION_BOT_CACHE = {"abierta": False, "hidratado": False}
+
+
+def _set_flag_vinculacion_en_modulo(abierta: bool) -> None:
+    import modulo_repliegue as mr
+    # Sincronizar cualquier variable interna que use modulo_repliegue para permitir vinculación en el bot
+    for attr in ("VINCULACION_NOMINA_ABIERTA", "VINCULACION_ABIERTA", "_VINCULACION_ABIERTA", "MODO_VINCULACION_ABIERTO"):
+        if hasattr(mr, attr):
+            setattr(mr, attr, bool(abierta))
+    for dict_attr in ("ESTADO_REPLIEGUE", "CONFIG_REPLIEGUE", "_ESTADO_NOMINA"):
+        obj = getattr(mr, dict_attr, None)
+        if isinstance(obj, dict):
+            for k in ("vinculacion_abierta", "vinculacion_nomina_abierta", "permitir_vinculacion"):
+                if k in obj:
+                    obj[k] = bool(abierta)
+
+
+async def _sincronizar_vinculacion_bot_gist(abierta: bool | None = None) -> bool:
+    remoto = await asyncio.to_thread(_leer_estado_gist_global_sync)
+    if not isinstance(remoto, dict):
+        remoto = {}
+
+    if abierta is None:
+        valor = bool(remoto.get("vinculacion_bot_abierta", False))
+        _ESTADO_VINCULACION_BOT_CACHE["abierta"] = valor
+        _ESTADO_VINCULACION_BOT_CACHE["hidratado"] = True
+        _set_flag_vinculacion_en_modulo(valor)
+        return valor
+
+    valor = bool(abierta)
+    _ESTADO_VINCULACION_BOT_CACHE["abierta"] = valor
+    _ESTADO_VINCULACION_BOT_CACHE["hidratado"] = True
+    _set_flag_vinculacion_en_modulo(valor)
+    remoto["vinculacion_bot_abierta"] = valor
+    asyncio.create_task(asyncio.to_thread(_guardar_estado_gist_global_sync, remoto))
+    return valor
+
+
+@app.get("/api/repliegue/nomina/vinculacion-estado")
+async def api_obtener_estado_vinculacion_bot():
+    if not _ESTADO_VINCULACION_BOT_CACHE["hidratado"]:
+        await _sincronizar_vinculacion_bot_gist(None)
+    return {"ok": True, "abierta": _ESTADO_VINCULACION_BOT_CACHE["abierta"]}
+
+
+@app.middleware("http")
+async def _middleware_persistir_cambio_vinculacion_bot(request: Request, call_next):
+    ruta = request.url.path.lower()
+    resp = await call_next(request)
+    if request.method.upper() == "POST" and ruta.startswith("/api/repliegue/nomina/vinculacion/") and resp.status_code == 200:
+        nuevo_val = ruta.rstrip("/").endswith("/1")
+        await _sincronizar_vinculacion_bot_gist(nuevo_val)
+    return resp
+
+
+async def _bucle_mantener_bot_activo_en_nube():
+    await asyncio.sleep(12)
+    await _sincronizar_vinculacion_bot_gist(None)
+    url_propia = (os.getenv("RENDER_EXTERNAL_URL") or "https://sala-situacional-utee.onrender.com").rstrip("/") + "/favicon.ico"
+    while True:
+        try:
+            # Mantiene vivo el contenedor en la nube sin depender de ninguna PC abierta
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                await client.get(url_propia)
+        except Exception:
+            pass
+        await asyncio.sleep(600)  # Cada 10 min (antes del umbral de 15 min de Render Free)
+
+
+@app.on_event("startup")
+async def _iniciar_persistencia_vinculacion_nube():
+    asyncio.create_task(_bucle_mantener_bot_activo_en_nube())
     
 if __name__ == "__main__":
     import uvicorn
