@@ -1,13 +1,13 @@
 {
   "fecha_inicio": "2026-11-01",
-  "ultima_sync_ts": 1797754592,
+  "ultima_sync_ts": 1797754626,
   "eventos": [
     {
-      "id": "gdacs_FL_1104253_116",
-      "ref_osocc": "UTEE-2026-S3-1080",
-      "fecha_hlv": "20/12/2026 04:16 HLV",
-      "fecha_utc": "2026-12-20 08:16 UTC",
-      "timestamp": 1797754596.185045,
+      "id": "gdacs_FL_1104253_119",
+      "ref_osocc": "UTEE-2026-S3-1084",
+      "fecha_hlv": "20/12/2026 04:17 HLV",
+      "fecha_utc": "2026-12-20 08:17 UTC",
+      "timestamp": 1797754639.691587,
       "anio": 2026,
       "mes": "Diciembre",
       "semana": "Semana 3",
@@ -44,20 +44,6 @@
       "hora": "14:00"
     },
     {
-      "id": "vd_c999782c7d",
-      "nivel": "NARANJA",
-      "categoria": "VOLCÁN",
-      "magnitud": "Erupción / Ceniza",
-      "titulo": "Fuego Volcanic Ash Advisory: ash plume to 14,000 ft (4,300 m) as of Dec 20, 07:40 UTC",
-      "ubicacion": "Guatemala",
-      "ambito": "Internacional",
-      "fuente": "VolcanoDiscovery",
-      "coordenadas": "",
-      "timestampMs": 1797754590982,
-      "fechaISO": "2026-12-20",
-      "hora": "04:16"
-    },
-    {
       "id": "gq_emsc_20261220_0000209",
       "nivel": "ROJA",
       "categoria": "TERREMOTO",
@@ -72,7 +58,7 @@
       "hora": "04:14"
     },
     {
-      "id": "gdacs_FL_1104253_115",
+      "id": "gdacs_FL_1104253_128",
       "nivel": "AMARILLA",
       "categoria": "INUNDACIÓN",
       "magnitud": "GDACS Green",
@@ -81,7 +67,63 @@
       "ambito": "Internacional",
       "fuente": "GDACS ONU",
       "coordenadas": "",
-      "timestampMs": 1797754471238,
+      "timestampMs": 1797754600302,
+      "fechaISO": "2026-12-20",
+      "hora": "04:16"
+    },
+    {
+      "id": "ev_1797754600018_1",
+      "nivel": "VERDE",
+      "categoria": "CLIMA / EL NIÑO",
+      "magnitud": "25.4°C, 0 mm, 5.3 km/h",
+      "titulo": "Cielo despejado — REDI Oriental",
+      "ubicacion": "Venezuela • REDI Oriental (Estado Anzoátegui, Monagas y Sucre)",
+      "ambito": "Nacional",
+      "fuente": "Open-Meteo Nacional",
+      "coordenadas": "10.214, -64.633",
+      "timestampMs": 1797754600018,
+      "fechaISO": "2026-12-20",
+      "hora": "04:16"
+    },
+    {
+      "id": "clima_reg_oriental_2026-12-20_4_1_DESPEJADO",
+      "nivel": "AMARILLA",
+      "categoria": "CLIMA / EL NIÑO",
+      "magnitud": "",
+      "titulo": "Cielo despejado — REDI Oriental",
+      "ubicacion": "Venezuela • REDI Oriental (Estado Anzoátegui, Monagas y Sucre)",
+      "ambito": "Nacional",
+      "fuente": "Monitoreo Oficial VE",
+      "coordenadas": "",
+      "timestampMs": 1797754600018,
+      "fechaISO": "2026-12-20",
+      "hora": "04:16"
+    },
+    {
+      "id": "vd_c999782c7d",
+      "nivel": "AMARILLA",
+      "categoria": "VOLCÁN",
+      "magnitud": "",
+      "titulo": "Fuego Volcanic Ash Advisory: ash plume to 14,000 ft (4,300 m) as of Dec 20, 07:40 UTC",
+      "ubicacion": "Internacional • Guatemala",
+      "ambito": "Internacional",
+      "fuente": "Monitoreo Internacional",
+      "coordenadas": "",
+      "timestampMs": 1797754596569,
+      "fechaISO": "2026-12-20",
+      "hora": "04:16"
+    },
+    {
+      "id": "gdacs_FL_1104253_115",
+      "nivel": "AMARILLA",
+      "categoria": "INUNDACIÓN",
+      "magnitud": "",
+      "titulo": "Flood in Indonesia",
+      "ubicacion": "Internacional • Indonesia",
+      "ambito": "Internacional",
+      "fuente": "Monitoreo Internacional",
+      "coordenadas": "",
+      "timestampMs": 1797754484371,
       "fechaISO": "2026-12-20",
       "hora": "04:14"
     },
@@ -98,6 +140,20 @@
       "timestampMs": 1797754111131,
       "fechaISO": "2026-12-20",
       "hora": "04:08"
+    },
+    {
+      "id": "usgs_us7000u7e2",
+      "nivel": "NARANJA",
+      "categoria": "SISMO",
+      "magnitud": "M 4.9 • Prof. 10 km",
+      "titulo": "Sismo M 4.9 (10 km prof.)",
+      "ubicacion": "Internacional • southeast of Easter Island",
+      "ambito": "Internacional",
+      "fuente": "USGS",
+      "coordenadas": "-36.1957, -100.3591",
+      "timestampMs": 1797753670839,
+      "fechaISO": "2026-12-20",
+      "hora": "04:01"
     },
     {
       "id": "gdacs_FL_1104167_32",
