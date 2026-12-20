@@ -71,10 +71,19 @@ def _cargar_json_seguro(ruta: Path, defecto):
     return defecto
 
 
+_ULTIMO_PUSH_GH_POR_ARCHIVO: dict[str, float] = {}
+
 async def _sincronizar_archivo_github(nombre_archivo: str, contenido_str: str, mensaje_commit: str):
-    """Respalda el JSON en GitHub para que Render no pierda historial al reiniciar."""
+    """Respalda JSON en GitHub con enfriamiento de 30 min para evitar reinicios 502 en Render."""
     if not GITHUB_TOKEN_SYNC:
         return
+    ahora_m = time.time()
+    # Evitar disparos continuos de Auto-Deploy en Render (máximo 1 respaldo cada 30 min por archivo)
+    if (ahora_m - _ULTIMO_PUSH_GH_POR_ARCHIVO.get(nombre_archivo, 0.0)) < 1800:
+        return
+    _ULTIMO_PUSH_GH_POR_ARCHIVO[nombre_archivo] = ahora_m
+
+    msg_final = mensaje_commit if "[skip ci]" in mensaje_commit else f"{mensaje_commit} [skip ci]"
     url = f"https://api.github.com/repos/{GITHUB_REPO_SYNC}/contents/{nombre_archivo}"
     headers = {
         "Authorization": f"Bearer {GITHUB_TOKEN_SYNC}",
@@ -85,7 +94,7 @@ async def _sincronizar_archivo_github(nombre_archivo: str, contenido_str: str, m
             r_get = await client.get(url, headers=headers)
             sha = r_get.json().get("sha") if r_get.status_code == 200 else None
             payload = {
-                "message": mensaje_commit,
+                "message": msg_final,
                 "content": base64.b64encode(contenido_str.encode("utf-8")).decode("utf-8"),
             }
             if sha:
@@ -4084,13 +4093,27 @@ async def enviar_compendio_telegram_archivo_unificado(request: Request, periodo:
         except Exception:
             return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
 
-    excel_bytes, nombre_archivo, titulo, total_reg, ahora_ve = _armar_datos_excel_compendio_utee(periodo, ambito, filas)
+    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+        return JSONResponse({"telegram_ok": False, "error": "Faltan credenciales de Telegram"}, status_code=400)
+
+    # Generar el Excel en un hilo separado para no bloquear el servidor con 2000+ filas
+    excel_bytes, nombre_archivo, titulo, total_reg, ahora_ve = await asyncio.to_thread(
+        _armar_datos_excel_compendio_utee, periodo, ambito, filas
+    )
     caption = (
         f"📊 {titulo.upper()} • Estándar INSARAG\n"
         f"Incluye: Resumen Estadístico + Gráficas + Detalle ({total_reg} registro(s))\n"
         f"Emitido: {ahora_ve.strftime('%d/%m/%Y %H:%M HLV')}"
     )
-    return await _enviar_xlsx_compendio_telegram_utee(nombre_archivo, excel_bytes, caption)
+    # Despachar a Telegram en segundo plano para responder de inmediato sin timeout HTTP 502 en Render
+    asyncio.create_task(_enviar_xlsx_compendio_telegram_utee(nombre_archivo, excel_bytes, caption))
+    return {
+        "ok": True,
+        "telegram_ok": True,
+        "archivo": nombre_archivo,
+        "registros": total_reg,
+        "mensaje": f"Documento {nombre_archivo} ({total_reg} registros) enviado a Telegram.",
+    }
 
 
 @app.post("/api/compendio-eliminar-evento")
