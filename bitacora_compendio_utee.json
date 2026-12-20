@@ -1,13 +1,13 @@
 {
   "fecha_inicio": "2026-11-01",
-  "ultima_sync_ts": 1797760414,
+  "ultima_sync_ts": 1797761012,
   "eventos": [
     {
-      "id": "gdacs_FL_1104253_121",
-      "ref_osocc": "UTEE-2026-S3-1069",
-      "fecha_hlv": "20/12/2026 05:53 HLV",
-      "fecha_utc": "2026-12-20 09:53 UTC",
-      "timestamp": 1797760421.404417,
+      "id": "gdacs_FL_1104253_142",
+      "ref_osocc": "UTEE-2026-S3-1052",
+      "fecha_hlv": "20/12/2026 06:03 HLV",
+      "fecha_utc": "2026-12-20 10:03 UTC",
+      "timestamp": 1797761013.539928,
       "anio": 2026,
       "mes": "Diciembre",
       "semana": "Semana 3",
@@ -16,8 +16,62 @@
       "nivel": "AMARILLA",
       "titulo": "Flood in Indonesia",
       "ubicacion": "Indonesia",
-      "lat": -0.1322,
-      "lon": 111.0969,
+      "lat": -0.5828,
+      "lon": 100.6133,
+      "magnitud": "GDACS Green",
+      "fuente": "GDACS ONU",
+      "worksite_id": "N/A",
+      "asr_nivel": "ASR-1",
+      "lesionados": 0,
+      "fallecidos_id": 0,
+      "fallecidos_nn": 0,
+      "damnificados": 0,
+      "infraestructura_afectada": 0,
+      "operador": "Sistema Automático UTEE"
+    },
+    {
+      "id": "gdacs_FL_1104305_9",
+      "ref_osocc": "UTEE-2026-S3-1053",
+      "fecha_hlv": "20/12/2026 06:03 HLV",
+      "fecha_utc": "2026-12-20 10:03 UTC",
+      "timestamp": 1797761013.539928,
+      "anio": 2026,
+      "mes": "Diciembre",
+      "semana": "Semana 3",
+      "ambito": "INTERNACIONAL",
+      "categoria": "INUNDACIÓN",
+      "nivel": "AMARILLA",
+      "titulo": "Flood in Argentina",
+      "ubicacion": "Argentina",
+      "lat": -34.46,
+      "lon": -58.539,
+      "magnitud": "GDACS Green",
+      "fuente": "GDACS ONU",
+      "worksite_id": "N/A",
+      "asr_nivel": "ASR-1",
+      "lesionados": 0,
+      "fallecidos_id": 0,
+      "fallecidos_nn": 0,
+      "damnificados": 0,
+      "infraestructura_afectada": 0,
+      "operador": "Sistema Automático UTEE"
+    },
+    {
+      "id": "gdacs_FL_1104325_11",
+      "ref_osocc": "UTEE-2026-S3-1054",
+      "fecha_hlv": "20/12/2026 06:03 HLV",
+      "fecha_utc": "2026-12-20 10:03 UTC",
+      "timestamp": 1797761013.539928,
+      "anio": 2026,
+      "mes": "Diciembre",
+      "semana": "Semana 3",
+      "ambito": "INTERNACIONAL",
+      "categoria": "INUNDACIÓN",
+      "nivel": "AMARILLA",
+      "titulo": "Flood in Ecuador, Indonesia",
+      "ubicacion": "Ecuador, Indonesia",
+      "lat": -1.6938,
+      "lon": 120.8089,
       "magnitud": "GDACS Green",
       "fuente": "GDACS ONU",
       "worksite_id": "N/A",
@@ -44,32 +98,32 @@
       "hora": "14:00"
     },
     {
-      "id": "flood_rich_https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.1451cd5e543f06c3b18bed1251bd665ef29be942.001.1",
+      "id": "clima_reg_capital_2026-12-20_6_0_NEBLINA",
       "nivel": "AMARILLA",
-      "categoria": "INUNDACIÓN",
+      "categoria": "CLIMA / EL NIÑO",
       "magnitud": "",
-      "titulo": "Desbordamiento / Inundación por lluvias intensas",
-      "ubicacion": "Internacional • Condado de Pasco (Florida), EE. UU.",
+      "titulo": "Neblina / visibilidad reducida — REDI Capital",
+      "ubicacion": "Venezuela • REDI Capital (Distrito Capital, Estado Miranda y La Guaira)",
+      "ambito": "Nacional",
+      "fuente": "Monitoreo Oficial VE",
+      "coordenadas": "",
+      "timestampMs": 1797760849333,
+      "fechaISO": "2026-12-20",
+      "hora": "06:00"
+    },
+    {
+      "id": "usgs_aka2026zctpln",
+      "nivel": "AMARILLA",
+      "categoria": "SISMO",
+      "magnitud": "M 2.9",
+      "titulo": "Sismo M 2.9",
+      "ubicacion": "Internacional • 44 km al Noroeste de Valdez, Alaska",
       "ambito": "Internacional",
       "fuente": "Monitoreo Internacional",
       "coordenadas": "",
-      "timestampMs": 1797760352240,
+      "timestampMs": 1797760718416,
       "fechaISO": "2026-12-20",
-      "hora": "05:52"
-    },
-    {
-      "id": "gdacs_FL_1104253_116",
-      "nivel": "AMARILLA",
-      "categoria": "INUNDACIÓN",
-      "magnitud": "GDACS Green",
-      "titulo": "Flood in Indonesia",
-      "ubicacion": "Indonesia",
-      "ambito": "Internacional",
-      "fuente": "GDACS ONU",
-      "coordenadas": "",
-      "timestampMs": 1797760291134,
-      "fechaISO": "2026-12-20",
-      "hora": "05:51"
+      "hora": "05:58"
     },
     {
       "id": "nasa_eo_4f63f2b6e9",
@@ -100,6 +154,34 @@
       "hora": "23:33"
     },
     {
+      "id": "flood_rich_https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.1451cd5e543f06c3b18bed1251bd665ef29be942.001.1",
+      "nivel": "AMARILLA",
+      "categoria": "INUNDACIÓN",
+      "magnitud": "",
+      "titulo": "Desbordamiento / Inundación por lluvias intensas",
+      "ubicacion": "Internacional • Condado de Pasco (Florida), EE. UU.",
+      "ambito": "Internacional",
+      "fuente": "Monitoreo Internacional",
+      "coordenadas": "",
+      "timestampMs": 1797760352240,
+      "fechaISO": "2026-12-20",
+      "hora": "05:52"
+    },
+    {
+      "id": "gdacs_FL_1104253_116",
+      "nivel": "AMARILLA",
+      "categoria": "INUNDACIÓN",
+      "magnitud": "GDACS Green",
+      "titulo": "Flood in Indonesia",
+      "ubicacion": "Indonesia",
+      "ambito": "Internacional",
+      "fuente": "GDACS ONU",
+      "coordenadas": "",
+      "timestampMs": 1797760291134,
+      "fechaISO": "2026-12-20",
+      "hora": "05:51"
+    },
+    {
       "id": "gdacs_FL_1104323_4",
       "nivel": "AMARILLA",
       "categoria": "INUNDACIÓN",
@@ -109,9 +191,9 @@
       "ambito": "Internacional",
       "fuente": "GDACS ONU",
       "coordenadas": "-26.8333, -55.8333",
-      "timestampMs": 1797735500892,
+      "timestampMs": 1797736932833,
       "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "hora": "23:22"
     },
     {
       "id": "gdacs_FL_1104167_35",
@@ -123,9 +205,9 @@
       "ambito": "Internacional",
       "fuente": "GDACS ONU",
       "coordenadas": "-1.4941, -79.5542",
-      "timestampMs": 1797735500891,
+      "timestampMs": 1797737611398,
       "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "hora": "23:33"
     },
     {
       "id": "gdacs_FL_1104216_29",
@@ -137,9 +219,9 @@
       "ambito": "Internacional",
       "fuente": "GDACS ONU",
       "coordenadas": "-19.7901, -42.1405",
-      "timestampMs": 1797735500891,
+      "timestampMs": 1797737611398,
       "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "hora": "23:33"
     },
     {
       "id": "gdacs_FL_1104326_1",
@@ -151,9 +233,9 @@
       "ambito": "Internacional",
       "fuente": "GDACS ONU",
       "coordenadas": "-13.0000, -75.0000",
-      "timestampMs": 1797735500889,
+      "timestampMs": 1797736932832,
       "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "hora": "23:22"
     },
     {
       "id": "gdacs_FL_1104327_1",
@@ -165,9 +247,9 @@
       "ambito": "Internacional",
       "fuente": "GDACS ONU",
       "coordenadas": "31.6739, 34.5752",
-      "timestampMs": 1797735500890,
+      "timestampMs": 1797737611398,
       "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "hora": "23:33"
     },
     {
       "id": "gdacs_FL_1104325_10",
@@ -178,10 +260,10 @@
       "ubicacion": "Ecuador, Indonesia",
       "ambito": "Internacional",
       "fuente": "GDACS ONU",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
+      "coordenadas": "-7.4628, 112.4331",
+      "timestampMs": 1797736932832,
       "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "hora": "23:22"
     },
     {
       "id": "gdacs_FL_1104253_126",
@@ -206,10 +288,10 @@
       "ubicacion": "Bolivia",
       "ambito": "Internacional",
       "fuente": "GDACS ONU",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
+      "coordenadas": "-17.4012, -66.1676",
+      "timestampMs": 1797737611396,
       "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "hora": "23:33"
     },
     {
       "id": "vd_950d5f3793",
@@ -388,10 +470,10 @@
       "ubicacion": "Venezuela • 19 km al norte de Apartaderos",
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
+      "coordenadas": "8.9700, -70.8200",
+      "timestampMs": 1797737545267,
       "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "hora": "23:32"
     },
     {
       "id": "funvisis_20261219_0358_6a5fe32b",
@@ -403,9 +485,9 @@
       "ambito": "Internacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "6.1300, -73.6800",
-      "timestampMs": 1797736004018,
+      "timestampMs": 1797737545267,
       "fechaISO": "2026-12-19",
-      "hora": "23:06"
+      "hora": "23:32"
     },
     {
       "id": "funvisis_20261219_0227_b122d809",
@@ -416,10 +498,10 @@
       "ubicacion": "Venezuela • Estado La Guaira • 27 km al oeste de La Guaira",
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
+      "coordenadas": "10.5900, -67.1700",
+      "timestampMs": 1797737545267,
       "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "hora": "23:32"
     },
     {
       "id": "funvisis_20261219_0651_bb068903",
@@ -431,9 +513,9 @@
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "7.0600, -71.8700",
-      "timestampMs": 1797736004018,
+      "timestampMs": 1797737545267,
       "fechaISO": "2026-12-19",
-      "hora": "23:06"
+      "hora": "23:32"
     },
     {
       "id": "funvisis_20261219_0717_49c0eefe",
@@ -445,9 +527,9 @@
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "10.2400, -70.0400",
-      "timestampMs": 1797736004018,
+      "timestampMs": 1797737545267,
       "fechaISO": "2026-12-19",
-      "hora": "23:06"
+      "hora": "23:32"
     },
     {
       "id": "funvisis_20261219_1104_fc5b85bc",
@@ -473,9 +555,9 @@
       "ambito": "Internacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "9.8900, -73.1500",
-      "timestampMs": 1797736004017,
+      "timestampMs": 1797737545266,
       "fechaISO": "2026-12-19",
-      "hora": "23:06"
+      "hora": "23:32"
     },
     {
       "id": "funvisis_20261219_1455_9162ff8a",
@@ -487,23 +569,23 @@
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "7.8900, -72.1200",
-      "timestampMs": 1797736004017,
+      "timestampMs": 1797737545266,
       "fechaISO": "2026-12-19",
-      "hora": "23:06"
+      "hora": "23:32"
     },
     {
       "id": "funvisis_20261219_2122_ee198111",
-      "nivel": "AMARILLA",
+      "nivel": "NARANJA",
       "categoria": "SISMO",
       "magnitud": "M 3.8",
       "titulo": "Sismo M 3.8",
       "ubicacion": "Venezuela • Estado Sucre • 12 km al este de Irapa",
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
-      "coordenadas": "10.570, -62.470",
-      "timestampMs": 1797730634410,
+      "coordenadas": "10.5700, -62.4700",
+      "timestampMs": 1797737545265,
       "fechaISO": "2026-12-19",
-      "hora": "21:37"
+      "hora": "23:32"
     },
     {
       "id": "funvisis_20261219_2131_12fa2760",
@@ -511,13 +593,13 @@
       "categoria": "SISMO",
       "magnitud": "M 3.0",
       "titulo": "Sismo M 3.0",
-      "ubicacion": "Internacional • Curazao",
+      "ubicacion": "Curazao • 53 km al norte de Curazao",
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
-      "coordenadas": "12.670, -68.900",
-      "timestampMs": 1797732083800,
+      "coordenadas": "12.6700, -68.9000",
+      "timestampMs": 1797737545265,
       "fechaISO": "2026-12-19",
-      "hora": "22:01"
+      "hora": "23:32"
     },
     {
       "id": "funvisis_20261220_0355_8da25728",
@@ -570,10 +652,10 @@
       "ubicacion": "Indonesia",
       "ambito": "Internacional",
       "fuente": "GDACS ONU",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
+      "coordenadas": "-0.5828, 100.6133",
+      "timestampMs": 1797737611396,
       "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "hora": "23:33"
     },
     {
       "id": "funvisis_20261220_0513_1faa7b9f",
@@ -604,20 +686,6 @@
       "hora": "05:30"
     },
     {
-      "id": "who_don_8ca30944-35f5-45ef-92dc-612353a3d9d3",
-      "nivel": "ROJA",
-      "categoria": "EPIDEMIOLOGÍA",
-      "magnitud": "OMS • Brote Epidémico",
-      "titulo": "Ebola disease caused by Bundibugyo virus- Democratic Republic of the Congo",
-      "ubicacion": "Rep. Dem. del Congo",
-      "ambito": "Internacional",
-      "fuente": "OMS (WHO DONs)",
-      "coordenadas": "",
-      "timestampMs": 1797758814940,
-      "fechaISO": "2026-12-20",
-      "hora": "05:26"
-    },
-    {
       "id": "gdacs_FL_1104216_18",
       "nivel": "AMARILLA",
       "categoria": "INUNDACIÓN",
@@ -630,6 +698,20 @@
       "timestampMs": 1797758402267,
       "fechaISO": "2026-12-20",
       "hora": "05:20"
+    },
+    {
+      "id": "who_don_8ca30944-35f5-45ef-92dc-612353a3d9d3",
+      "nivel": "ROJA",
+      "categoria": "EPIDEMIOLOGÍA",
+      "magnitud": "OMS • Brote Epidémico",
+      "titulo": "Ebola disease caused by Bundibugyo virus- Democratic Republic of the Congo",
+      "ubicacion": "Rep. Dem. del Congo",
+      "ambito": "Internacional",
+      "fuente": "OMS (WHO DONs)",
+      "coordenadas": "",
+      "timestampMs": 1797758814940,
+      "fechaISO": "2026-12-20",
+      "hora": "05:26"
     },
     {
       "id": "gdacs_FL_1104216_27",
@@ -655,9 +737,9 @@
       "ambito": "Internacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "6.8700, -73.2500",
-      "timestampMs": 1797735500879,
-      "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "timestampMs": 1797739667626,
+      "fechaISO": "2026-12-20",
+      "hora": "00:07"
     },
     {
       "id": "funvisis_20261210_1549_1ec9b7db",
@@ -669,9 +751,9 @@
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "10.7300, -69.7000",
-      "timestampMs": 1797735500877,
-      "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "timestampMs": 1797739667625,
+      "fechaISO": "2026-12-20",
+      "hora": "00:07"
     },
     {
       "id": "funvisis_20261210_1522_2a71d52e",
@@ -683,9 +765,9 @@
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "10.6400, -65.3700",
-      "timestampMs": 1797735500878,
-      "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "timestampMs": 1797739667625,
+      "fechaISO": "2026-12-20",
+      "hora": "00:07"
     },
     {
       "id": "funvisis_20261210_1520_11b6fa57",
@@ -697,9 +779,9 @@
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "10.8000, -65.2200",
-      "timestampMs": 1797736521930,
-      "fechaISO": "2026-12-19",
-      "hora": "23:15"
+      "timestampMs": 1797739667626,
+      "fechaISO": "2026-12-20",
+      "hora": "00:07"
     },
     {
       "id": "funvisis_20261210_1204_022aa948",
@@ -711,9 +793,9 @@
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "10.8400, -65.3200",
-      "timestampMs": 1797735500879,
-      "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "timestampMs": 1797739667626,
+      "fechaISO": "2026-12-20",
+      "hora": "00:07"
     },
     {
       "id": "funvisis_20261210_1618_e68e22ba",
@@ -744,6 +826,20 @@
       "hora": "05:16"
     },
     {
+      "id": "usgs_us7000u7ea",
+      "nivel": "NARANJA",
+      "categoria": "SISMO",
+      "magnitud": "M 5.4 • Prof. 10 km",
+      "titulo": "Sismo M 5.4 (10 km prof.)",
+      "ubicacion": "Internacional • northern Mid-Atlantic Ridge",
+      "ambito": "Internacional",
+      "fuente": "USGS",
+      "coordenadas": "45.9510, -27.6190",
+      "timestampMs": 1797757005246,
+      "fechaISO": "2026-12-20",
+      "hora": "04:56"
+    },
+    {
       "id": "ev_1797758021757_1",
       "nivel": "ROJA",
       "categoria": "TERREMOTO",
@@ -756,20 +852,6 @@
       "timestampMs": 1797758021757,
       "fechaISO": "2026-12-20",
       "hora": "05:13"
-    },
-    {
-      "id": "usgs_us7000u7ea",
-      "nivel": "NARANJA",
-      "categoria": "SISMO",
-      "magnitud": "M 5.4",
-      "titulo": "Sismo M 5.4 (10 km prof.)",
-      "ubicacion": "Internacional • northern Mid-Atlantic Ridge",
-      "ambito": "Internacional",
-      "fuente": "USGS",
-      "coordenadas": "45.9510, -27.6190",
-      "timestampMs": 1797757005246,
-      "fechaISO": "2026-12-20",
-      "hora": "04:56"
     },
     {
       "id": "clima_reg_andes_2026-12-20_4_2_NEBLINA",
@@ -803,7 +885,7 @@
       "id": "usgs_us7000u7e5",
       "nivel": "NARANJA",
       "categoria": "SISMO",
-      "magnitud": "M 4.9",
+      "magnitud": "M 4.9 • Prof. 35 km",
       "titulo": "Sismo M 4.9 (35 km prof.)",
       "ubicacion": "Internacional • 146 km al OSO de Ternate, Indonesia",
       "ambito": "Internacional",
@@ -814,26 +896,12 @@
       "hora": "04:16"
     },
     {
-      "id": "ev_1797754956815_1",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 2.4",
-      "titulo": "Sismo M 2.4",
-      "ubicacion": "Venezuela • Dependencias Federales • 20 km al sureste de Isla la Tortuga",
-      "ambito": "Nacional",
-      "fuente": "FUNVISIS Oficial",
-      "coordenadas": "10.780, -65.210",
-      "timestampMs": 1797754956815,
-      "fechaISO": "2026-12-20",
-      "hora": "04:22"
-    },
-    {
       "id": "usgs_us7000u7e2",
       "nivel": "NARANJA",
       "categoria": "SISMO",
-      "magnitud": "M 4.9",
+      "magnitud": "M 4.9 • Prof. 10 km",
       "titulo": "Sismo M 4.9 (10 km prof.)",
-      "ubicacion": "Internacional • southeast of Easter Isla",
+      "ubicacion": "Internacional • southeast of Easter Island",
       "ambito": "Internacional",
       "fuente": "USGS",
       "coordenadas": "-36.1957, -100.3591",
@@ -991,9 +1059,9 @@
       "ambito": "Internacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "6.5500, -73.4900",
-      "timestampMs": 1797735500880,
-      "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "timestampMs": 1797739667626,
+      "fechaISO": "2026-12-20",
+      "hora": "00:07"
     },
     {
       "id": "gq_emsc_20261220_0000164",
@@ -1018,10 +1086,10 @@
       "ubicacion": "Venezuela • Dependencias Federales • 17 km al sureste de Isla la Tortuga",
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
-      "coordenadas": "10.8300, -65.2000",
-      "timestampMs": 1797735500879,
-      "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "coordenadas": "",
+      "timestampMs": 1797744007819,
+      "fechaISO": "2026-12-20",
+      "hora": "01:20"
     },
     {
       "id": "clima_reg_insular_2026-12-20_2_3_DESPEJADO",
@@ -1069,7 +1137,7 @@
       "id": "usgs_us7000u7dn",
       "nivel": "NARANJA",
       "categoria": "SISMO",
-      "magnitud": "M 4.9",
+      "magnitud": "M 4.9 • Prof. 123 km",
       "titulo": "Sismo M 4.9 (123 km prof.)",
       "ubicacion": "Internacional • 6 km al Este de Corinto, Nicaragua",
       "ambito": "Internacional",
@@ -1097,7 +1165,7 @@
       "id": "usgs_us7000u7df",
       "nivel": "AMARILLA",
       "categoria": "SISMO",
-      "magnitud": "M 4.6",
+      "magnitud": "M 4.6 • Prof. 73 km",
       "titulo": "Sismo M 4.6 (73 km prof.)",
       "ubicacion": "Internacional • 264 km al Oeste de Tual, Indonesia",
       "ambito": "Internacional",
@@ -1113,13 +1181,13 @@
       "categoria": "VOLCÁN",
       "magnitud": "Erupción / Ceniza",
       "titulo": "Reventador Volcanic Ash Advisory: no ash plume observed as of 20 Dec 2026, 00:30 UTC",
-      "ubicacion": "Internacional • Ecuador",
+      "ubicacion": "Ecuador",
       "ambito": "Internacional",
       "fuente": "VolcanoDiscovery",
-      "coordenadas": "-0.080, -77.660",
-      "timestampMs": 1797729383678,
+      "coordenadas": "-0.0800, -77.6600",
+      "timestampMs": 1797737611395,
       "fechaISO": "2026-12-19",
-      "hora": "21:16"
+      "hora": "23:33"
     },
     {
       "id": "gq_emsc_20261220_0000034",
@@ -1130,10 +1198,10 @@
       "ubicacion": "SOUTH SANDWICH Islas región",
       "ambito": "Internacional",
       "fuente": "GlobalQuake / EMSC",
-      "coordenadas": "",
-      "timestampMs": 1797735493382,
+      "coordenadas": "-60.9289, -23.2279",
+      "timestampMs": 1797737611393,
       "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "hora": "23:33"
     },
     {
       "id": "funvisis_20261210_0200_a11458f6",
@@ -1145,9 +1213,9 @@
       "ambito": "Nacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "10.4900, -67.4900",
-      "timestampMs": 1797735500880,
-      "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "timestampMs": 1797739667627,
+      "fechaISO": "2026-12-20",
+      "hora": "00:07"
     },
     {
       "id": "gq_emsc_20261220_0000142",
@@ -1188,6 +1256,62 @@
       "fuente": "OMS (WHO DONs)",
       "coordenadas": "",
       "timestampMs": 1797737586955,
+      "fechaISO": "2026-12-19",
+      "hora": "23:33"
+    },
+    {
+      "id": "funvisis_20261218_2324_1504a037",
+      "nivel": "AMARILLA",
+      "categoria": "SISMO",
+      "magnitud": "M 2.0",
+      "titulo": "Sismo M 2.0",
+      "ubicacion": "Venezuela • Estado Lara • 45 km al suroeste de Carora",
+      "ambito": "Nacional",
+      "fuente": "FUNVISIS Oficial",
+      "coordenadas": "10.0000, -70.4400",
+      "timestampMs": 1797737545268,
+      "fechaISO": "2026-12-19",
+      "hora": "23:32"
+    },
+    {
+      "id": "funvisis_20261218_2206_7046e667",
+      "nivel": "AMARILLA",
+      "categoria": "SISMO",
+      "magnitud": "M 2.4",
+      "titulo": "Sismo M 2.4",
+      "ubicacion": "Venezuela • 26 km al suroeste de Boca de Aroa",
+      "ambito": "Nacional",
+      "fuente": "FUNVISIS Oficial",
+      "coordenadas": "10.5200, -68.4600",
+      "timestampMs": 1797737545268,
+      "fechaISO": "2026-12-19",
+      "hora": "23:32"
+    },
+    {
+      "id": "gq_emsc_20261220_0000017",
+      "nivel": "NARANJA",
+      "categoria": "SISMO",
+      "magnitud": "M 4.8",
+      "titulo": "Sismo M 4.8",
+      "ubicacion": "CUBA región",
+      "ambito": "Internacional",
+      "fuente": "GlobalQuake / EMSC",
+      "coordenadas": "19.8674, -76.6138",
+      "timestampMs": 1797737611393,
+      "fechaISO": "2026-12-19",
+      "hora": "23:33"
+    },
+    {
+      "id": "vd_2c99ca7abb",
+      "nivel": "NARANJA",
+      "categoria": "VOLCÁN",
+      "magnitud": "Erupción / Ceniza",
+      "titulo": "Sangay Volcanic Ash Advisory: ash plume to 22,000 ft (6,700 m) as of Dec 19, 23:40 UTC",
+      "ubicacion": "Ecuador",
+      "ambito": "Internacional",
+      "fuente": "VolcanoDiscovery",
+      "coordenadas": "-2.0000, -78.3400",
+      "timestampMs": 1797737611395,
       "fechaISO": "2026-12-19",
       "hora": "23:33"
     },
@@ -1248,88 +1372,32 @@
       "hora": "01:18"
     },
     {
-      "id": "funvisis_20261218_2324_1504a037",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 2.0",
-      "titulo": "Sismo M 2.0",
-      "ubicacion": "Venezuela • Estado Lara • 45 km al suroeste de Carora",
-      "ambito": "Nacional",
-      "fuente": "FUNVISIS Oficial",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
-    },
-    {
-      "id": "funvisis_20261218_2206_7046e667",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 2.4",
-      "titulo": "Sismo M 2.4",
-      "ubicacion": "Venezuela • 26 km al suroeste de Boca de Aroa",
-      "ambito": "Nacional",
-      "fuente": "FUNVISIS Oficial",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
-    },
-    {
-      "id": "gq_emsc_20261220_0000017",
-      "nivel": "ROJA",
-      "categoria": "TERREMOTO",
-      "magnitud": "M 5.1",
-      "titulo": "Terremoto M 5.1",
-      "ubicacion": "Internacional • CUBA región",
-      "ambito": "Internacional",
-      "fuente": "GlobalQuake / EMSC",
-      "coordenadas": "19.893, -76.547",
-      "timestampMs": 1797727157431,
-      "fechaISO": "2026-12-19",
-      "hora": "20:39"
-    },
-    {
-      "id": "vd_2c99ca7abb",
-      "nivel": "NARANJA",
-      "categoria": "VOLCÁN",
-      "magnitud": "Erupción / Ceniza",
-      "titulo": "Sangay Volcanic Ash Advisory: ash plume to 22,000 ft (6,700 m) as of Dec 19, 23:40 UTC",
-      "ubicacion": "Internacional • Ecuador",
-      "ambito": "Internacional",
-      "fuente": "VolcanoDiscovery",
-      "coordenadas": "-2.000, -78.340",
-      "timestampMs": 1797726706488,
-      "fechaISO": "2026-12-19",
-      "hora": "20:31"
-    },
-    {
       "id": "who_don_d41f190a-76aa-42d0-8f2e-36db9106ebe3",
       "nivel": "NARANJA",
-      "categoria": "ONDAS / VAGUADAS",
+      "categoria": "SISMO",
       "magnitud": "OMS • Brote Epidémico",
       "titulo": "Arboviral diseases (chikungunya, dengue, Zika) - Global",
       "ubicacion": "Vigilancia Epidemiológica Global",
       "ambito": "Internacional",
       "fuente": "OMS (WHO DONs)",
       "coordenadas": "",
-      "timestampMs": 1797735066692,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "timestampMs": 1797743932985,
+      "fechaISO": "2026-12-20",
+      "hora": "01:18"
     },
     {
       "id": "who_don_a7f77226-d760-4fb3-b32d-45c0bbc72c54",
       "nivel": "ROJA",
-      "categoria": "ONDAS / VAGUADAS",
+      "categoria": "SISMO",
       "magnitud": "OMS • Brote Epidémico",
       "titulo": "Influenza A(H5N1) - United States of America",
       "ubicacion": "Estados Unidos",
       "ambito": "Internacional",
       "fuente": "OMS (WHO DONs)",
       "coordenadas": "",
-      "timestampMs": 1797735066692,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "timestampMs": 1797743932985,
+      "fechaISO": "2026-12-20",
+      "hora": "01:18"
     },
     {
       "id": "nhc_a81d1de80d",
@@ -1341,9 +1409,9 @@
       "ambito": "Internacional",
       "fuente": "NHC / NOAA",
       "coordenadas": "",
-      "timestampMs": 1797735066692,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "timestampMs": 1797743932985,
+      "fechaISO": "2026-12-20",
+      "hora": "01:18"
     },
     {
       "id": "nhc_f92bfdfa28",
@@ -1355,9 +1423,9 @@
       "ambito": "Internacional",
       "fuente": "NHC / NOAA",
       "coordenadas": "",
-      "timestampMs": 1797735066692,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "timestampMs": 1797743932985,
+      "fechaISO": "2026-12-20",
+      "hora": "01:18"
     },
     {
       "id": "hans_volc_284141_YELLOW",
@@ -1411,9 +1479,9 @@
       "ambito": "Internacional",
       "fuente": "FUNVISIS Oficial",
       "coordenadas": "6.7900, -73.1300",
-      "timestampMs": 1797736004017,
+      "timestampMs": 1797737545266,
       "fechaISO": "2026-12-19",
-      "hora": "23:06"
+      "hora": "23:32"
     },
     {
       "id": "hans_volc_332010_YELLOW",
@@ -1503,7 +1571,7 @@
       "id": "usgs_us7000u7db",
       "nivel": "AMARILLA",
       "categoria": "SISMO",
-      "magnitud": "M 4.7",
+      "magnitud": "M 4.7 • Prof. 10 km",
       "titulo": "Sismo M 4.7 (10 km prof.)",
       "ubicacion": "Internacional • Southwest Indian Ridge",
       "ambito": "Internacional",
@@ -1531,7 +1599,7 @@
       "id": "usgs_us7000u7d7",
       "nivel": "AMARILLA",
       "categoria": "SISMO",
-      "magnitud": "M 4.5",
+      "magnitud": "M 4.5 • Prof. 10 km",
       "titulo": "Sismo M 4.5 (10 km prof.)",
       "ubicacion": "Internacional • 15 km al SSE de Shūsh, Iran",
       "ambito": "Internacional",
@@ -1606,10 +1674,10 @@
       "ubicacion": "SANTA CRUZ Islas",
       "ambito": "Internacional",
       "fuente": "GlobalQuake / EMSC",
-      "coordenadas": "",
-      "timestampMs": 1797735493382,
+      "coordenadas": "-11.6288, 166.0975",
+      "timestampMs": 1797737611394,
       "fechaISO": "2026-12-19",
-      "hora": "22:58"
+      "hora": "23:33"
     },
     {
       "id": "gq_emsc_20261219_0000266",
@@ -1620,24 +1688,24 @@
       "ubicacion": "EASTERN TURKEY",
       "ambito": "Internacional",
       "fuente": "GlobalQuake / EMSC",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
+      "coordenadas": "38.9372, 43.7557",
+      "timestampMs": 1797737611395,
       "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "hora": "23:33"
     },
     {
       "id": "gq_emsc_20261219_0000335",
-      "nivel": "AMARILLA",
+      "nivel": "NARANJA",
       "categoria": "SISMO",
       "magnitud": "M 4.3",
       "titulo": "Sismo M 4.3",
-      "ubicacion": "Internacional • OFFSHORE OAXACA, MEXICO",
+      "ubicacion": "OFFSHORE OAXACA, MEXICO",
       "ambito": "Internacional",
       "fuente": "GlobalQuake / EMSC",
-      "coordenadas": "15.177, -95.009",
-      "timestampMs": 1797723794829,
+      "coordenadas": "15.1770, -95.0090",
+      "timestampMs": 1797737611394,
       "fechaISO": "2026-12-19",
-      "hora": "19:43"
+      "hora": "23:33"
     },
     {
       "id": "gq_emsc_20261219_0000310",
@@ -1648,10 +1716,10 @@
       "ubicacion": "VANUATU",
       "ambito": "Internacional",
       "fuente": "GlobalQuake / EMSC",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
+      "coordenadas": "-18.1242, 167.9554",
+      "timestampMs": 1797737611394,
       "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "hora": "23:33"
     },
     {
       "id": "vd_1c2bccc609",
@@ -1662,10 +1730,10 @@
       "ubicacion": "México",
       "ambito": "Internacional",
       "fuente": "VolcanoDiscovery",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
+      "coordenadas": "19.0200, -98.6200",
+      "timestampMs": 1797737611396,
       "fechaISO": "2026-12-19",
-      "hora": "22:51"
+      "hora": "23:33"
     },
     {
       "id": "clima_reg_capital_2026-12-19_23_3_DESPEJADO",
@@ -1752,164 +1820,10 @@
       "hora": "23:30"
     },
     {
-      "id": "clima_reg_guayana_2026-12-19_23_0_DESPEJADO",
-      "nivel": "VERDE",
-      "categoria": "CLIMA / EL NIÑO",
-      "magnitud": "26.2°C, 0 mm, 8.6 km/h",
-      "titulo": "Cielo despejado — REDI Guayana",
-      "ubicacion": "Venezuela • REDI Guayana (Estado Bolívar, Amazonas y Delta Amacuro)",
-      "ambito": "Nacional",
-      "fuente": "INAMEH / Open-Meteo",
-      "coordenadas": "8.311, -62.712",
-      "timestampMs": 1797735627860,
-      "fechaISO": "2026-12-19",
-      "hora": "23:00"
-    },
-    {
-      "id": "funvisis_20261209_2356_ea8a6777",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 2.1",
-      "titulo": "Sismo M 2.1",
-      "ubicacion": "Venezuela • Estado Lara • 15 km al norte de Barquisimeto",
-      "ambito": "Nacional",
-      "fuente": "FUNVISIS Oficial",
-      "coordenadas": "10.2000, -69.2900",
-      "timestampMs": 1797735500881,
-      "fechaISO": "2026-12-19",
-      "hora": "22:58"
-    },
-    {
-      "id": "vd_7b3812ff2c",
-      "nivel": "NARANJA",
-      "categoria": "VOLCÁN",
-      "magnitud": "Erupción / Ceniza",
-      "titulo": "Semeru Volcanic Ash Advisory: ash plume to 15,000 ft (4,600 m) as of Dec 19, 21:06 UTC",
-      "ubicacion": "Indonesia",
-      "ambito": "Internacional",
-      "fuente": "VolcanoDiscovery",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
-    },
-    {
-      "id": "vd_7792bd9a41",
-      "nivel": "NARANJA",
-      "categoria": "VOLCÁN",
-      "magnitud": "Erupción / Ceniza",
-      "titulo": "Puracé Volcano Volcanic Ash Advisory: LGT VA EM LKLY",
-      "ubicacion": "Colombia",
-      "ambito": "Internacional",
-      "fuente": "VolcanoDiscovery",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
-    },
-    {
-      "id": "vd_cfcf79a454",
-      "nivel": "NARANJA",
-      "categoria": "VOLCÁN",
-      "magnitud": "Actividad Volcánica",
-      "titulo": "Volcanic activity worldwide 19 Dec 2026: Volcán Santiaguito, Fuego, Popocatépetl, Merapi, Semeru, ...",
-      "ubicacion": "Guatemala",
-      "ambito": "Internacional",
-      "fuente": "VolcanoDiscovery",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
-    },
-    {
-      "id": "clima_reg_central_2026-12-19_22_3_NUBLADO",
-      "nivel": "VERDE",
-      "categoria": "CLIMA / EL NIÑO",
-      "magnitud": "26.6°C, 0 mm, 11.1 km/h",
-      "titulo": "Parcialmente nublado / nublado — REDI Central",
-      "ubicacion": "Venezuela • REDI Central (Estado Aragua, Carabobo y Cojedes)",
-      "ambito": "Nacional",
-      "fuente": "INAMEH / Open-Meteo",
-      "coordenadas": "10.175, -67.552",
-      "timestampMs": 1797734714488,
-      "fechaISO": "2026-12-19",
-      "hora": "22:45"
-    },
-    {
-      "id": "clima_reg_llanos_2026-12-19_22_2_NUBLADO",
-      "nivel": "VERDE",
-      "categoria": "CLIMA / EL NIÑO",
-      "magnitud": "30.8°C, 0 mm, 12.4 km/h",
-      "titulo": "Parcialmente nublado / nublado — REDI Los Llanos",
-      "ubicacion": "Venezuela • REDI Los Llanos (Estado Guárico, Apure, Barinas y Portuguesa)",
-      "ambito": "Nacional",
-      "fuente": "INAMEH / Open-Meteo",
-      "coordenadas": "8.924, -67.429",
-      "timestampMs": 1797733823575,
-      "fechaISO": "2026-12-19",
-      "hora": "22:30"
-    },
-    {
-      "id": "usgs_us7000u7ca",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 3.3",
-      "titulo": "Sismo M 3.3",
-      "ubicacion": "Internacional • 155 km al OSO de Nikolski, Alaska",
-      "ambito": "Internacional",
-      "fuente": "USGS",
-      "coordenadas": "52.285, -170.894",
-      "timestampMs": 1797733403554,
-      "fechaISO": "2026-12-19",
-      "hora": "22:23"
-    },
-    {
-      "id": "clima_reg_capital_2026-12-19_22_0_NUBLADO",
-      "nivel": "VERDE",
-      "categoria": "CLIMA / EL NIÑO",
-      "magnitud": "22.1°C, 0 mm, 8.5 km/h",
-      "titulo": "Parcialmente nublado / nublado — REDI Capital",
-      "ubicacion": "Venezuela • REDI Capital (Distrito Capital, Estado Miranda y La Guaira)",
-      "ambito": "Nacional",
-      "fuente": "INAMEH / Open-Meteo",
-      "coordenadas": "10.481, -66.904",
-      "timestampMs": 1797732255403,
-      "fechaISO": "2026-12-19",
-      "hora": "22:04"
-    },
-    {
-      "id": "clima_reg_capital_2026-12-19_21_2_DESPEJADO",
-      "nivel": "VERDE",
-      "categoria": "CLIMA / EL NIÑO",
-      "magnitud": "22.4°C, 0 mm, 8.3 km/h",
-      "titulo": "Cielo despejado — REDI Capital",
-      "ubicacion": "Venezuela • REDI Capital (Distrito Capital, Estado Miranda y La Guaira)",
-      "ambito": "Nacional",
-      "fuente": "INAMEH / Open-Meteo",
-      "coordenadas": "10.481, -66.904",
-      "timestampMs": 1797730224367,
-      "fechaISO": "2026-12-19",
-      "hora": "21:30"
-    },
-    {
-      "id": "usgs_us7000u7cb",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 3.3",
-      "titulo": "Sismo M 3.3",
-      "ubicacion": "Internacional • 147 km al ONO de Port Orford, Oregon",
-      "ambito": "Internacional",
-      "fuente": "USGS",
-      "coordenadas": "43.042, -126.255",
-      "timestampMs": 1797728894628,
-      "fechaISO": "2026-12-19",
-      "hora": "21:08"
-    },
-    {
       "id": "usgs_us7000u7ci",
       "nivel": "NARANJA",
       "categoria": "SISMO",
-      "magnitud": "M 5.8",
+      "magnitud": "M 5.8 • Prof. 10 km",
       "titulo": "Sismo M 5.8 (10 km prof.)",
       "ubicacion": "Internacional • South Sandwich Islas región",
       "ambito": "Internacional",
@@ -1920,24 +1834,10 @@
       "hora": "21:00"
     },
     {
-      "id": "clima_reg_llanos_2026-12-19_20_3_DESPEJADO",
-      "nivel": "VERDE",
-      "categoria": "CLIMA / EL NIÑO",
-      "magnitud": "32°C, 0 mm, 11.3 km/h",
-      "titulo": "Cielo despejado — REDI Los Llanos",
-      "ubicacion": "Venezuela • REDI Los Llanos (Estado Guárico, Apure, Barinas y Portuguesa)",
-      "ambito": "Nacional",
-      "fuente": "INAMEH / Open-Meteo",
-      "coordenadas": "8.924, -67.429",
-      "timestampMs": 1797727520042,
-      "fechaISO": "2026-12-19",
-      "hora": "20:45"
-    },
-    {
       "id": "usgs_us7000u7cg",
       "nivel": "NARANJA",
       "categoria": "SISMO",
-      "magnitud": "M 4.8",
+      "magnitud": "M 4.8 • Prof. 10 km",
       "titulo": "Sismo M 4.8 (10 km prof.)",
       "ubicacion": "Internacional • 43 km al Sur de Guisa, Cuba",
       "ambito": "Internacional",
@@ -1946,90 +1846,6 @@
       "timestampMs": 1797726764682,
       "fechaISO": "2026-12-19",
       "hora": "20:32"
-    },
-    {
-      "id": "usgs_ci41592544",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 2.5",
-      "titulo": "Sismo M 2.5",
-      "ubicacion": "Internacional • 27 km al ENE de Pine Valley, CA",
-      "ambito": "Internacional",
-      "fuente": "USGS",
-      "coordenadas": "32.871, -116.243",
-      "timestampMs": 1797726254363,
-      "fechaISO": "2026-12-19",
-      "hora": "20:24"
-    },
-    {
-      "id": "usgs_aka2026zbwnvx",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 3.6",
-      "titulo": "Sismo M 3.6",
-      "ubicacion": "Internacional • 154 km al OSO de Nikolski, Alaska",
-      "ambito": "Internacional",
-      "fuente": "USGS",
-      "coordenadas": "52.243, -170.833",
-      "timestampMs": 1797724883725,
-      "fechaISO": "2026-12-19",
-      "hora": "20:01"
-    },
-    {
-      "id": "clima_reg_central_2026-12-19_20_0_NUBLADO",
-      "nivel": "VERDE",
-      "categoria": "CLIMA / EL NIÑO",
-      "magnitud": "28.6°C, 0 mm, 13.1 km/h",
-      "titulo": "Parcialmente nublado / nublado — REDI Central",
-      "ubicacion": "Venezuela • REDI Central (Estado Aragua, Carabobo y Cojedes)",
-      "ambito": "Nacional",
-      "fuente": "Open-Meteo Nacional",
-      "coordenadas": "10.175, -67.552",
-      "timestampMs": 1797724882596,
-      "fechaISO": "2026-12-19",
-      "hora": "20:01"
-    },
-    {
-      "id": "clima_reg_capital_2026-12-19_20_0_NUBLADO",
-      "nivel": "VERDE",
-      "categoria": "CLIMA / EL NIÑO",
-      "magnitud": "23.2°C, 0 mm, 6.7 km/h",
-      "titulo": "Parcialmente nublado / nublado — REDI Capital",
-      "ubicacion": "Venezuela • REDI Capital (Distrito Capital, Estado Miranda y La Guaira)",
-      "ambito": "Nacional",
-      "fuente": "Open-Meteo Nacional",
-      "coordenadas": "10.481, -66.904",
-      "timestampMs": 1797724881426,
-      "fechaISO": "2026-12-19",
-      "hora": "20:01"
-    },
-    {
-      "id": "usgs_aka2026zbzjqm",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 2.6",
-      "titulo": "Sismo M 2.6",
-      "ubicacion": "Internacional • 32 km al ONO de Karluk, Alaska",
-      "ambito": "Internacional",
-      "fuente": "USGS",
-      "coordenadas": "57.706, -154.943",
-      "timestampMs": 1797724518530,
-      "fechaISO": "2026-12-19",
-      "hora": "19:55"
-    },
-    {
-      "id": "clima_reg_guayana_2026-12-19_19_3_DESPEJADO",
-      "nivel": "VERDE",
-      "categoria": "CLIMA / EL NIÑO",
-      "magnitud": "28.2°C, 0 mm, 14.7 km/h",
-      "titulo": "Cielo despejado — REDI Guayana",
-      "ubicacion": "Venezuela • REDI Guayana (Estado Bolívar, Amazonas y Delta Amacuro)",
-      "ambito": "Nacional",
-      "fuente": "Open-Meteo Nacional",
-      "coordenadas": "8.311, -62.712",
-      "timestampMs": 1797723927770,
-      "fechaISO": "2026-12-19",
-      "hora": "19:45"
     },
     {
       "id": "usgs_us7000u7bx",
