@@ -8834,7 +8834,7 @@ function asegurarPanelRss() {
             const ancla = document.querySelector(".cronologia-diaria-stack") || document.getElementById("viewDashboard");
             if (!ancla) return;
 
-            const sec = document.createElement("section");
+                const sec = document.createElement("section");
             sec.id = "panelMonitoreoRssUTEE";
             sec.className = "panel-box";
             sec.innerHTML =
@@ -8847,13 +8847,19 @@ function asegurarPanelRss() {
                 `</div>` +
                 `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">` +
                     `<input type="text" id="filtroRssTexto" class="form-control" style="flex:1;min-width:140px;margin-bottom:0;" placeholder="Filtrar país, brote...">` +
-                    `<select id="filtroRssCat" class="form-control" style="max-width:145px;margin-bottom:0;">` +
-                        `<option value="TODOS">Todas</option>` +
-                        `<option value="EPIDEMIOLOGÍA">Epidemiología</option>` +
-                        `<option value="ONDAS / VAGUADAS">Clima</option>` +
-                        `<option value="SISMO">Sismos</option>` +
-                        `<option value="VOLCÁN">Volcanes</option>` +
-                    `</select>` +
+                    <select id="filtroRssCat" class="form-control" style="max-width:210px;margin-bottom:0;">
+                        <option value="TODOS">Todas las categorías</option>
+                        <option value="EPIDEMIOLOGÍA">Epidemiología</option>
+                        <option value="ONDAS / VAGUADAS">Clima / Tormentas</option>
+                        <option value="INUNDACIÓN">Inundaciones</option>
+                        <option value="DESLIZAMIENTO">Deslizamientos</option>
+                        <option value="INCENDIO">Incendios</option>
+                        <option value="SISMO">Sismos</option>
+                        <option value="TERREMOTO">Terremotos</option>
+                        <option value="TSUNAMI">Tsunamis</option>
+                        <option value="VOLCÁN">Volcanes</option>
+                        <option value="SEGURIDAD">Seguridad / Incidentes</option>
+                </select>
                 `</div>` +
                 `<div id="listaRssUTEE" class="lista-registros-dia" style="max-height:365px;">Cargando feeds RSS...</div>`;
 
