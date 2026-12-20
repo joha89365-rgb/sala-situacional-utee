@@ -9887,190 +9887,14 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   }
 })();
 </script>
-   <style id="uteeSinQuitarEnFeedEstilos">
-  /* Oculta cualquier botón Quitar en el feed Bitácora del Día, nunca en Compendio */
+   <style id="uteeEstilosUnificadosFeedYRss">
+  /* 1. Jamás mostrar botón Quitar en Bitácora del Día, solo en Compendio (columna derecha ACCIÓN) */
   #listaEventosDiaCalendario button,
-  #uteeCronologiaVivaPc button {
+  #uteeCronologiaVivaPc button,
+  .utee-btn-quitar-ev {
     display: none !important;
   }
-</style>
-<script id="uteeAjusteQuitarYExcelCompendio">
-(function ajustarFeedSinQuitarYExcelCompendioUTEE() {
-  if (window._uteeQuitarYExcelListo) return;
-  window._uteeQuitarYExcelListo = true;
-
-  // 1. Limpiar cualquier botón "Quitar" dentro del feed Bitácora del Día / Registros
-  function limpiarQuitarEnFeedDashboard() {
-    const feed = document.getElementById("listaEventosDiaCalendario");
-    if (!feed) return;
-    feed.querySelectorAll("button").forEach((btn) => {
-      if (/quitar|eliminar|borrar|✕/i.test(btn.textContent || "")) {
-        btn.remove();
-      }
-    });
-  }
-
-  // 2. Detectar período (semanal/mensual/anual) y ámbito activo en la vista Compendio
-  function leerEstadoVistaCompendio() {
-    let periodo = "semanal";
-    if (document.getElementById("navCompendio_mensual")?.classList.contains("active")) periodo = "mensual";
-    else if (document.getElementById("navCompendio_anual")?.classList.contains("active")) periodo = "anual";
-    else {
-      const txtComp = (document.getElementById("viewCompendio")?.innerText || "").toUpperCase();
-      if (txtComp.includes("30 DÍAS") || txtComp.includes("MENSUAL (30D)")) periodo = "mensual";
-      else if (txtComp.includes("365 DÍAS") || txtComp.includes("ANUAL (365D)")) periodo = "anual";
-    }
-
-    let ambito = "TODOS";
-    const vComp = document.getElementById("viewCompendio");
-    if (vComp) {
-      if (vComp.querySelector(".activo-nac")) ambito = "NACIONAL";
-      else if (vComp.querySelector(".activo-int")) ambito = "INTERNACIONAL";
-    }
-    return { periodo, ambito };
-  }
-
-  // 3. Cambiar etiqueta (.xml) -> (.xlsx) y asegurar botón "✕ Quitar" SOLO en Compendio
-  function actualizarVistaCompendioExcelYQuitar() {
-    const vComp = document.getElementById("viewCompendio");
-    if (!vComp) return;
-
-    // Renombrar botón Exportar (.xml) a Exportar (.xlsx)
-    vComp.querySelectorAll("button").forEach((b) => {
-      const t = b.textContent || "";
-      if (/exportar/i.test(t) && /\.xml\)/i.test(t)) {
-        b.innerHTML = b.innerHTML.replace(/\.xml\)/gi, ".xlsx)");
-      }
-    });
-
-    // Asegurar columna/botón "✕ Quitar" únicamente en la tabla de Compendio si no existe ya
-    const tabla = vComp.querySelector("table.utee-tabla-insarag-simetrica, table");
-    if (!tabla) return;
-    const esSoloLectura = document.body.classList.contains("utee-modo-solo-lectura");
-    const trHead = tabla.querySelector("thead tr");
-    if (trHead && !esSoloLectura && !/acci[oó]n|quitar/i.test(trHead.textContent || "")) {
-      const th = document.createElement("th");
-      th.style.width = "76px";
-      th.style.textAlign = "center";
-      th.textContent = "ACCIÓN";
-      trHead.appendChild(th);
-    }
-
-    tabla.querySelectorAll("tbody tr").forEach((tr) => {
-      if (esSoloLectura || tr.children.length < 5) return;
-      if (/quitar/i.test(tr.textContent || "")) return;
-
-      const celdas = tr.querySelectorAll("td");
-      const textoCatEv = (celdas[2]?.innerText || "").split("\n")[0].trim();
-      const textoUbi = (celdas[3]?.innerText || "").split("\n")[0].trim();
-      if (!textoCatEv) return;
-
-      const td = document.createElement("td");
-      td.style.textAlign = "center";
-      td.style.verticalAlign = "middle";
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "btn-mini";
-      btn.style.cssText = "border-color:rgba(255,23,68,0.55);color:#fda4af;background:rgba(255,23,68,0.12);padding:4px 8px;";
-      btn.textContent = "✕ Quitar";
-      btn.onclick = async (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (!confirm(`¿Quitar este registro del Compendio?\n\n${textoCatEv}\n${textoUbi}`)) return;
-        quitarEventoSoloDeCompendio(textoCatEv, textoUbi, tr);
-      };
-      td.appendChild(btn);
-      tr.appendChild(td);
-    });
-  }
-
-  async function quitarEventoSoloDeCompendio(tituloObj, ubicObj, filaTr) {
-    const tLow = String(tituloObj || "").trim().toLowerCase();
-    const uLow = String(ubicObj || "").trim().toLowerCase();
-
-    ["utee_eventos_vigentes_v1", "utee_compendio_historico_permanente_v2", "utee_eventos_archivados_v1"].forEach((k) => {
-      try {
-        const arr = JSON.parse(localStorage.getItem(k) || "[]");
-        if (!Array.isArray(arr)) return;
-        const nuevo = arr.filter((e) => {
-          if (!e || typeof e !== "object") return false;
-          const et = String(e.titulo || e.categoria || "").trim().toLowerCase();
-          const eu = String(e.ubicacion || "").trim().toLowerCase();
-          const coincideTit = et === tLow || (tLow.length > 5 && et.includes(tLow));
-          const coincideUbi = !uLow || eu === uLow || (uLow.length > 5 && eu.includes(uLow.slice(0, 20)));
-          return !(coincideTit && coincideUbi);
-        });
-        localStorage.setItem(k, JSON.stringify(nuevo));
-      } catch (_) {}
-    });
-
-    try {
-      await fetch("/api/compendio-eliminar-evento", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ titulo: tituloObj, ubicacion: ubicObj })
-      });
-    } catch (_) {}
-
-    if (filaTr) filaTr.remove();
-    const { periodo } = leerEstadoVistaCompendio();
-    if (typeof window.abrirCompendioPorPeriodo === "function") {
-      setTimeout(() => window.abrirCompendioPorPeriodo(periodo), 120);
-    }
-  }
-
-  // 4. Interceptar clic en "Exportar (.xml / .xlsx)" dentro de Compendio para bajar .XLSX real
-  document.addEventListener("click", async (e) => {
-    const btn = e.target.closest?.("#viewCompendio button");
-    if (!btn) return;
-    const txt = (btn.textContent || "").trim();
-    if (!/exportar/i.test(txt) || /telegram/i.test(txt)) return;
-
-    e.preventDefault();
-    e.stopImmediatePropagation();
-
-    const { periodo, ambito } = leerEstadoVistaCompendio();
-    const filas = typeof window.construirFilasCompendioINSARAG === "function"
-      ? window.construirFilasCompendioINSARAG(periodo, ambito)
-      : [];
-
-    const textoOriginal = btn.innerHTML;
-    btn.disabled = true;
-    btn.textContent = "Generando Excel (.xlsx)...";
-    try {
-      const resp = await fetch("/api/compendio-descargar-xlsx", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ periodo, ambito, filas })
-      });
-      if (!resp.ok) throw new Error("HTTP " + resp.status);
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `Compendio_INSARAG_${periodo}_${ambito}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } catch (err) {
-      alert("No se pudo generar el archivo Excel (.xlsx): " + err.message);
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = textoOriginal.replace(/\.xml\)/gi, ".xlsx)");
-    }
-  }, true);
-
-  setInterval(() => {
-    limpiarQuitarEnFeedDashboard();
-    actualizarVistaCompendioExcelYQuitar();
-  }, 900);
-})();
-</script>
-        <style id="uteeEstilosUnificadosFeedYRss">
-  /* 1. Jamás mostrar botón Quitar en Bitácora del Día, solo en Compendio */
-  #listaEventosDiaCalendario button,
-  #uteeCronologiaVivaPc button {
+  #tablaVistaPreviaInsarag td:first-child br {
     display: none !important;
   }
   .utee-rss-chip-canal {
@@ -10095,10 +9919,25 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     border: 1px solid rgba(255, 171, 0, 0.3);
   }
 </style>
+
 <script id="uteeParcheUnificadoRssCompendioClima">
 (function activarParcheUnificadoUTEE() {
   if (window._uteeParcheUnificadoActivo) return;
   window._uteeParcheUnificadoActivo = true;
+
+  // 0. BLINDAJE LEAFLET CONTRA COORDENADAS NaN / VACÍAS EN CONSOLA
+  if (window.L && !window.L._uteeLatLngBlindado) {
+    window.L._uteeLatLngBlindado = true;
+    const _origMarker = L.marker;
+    L.marker = function (latlng, options) {
+      const la = Array.isArray(latlng) ? Number(latlng[0]) : Number(latlng?.lat ?? latlng?.latitude);
+      const lo = Array.isArray(latlng) ? Number(latlng[1]) : Number(latlng?.lng ?? latlng?.lon ?? latlng?.longitude);
+      if (!Number.isFinite(la) || !Number.isFinite(lo)) {
+        return _origMarker.call(this, [10.4806, -66.9036], { ...options, opacity: 0, interactive: false });
+      }
+      return _origMarker.call(this, latlng, options);
+    };
+  }
 
   // A. MEMORIA PERSISTENTE DE CLIMA EN LOCALSTORAGE (SOLO ALERTA SI LA FUENTE CAMBIA DE CONDICIÓN)
   try {
@@ -10118,7 +9957,7 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     };
   } catch (_) {}
 
-  // B. QUITAR BOTÓN "✕ QUITAR" DEL FEED DEL DASHBOARD Y DEJARLO SOLO EN COMPENDIO + EXCEL (.XLSX)
+  // B. FEED SIN BOTÓN QUITAR + TABLA COMPENDIO CON 1 SOLO BOTÓN "✕ Quitar" A LA DERECHA (COLUMNA ACCIÓN) + EXCEL (.XLSX)
   function limpiarQuitarEnFeedDashboard() {
     const feed = document.getElementById("listaEventosDiaCalendario");
     if (!feed) return;
@@ -10145,7 +9984,18 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     return { periodo, ambito };
   }
 
-  async function quitarEventoSoloDeCompendio(tituloObj, ubicObj, filaTr) {
+  async function quitarEventoSoloDeCompendio(tituloObj, ubicObj, catObj, filaTr) {
+    if (typeof window.quitarRegistroManualCeroRastroUTEE === "function") {
+      try {
+        const ok = window.quitarRegistroManualCeroRastroUTEE({
+          categoria: catObj || "",
+          titulo: tituloObj || "",
+          ubicacion: ubicObj || ""
+        });
+        if (!ok) return;
+      } catch (_) {}
+    }
+
     const tLow = String(tituloObj || "").trim().toLowerCase();
     const uLow = String(ubicObj || "").trim().toLowerCase();
     ["utee_eventos_vigentes_v1", "utee_compendio_historico_permanente_v2", "utee_eventos_archivados_v1"].forEach((k) => {
@@ -10161,6 +10011,7 @@ window.enviarCompendioActualTelegramUTEE = async function () {
         localStorage.setItem(k, JSON.stringify(nuevo));
       } catch (_) {}
     });
+
     try {
       await fetch("/api/compendio-eliminar-evento", {
         method: "POST",
@@ -10168,6 +10019,7 @@ window.enviarCompendioActualTelegramUTEE = async function () {
         body: JSON.stringify({ titulo: tituloObj, ubicacion: ubicObj })
       });
     } catch (_) {}
+
     if (filaTr) filaTr.remove();
     const { periodo } = leerEstadoVistaCompendio();
     if (typeof window.abrirCompendioPorPeriodo === "function") {
@@ -10175,53 +10027,123 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     }
   }
 
+  function esCreadoraSesionActiva() {
+    try {
+      const ses = JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null");
+      const r = String(ses?.rolReal || ses?.rol || "").toLowerCase().trim();
+      const u = String(ses?.usuario || "").toLowerCase().trim();
+      if (["creador", "creadora"].includes(r) || ["creador", "creadora"].includes(u)) return true;
+    } catch (_) {}
+    return Boolean(typeof perfilSesion === "object" && perfilSesion?.esDisenador);
+  }
+
   function actualizarVistaCompendioExcelYQuitar() {
     const vComp = document.getElementById("viewCompendio");
     if (!vComp) return;
+
     vComp.querySelectorAll("button").forEach((b) => {
-      if (/exportar/i.test(b.textContent || "") && /\.xml\)/i.test(b.textContent || "")) {
+      const t = b.textContent || "";
+      if (/exportar/i.test(t) && /\.xml\)/i.test(t)) {
         b.innerHTML = b.innerHTML.replace(/\.xml\)/gi, ".xlsx)");
       }
     });
 
     const tabla = vComp.querySelector("table.utee-tabla-insarag-simetrica, table");
     if (!tabla) return;
+
     const esSoloLectura = document.body.classList.contains("utee-modo-solo-lectura");
+    const puedeQuitar = !esSoloLectura && esCreadoraSesionActiva();
+    const numColsBase = 7; // N° REP, ÁMBITO/ALERTA, CATEGORÍA, UBICACIÓN, HORA, FUENTE, IMPACTO INSARAG
+
+    // Ajustar <colgroup> para que la 8va columna (ACCIÓN) tenga su ancho simétrico
+    const colgroup = tabla.querySelector("colgroup");
+    if (colgroup) {
+      while (colgroup.children.length > (puedeQuitar ? 8 : 7)) {
+        colgroup.lastElementChild.remove();
+      }
+      if (puedeQuitar && colgroup.children.length === 7) {
+        const colAcc = document.createElement("col");
+        colAcc.style.width = "9%";
+        colgroup.appendChild(colAcc);
+      }
+    }
+
     const trHead = tabla.querySelector("thead tr");
-    if (trHead && !esSoloLectura && !/acci[oó]n|quitar/i.test(trHead.textContent || "")) {
-      const th = document.createElement("th");
-      th.style.width = "76px";
-      th.style.textAlign = "center";
-      th.textContent = "ACCIÓN";
-      trHead.appendChild(th);
+    if (trHead) {
+      const thsAccion = Array.from(trHead.children).filter((th) => /acci[oó]n/i.test(th.textContent || ""));
+      if (!puedeQuitar) {
+        thsAccion.forEach((th) => th.remove());
+      } else {
+        thsAccion.slice(1).forEach((thExtra) => thExtra.remove());
+        let thAccion = thsAccion[0];
+        if (!thAccion) {
+          thAccion = document.createElement("th");
+          trHead.appendChild(thAccion);
+        }
+        thAccion.setAttribute("data-col-accion", "1");
+        thAccion.style.width = "84px";
+        thAccion.style.textAlign = "center";
+        thAccion.textContent = "ACCIÓN";
+      }
     }
 
     tabla.querySelectorAll("tbody tr").forEach((tr) => {
-      if (esSoloLectura || tr.children.length < 5 || /quitar/i.test(tr.textContent || "")) return;
-      const celdas = tr.querySelectorAll("td");
-      const textoCatEv = (celdas[2]?.innerText || "").split("\n")[0].trim();
-      const textoUbi = (celdas[3]?.innerText || "").split("\n")[0].trim();
-      if (!textoCatEv) return;
+      if (tr.children.length < 5) return;
 
-      const td = document.createElement("td");
-      td.style.textAlign = "center";
-      td.style.verticalAlign = "middle";
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "btn-mini";
-      btn.style.cssText = "border-color:rgba(255,23,68,0.55);color:#fda4af;background:rgba(255,23,68,0.12);padding:4px 8px;";
-      btn.textContent = "✕ Quitar";
-      btn.onclick = (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        if (!confirm(`¿Quitar este registro del Compendio?\n\n${textoCatEv}\n${textoUbi}`)) return;
-        quitarEventoSoloDeCompendio(textoCatEv, textoUbi, tr);
-      };
-      td.appendChild(btn);
-      tr.appendChild(td);
+      // 1. Limpiar cualquier botón "✕ Quitar" que otro módulo haya puesto en la columna izquierda (#1)
+      Array.from(tr.children).slice(0, numColsBase).forEach((tdIzq) => {
+        tdIzq.querySelectorAll("button").forEach((b) => {
+          if (/quitar|eliminar|✕/i.test(b.textContent || "")) b.remove();
+        });
+      });
+
+      if (!puedeQuitar) {
+        while (tr.children.length > numColsBase) {
+          tr.lastElementChild.remove();
+        }
+        return;
+      }
+
+      // 2. Asegurar exactamente UNA celda final a la derecha (columna 8 = ACCIÓN)
+      while (tr.children.length > numColsBase + 1) {
+        tr.lastElementChild.remove();
+      }
+      let tdAccion = tr.children[numColsBase];
+      if (!tdAccion) {
+        tdAccion = document.createElement("td");
+        tr.appendChild(tdAccion);
+      }
+      tdAccion.setAttribute("data-celda-accion", "1");
+      tdAccion.style.textAlign = "center";
+      tdAccion.style.verticalAlign = "middle";
+
+      // 3. Crear UN SOLO botón "✕ Quitar" con clase .utee-btn-quitar-comp (para que Punto 17 no vuelva a inyectarlo a la izquierda)
+      let btn = tdAccion.querySelector("button.utee-btn-quitar-comp");
+      if (!btn) {
+        tdAccion.innerHTML = "";
+        const tit = tr.children[2]?.querySelector("strong")?.textContent?.trim() || (tr.children[2]?.innerText || "").split("\n")[0].trim();
+        const cat = tr.children[2]?.querySelector("small")?.textContent?.trim() || "";
+        const ubi = (tr.children[3]?.childNodes?.[0]?.textContent || tr.children[3]?.innerText || "").split("\n")[0].trim();
+        if (!tit) return;
+
+        btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn-mini utee-btn-quitar-comp";
+        btn.style.cssText = "border-color:rgba(255,23,68,0.55);color:#fda4af;background:rgba(255,23,68,0.12);padding:4px 9px;white-space:nowrap;";
+        btn.textContent = "✕ Quitar";
+        btn.onclick = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (!confirm(`¿Quitar definitivamente este registro del Compendio?\n\n${tit}\n${ubi}`)) return;
+          quitarEventoSoloDeCompendio(tit, ubi, cat, tr);
+        };
+        tdAccion.appendChild(btn);
+      }
     });
   }
+  window._uteeActualizarTablaCompendioUnica = actualizarVistaCompendioExcelYQuitar;
 
+  // Interceptar clic en "Exportar (.xml / .xlsx)" una única vez para descargar .XLSX real con gráficas
   document.addEventListener("click", async (e) => {
     const btn = e.target.closest?.("#viewCompendio button");
     if (!btn) return;
@@ -10262,7 +10184,7 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     }
   }, true);
 
-  // C. PANEL MONITOREO RSS MULTIAMENAZA (TODOS LOS CANALES DE ENLACE Y LOS 10 EVENTOS ADVERSOS — 24H)
+  // C. PANEL MONITOREO RSS MULTIAMENAZA (GOOGLE NEWS + PRENSA + 11 ENLACES TÉCNICOS — 24H)
   let ambitoRss = "TODOS";
   window._noticiasRssUTEE = [];
 
@@ -10287,13 +10209,13 @@ window.enviarCompendioActualTelegramUTEE = async function () {
         `</div>` +
         `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">` +
           `<select id="filtroRssCanal" class="form-control" style="margin-bottom:0;padding:5px 7px;font-size:0.72rem;">` +
-            `<option value="TODOS">Todos (Prensa + 11 Enlaces)</option>` +
-            `<option value="SOLO_PRENSA">📰 Toda la Prensa / Noticias 24h</option>` +
-            `<optgroup label="📰 Canales de Noticias y Prensa">` +
-              `<option value="Prensa Nacional VE">🇻🇪 Prensa Nacional VE</option>` +
-              `<option value="Prensa Internacional">🌐 Prensa Internacional (ES)</option>` +
-              `<option value="Prensa Global (EN)">🌍 Prensa Global (EN)</option>` +
-              `<option value="Prensa Sanitaria 24h">🦠 Prensa Sanitaria / Brotes</option>` +
+            `<option value="TODOS">Todos (Google News + 11 Enlaces)</option>` +
+            `<option value="SOLO_PRENSA">📰 Google News / Prensa 24h</option>` +
+            `<optgroup label="📰 Google News y Prensa">` +
+              `<option value="Prensa Nacional VE">🇻🇪 Google News • Prensa VE</option>` +
+              `<option value="Prensa Internacional">🌐 Google News • Internacional (ES)</option>` +
+              `<option value="Prensa Global (EN)">🌍 Google News • Global (EN)</option>` +
+              `<option value="Prensa Sanitaria 24h">🦠 Google News • Brotes y Salud</option>` +
               `<option value="ReliefWeb ONU">🇺🇳 ReliefWeb (ONU Desastres)</option>` +
             `</optgroup>` +
             `<optgroup label="🛰️ Enlaces Técnicos Simultáneos">` +
@@ -10385,7 +10307,6 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     if (sCat) sCat.onchange = pintarNoticiasMulticanal;
     if (iTxt) iTxt.oninput = pintarNoticiasMulticanal;
 
-    // Vincular clic en cualquiera de las 11 tarjetas de ENLACES SIMULTÁNEOS EXTERNOS al filtro del canal RSS
     const mapaBadges = [
       ["FUNVISIS", "FUNVISIS"], ["INAMEH", "INAMEH"], ["GlobalQuake", "GlobalQuake / EMSC"],
       ["VolcanoDiscovery", "VolcanoDiscovery"], ["GDACS", "GDACS ONU"], ["USGS", "USGS"],
