@@ -1,13 +1,13 @@
 {
   "fecha_inicio": "2026-11-01",
-  "ultima_sync_ts": 1797759990,
+  "ultima_sync_ts": 1797760036,
   "eventos": [
     {
       "id": "gdacs_FL_1104253_128",
       "ref_osocc": "UTEE-2026-S3-1051",
-      "fecha_hlv": "20/12/2026 05:46 HLV",
-      "fecha_utc": "2026-12-20 09:46 UTC",
-      "timestamp": 1797759991.754499,
+      "fecha_hlv": "20/12/2026 05:47 HLV",
+      "fecha_utc": "2026-12-20 09:47 UTC",
+      "timestamp": 1797760037.387946,
       "anio": 2026,
       "mes": "Diciembre",
       "semana": "Semana 3",
