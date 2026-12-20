@@ -11342,7 +11342,7 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   setTimeout(() => { sincronizarClaseCreadoraBody(); actualizarBotonExcelSesiones(); }, 500);
 })();
 </script>
-        <script id="uteeConexionCambioYAvisoRelevoGuardia">
+    <script id="uteeConexionCambioYAvisoRelevoGuardia">
 (function conectarControlesCambioYAvisoRelevoUTEE() {
   if (window._uteeControlesRelevoConectados) return;
   window._uteeControlesRelevoConectados = true;
@@ -11368,6 +11368,10 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     if (r === "comandante" || u === "comandante") return "comandante";
     if (r.includes("segundo") || u.includes("segundo")) return "segundo_comandante";
     return r || u || "invitado";
+  }
+
+  function esUnicamenteSalaSituacional() {
+    return obtenerRolNormalizado(leerSesionActiva()) === "sala_situacional";
   }
 
   function obtenerRelojCaracas() {
@@ -11397,7 +11401,6 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     return `${grado} • ${nom}${ci}`.trim();
   }
 
-  // Sobrescribir obtenerTextoGuardiaSalaSituacionalUTEE para que NUNCA use el nombre del saliente tras las 09:00 HLV
   window.obtenerTextoGuardiaSalaSituacionalUTEE = async function () {
     const ses = leerSesionActiva();
     if (obtenerRolNormalizado(ses) === "sala_situacional" && ses.nombres) {
@@ -11459,7 +11462,7 @@ window.enviarCompendioActualTelegramUTEE = async function () {
       bCard.type = "button";
       bCard.id = "btnCardRelevoGuardia";
       bCard.className = "btn-mini";
-      bCard.style.cssText = "padding:7px 12px;font-size:0.74rem;border-color:rgba(255,171,0,0.55);color:#fde047;background:rgba(255,171,0,0.14);";
+      bCard.style.cssText = "display:none;padding:7px 12px;font-size:0.74rem;border-color:rgba(255,171,0,0.55);color:#fde047;background:rgba(255,171,0,0.14);";
       bCard.innerHTML = `<i class="fas fa-exchange-alt"></i> Entregar / Cambio de Guardia`;
       bCard.onclick = () => window.ejecutarCambioDeGuardiaSalaUTEE("MANUAL");
       btnCerrarCard.parentElement.insertBefore(bCard, btnCerrarCard);
@@ -11476,33 +11479,42 @@ window.enviarCompendioActualTelegramUTEE = async function () {
 
   function actualizarEstadoVisualBarraYBanner() {
     montarElementosVisualesRelevo();
-    const ses = leerSesionActiva();
-    const rol = obtenerRolNormalizado(ses);
-    const mostrar = (rol === "sala_situacional" || rol === "creadora");
+
+    // ESTRICTO: SOLO visible para el usuario "sala_situacional" (oculto para Creadora y todos los demás roles)
+    const soloSala = esUnicamenteSalaSituacional();
+
+    if (!soloSala) {
+      document.getElementById("avisoFlotanteRelevoOficial")?.remove();
+    }
 
     const barra = document.getElementById("barraRelevoSalaUtee");
     if (barra) {
-      barra.classList.toggle("activo", mostrar);
-      barra.style.display = mostrar ? "inline-flex" : "none";
+      barra.classList.toggle("activo", soloSala);
+      barra.style.display = soloSala ? "inline-flex" : "none";
     }
     const bCard = document.getElementById("btnCardRelevoGuardia");
-    if (bCard) bCard.style.display = mostrar ? "inline-flex" : "none";
+    if (bCard) bCard.style.display = soloSala ? "inline-flex" : "none";
 
-    const pill = document.getElementById("pillCuentaRelevo0900");
-    if (pill) {
-      const txt = calcularTextoCuentaRegresiva0900();
-      pill.textContent = txt;
-      const alerta = txt.startsWith("⚠️");
-      pill.style.background = alerta ? "rgba(255, 23, 68, 0.22)" : "rgba(250, 204, 21, 0.12)";
-      pill.style.borderColor = alerta ? "#ff1744" : "rgba(250, 204, 21, 0.45)";
-      pill.style.color = alerta ? "#fecaca" : "#fde047";
+    if (soloSala) {
+      const pill = document.getElementById("pillCuentaRelevo0900");
+      if (pill) {
+        const txt = calcularTextoCuentaRegresiva0900();
+        pill.textContent = txt;
+        const alerta = txt.startsWith("⚠️");
+        pill.style.background = alerta ? "rgba(255, 23, 68, 0.22)" : "rgba(250, 204, 21, 0.12)";
+        pill.style.borderColor = alerta ? "#ff1744" : "rgba(250, 204, 21, 0.45)";
+        pill.style.color = alerta ? "#fecaca" : "#fde047";
+      }
     }
 
+    // En la pantalla de login, mostrar el banner de relevo únicamente cuando el selector está en "sala_situacional"
     const banner = document.getElementById("bannerRelevoLoginUtee");
+    const selUsu = document.getElementById("loginUteeUsuario");
     if (banner) {
       let pend = null;
       try { pend = JSON.parse(localStorage.getItem(CLAVE_GUARDIA_SALIENTE_PEND) || "null"); } catch (_) {}
-      if (pend && pend.saliente) {
+      const perfilLoginEsSala = !selUsu || selUsu.value === "sala_situacional";
+      if (pend && pend.saliente && perfilLoginEsSala) {
         banner.style.display = "block";
         banner.innerHTML =
           `🔄 <b>SESIÓN CERRADA POR RELEVO DE GUARDIA (${pend.motivo || "09:00 HLV"})</b><br>` +
@@ -11514,8 +11526,11 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     }
   }
 
+  document.addEventListener("change", (e) => {
+    if (e.target && e.target.id === "loginUteeUsuario") actualizarEstadoVisualBarraYBanner();
+  });
+
   function forzarBloqueoLoginSalaEntrante(mensajeAviso) {
-    // Limpiar sesión activa y caché viejo del saliente para obligar registro real del entrante
     try { sessionStorage.removeItem(CLAVE_SESION_TAB); } catch (_) {}
     try { sessionStorage.removeItem(CLAVE_INICIO_MS); } catch (_) {}
     try { localStorage.removeItem(CLAVE_CACHE_GUARDIA); } catch (_) {}
@@ -11536,20 +11551,17 @@ window.enviarCompendioActualTelegramUTEE = async function () {
 
   window.ejecutarCambioDeGuardiaSalaUTEE = async function (origen = "MANUAL") {
     const ses = leerSesionActiva();
-    const rol = obtenerRolNormalizado(ses);
-    if (rol !== "sala_situacional" && rol !== "creadora") {
-      alert("⛔ El cambio de guardia aplica únicamente al puesto de Sala Situacional.");
+    if (obtenerRolNormalizado(ses) !== "sala_situacional") {
+      alert("⛔ El cambio de guardia es exclusivo para la sesión activa de Sala Situacional.");
       return false;
     }
 
-    const guardiaSaliente = ses && rol === "sala_situacional" && ses.nombres
+    const guardiaSaliente = ses.nombres
       ? formatearNombreGuardia(ses)
       : await window.obtenerTextoGuardiaSalaSituacionalUTEE();
 
     if (origen === "MANUAL") {
-      const msg = rol === "sala_situacional"
-        ? `¿Confirmar ENTREGA DE GUARDIA ahora?\n\nTurno saliente: ${guardiaSaliente}\n\nSe cerrará su sesión para que el efectivo que recibe registre sus datos y su nombre aparezca en los reportes de Telegram.`
-        : `¿Ordenar cierre y relevo de guardia en Sala Situacional?\n(Su sesión de Creadora permanecerá abierta).`;
+      const msg = `¿Confirmar ENTREGA DE GUARDIA ahora?\n\nTurno saliente: ${guardiaSaliente}\n\nSe cerrará su sesión para que el efectivo que recibe registre sus datos y su nombre aparezca en los reportes de Telegram.`;
       if (!confirm(msg)) return false;
     }
 
@@ -11586,13 +11598,10 @@ window.enviarCompendioActualTelegramUTEE = async function () {
       }).catch(() => {});
     }
 
-    if (rol === "sala_situacional") {
-      forzarBloqueoLoginSalaEntrante("🔄 Sesión cerrada por Relevo de Guardia. Ingrese los datos del efectivo que recibe.");
-    }
+    forzarBloqueoLoginSalaEntrante("🔄 Sesión cerrada por Relevo de Guardia. Ingrese los datos del efectivo que recibe.");
     return true;
   };
 
-  // Cuando el efectivo que recibe ingresa sus datos, fijarlo como firmante oficial de todos los reportes a Telegram
   const _origSessionSet = sessionStorage.setItem.bind(sessionStorage);
   sessionStorage.setItem = function (k, v) {
     const res = _origSessionSet(k, v);
@@ -11656,16 +11665,14 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     return res;
   };
 
-  // Reloj estricto: aviso preventivo 08:55 HLV + CIERRE OBLIGATORIO DE SESIÓN A LAS 09:00 HLV
   async function vigilarRelevoEstricto0900() {
     actualizarEstadoVisualBarraYBanner();
     const ses = leerSesionActiva();
-    const rol = obtenerRolNormalizado(ses);
+    // Si NO es Sala Situacional, jamás ejecutar avisos ni cierres en esta sesión
+    if (obtenerRolNormalizado(ses) !== "sala_situacional") return;
+
     const { fechaISO, hora, minuto, hoy0900Ms, fechaHoraTxt } = obtenerRelojCaracas();
 
-    if (rol !== "sala_situacional") return;
-
-    // 1. Aviso preventivo 08:55 HLV (5 minutos antes del cierre obligatorio)
     if (hora === 8 && minuto >= 55 && localStorage.getItem(CLAVE_AVISO_TG_0855) !== fechaISO) {
       try { localStorage.setItem(CLAVE_AVISO_TG_0855, fechaISO); } catch (_) {}
       const guardiaAct = formatearNombreGuardia(ses) || "Sala Situacional";
@@ -11684,7 +11691,6 @@ window.enviarCompendioActualTelegramUTEE = async function () {
       }
     }
 
-    // 2. Cierre obligatorio a las 09:00 HLV de cualquier sesión de Sala Situacional iniciada antes de las 09:00 HLV de hoy
     const inicioMs = Number(sessionStorage.getItem(CLAVE_INICIO_MS) || 0);
     const entroAntesDeLas0900 = (hora >= 9) && (inicioMs === 0 || inicioMs < hoy0900Ms);
     const esMinutoExacto0900 = (hora === 9 && minuto === 0 && localStorage.getItem(CLAVE_CIERRE_0900_APLICADO) !== fechaISO);
@@ -11695,8 +11701,8 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     }
   }
 
-  setTimeout(vigilarRelevoEstricto0900, 500);
-  setInterval(vigilarRelevoEstricto0900, 5000);
+  setTimeout(vigilarRelevoEstricto0900, 400);
+  setInterval(vigilarRelevoEstricto0900, 4000);
 })();
 </script>
 </body>
