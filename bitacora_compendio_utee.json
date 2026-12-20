@@ -1,13 +1,13 @@
 {
   "fecha_inicio": "2026-11-01",
-  "ultima_sync_ts": 1797759945,
+  "ultima_sync_ts": 1797759990,
   "eventos": [
     {
       "id": "gdacs_FL_1104253_128",
       "ref_osocc": "UTEE-2026-S3-1051",
       "fecha_hlv": "20/12/2026 05:46 HLV",
       "fecha_utc": "2026-12-20 09:46 UTC",
-      "timestamp": 1797759976.682177,
+      "timestamp": 1797759991.754499,
       "anio": 2026,
       "mes": "Diciembre",
       "semana": "Semana 3",
@@ -562,20 +562,6 @@
       "hora": "05:32"
     },
     {
-      "id": "gdacs_FL_1104216_18",
-      "nivel": "AMARILLA",
-      "categoria": "INUNDACIÓN",
-      "magnitud": "GDACS Green",
-      "titulo": "Flood in Brazil",
-      "ubicacion": "Brazil",
-      "ambito": "Internacional",
-      "fuente": "GDACS ONU",
-      "coordenadas": "-22.0703, -48.4334",
-      "timestampMs": 1797758402267,
-      "fechaISO": "2026-12-20",
-      "hora": "05:20"
-    },
-    {
       "id": "who_don_8ca30944-35f5-45ef-92dc-612353a3d9d3",
       "nivel": "ROJA",
       "categoria": "EPIDEMIOLOGÍA",
@@ -588,6 +574,20 @@
       "timestampMs": 1797758814940,
       "fechaISO": "2026-12-20",
       "hora": "05:26"
+    },
+    {
+      "id": "gdacs_FL_1104216_18",
+      "nivel": "AMARILLA",
+      "categoria": "INUNDACIÓN",
+      "magnitud": "GDACS Green",
+      "titulo": "Flood in Brazil",
+      "ubicacion": "Brazil",
+      "ambito": "Internacional",
+      "fuente": "GDACS ONU",
+      "coordenadas": "-22.0703, -48.4334",
+      "timestampMs": 1797758402267,
+      "fechaISO": "2026-12-20",
+      "hora": "05:20"
     },
     {
       "id": "gdacs_FL_1104216_27",
@@ -702,20 +702,6 @@
       "hora": "05:16"
     },
     {
-      "id": "usgs_us7000u7ea",
-      "nivel": "NARANJA",
-      "categoria": "SISMO",
-      "magnitud": "M 5.4",
-      "titulo": "Sismo M 5.4 (10 km prof.)",
-      "ubicacion": "Internacional • northern Mid-Atlantic Ridge",
-      "ambito": "Internacional",
-      "fuente": "USGS",
-      "coordenadas": "45.9510, -27.6190",
-      "timestampMs": 1797757005246,
-      "fechaISO": "2026-12-20",
-      "hora": "04:56"
-    },
-    {
       "id": "ev_1797758021757_1",
       "nivel": "ROJA",
       "categoria": "TERREMOTO",
@@ -728,6 +714,20 @@
       "timestampMs": 1797758021757,
       "fechaISO": "2026-12-20",
       "hora": "05:13"
+    },
+    {
+      "id": "usgs_us7000u7ea",
+      "nivel": "NARANJA",
+      "categoria": "SISMO",
+      "magnitud": "M 5.4",
+      "titulo": "Sismo M 5.4 (10 km prof.)",
+      "ubicacion": "Internacional • northern Mid-Atlantic Ridge",
+      "ambito": "Internacional",
+      "fuente": "USGS",
+      "coordenadas": "45.9510, -27.6190",
+      "timestampMs": 1797757005246,
+      "fechaISO": "2026-12-20",
+      "hora": "04:56"
     },
     {
       "id": "clima_reg_andes_2026-12-20_4_2_NEBLINA",
@@ -1150,62 +1150,6 @@
       "hora": "23:33"
     },
     {
-      "id": "funvisis_20261218_2324_1504a037",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 2.0",
-      "titulo": "Sismo M 2.0",
-      "ubicacion": "Venezuela • Estado Lara • 45 km al suroeste de Carora",
-      "ambito": "Nacional",
-      "fuente": "FUNVISIS Oficial",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
-    },
-    {
-      "id": "funvisis_20261218_2206_7046e667",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 2.4",
-      "titulo": "Sismo M 2.4",
-      "ubicacion": "Venezuela • 26 km al suroeste de Boca de Aroa",
-      "ambito": "Nacional",
-      "fuente": "FUNVISIS Oficial",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
-    },
-    {
-      "id": "gq_emsc_20261220_0000017",
-      "nivel": "NARANJA",
-      "categoria": "SISMO",
-      "magnitud": "M 4.8",
-      "titulo": "Sismo M 4.8",
-      "ubicacion": "CUBA región",
-      "ambito": "Internacional",
-      "fuente": "GlobalQuake / EMSC",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
-    },
-    {
-      "id": "vd_2c99ca7abb",
-      "nivel": "NARANJA",
-      "categoria": "VOLCÁN",
-      "magnitud": "Erupción / Ceniza",
-      "titulo": "Sangay Volcanic Ash Advisory: ash plume to 22,000 ft (6,700 m) as of Dec 19, 23:40 UTC",
-      "ubicacion": "Ecuador",
-      "ambito": "Internacional",
-      "fuente": "VolcanoDiscovery",
-      "coordenadas": "",
-      "timestampMs": 1797735066691,
-      "fechaISO": "2026-12-19",
-      "hora": "22:51"
-    },
-    {
       "id": "who_don_f67b5301-138e-4413-a1cd-d2aa455e2b4f",
       "nivel": "AMARILLA",
       "categoria": "SISMO",
@@ -1260,6 +1204,62 @@
       "timestampMs": 1797743932985,
       "fechaISO": "2026-12-20",
       "hora": "01:18"
+    },
+    {
+      "id": "funvisis_20261218_2324_1504a037",
+      "nivel": "AMARILLA",
+      "categoria": "SISMO",
+      "magnitud": "M 2.0",
+      "titulo": "Sismo M 2.0",
+      "ubicacion": "Venezuela • Estado Lara • 45 km al suroeste de Carora",
+      "ambito": "Nacional",
+      "fuente": "FUNVISIS Oficial",
+      "coordenadas": "",
+      "timestampMs": 1797735066691,
+      "fechaISO": "2026-12-19",
+      "hora": "22:51"
+    },
+    {
+      "id": "funvisis_20261218_2206_7046e667",
+      "nivel": "AMARILLA",
+      "categoria": "SISMO",
+      "magnitud": "M 2.4",
+      "titulo": "Sismo M 2.4",
+      "ubicacion": "Venezuela • 26 km al suroeste de Boca de Aroa",
+      "ambito": "Nacional",
+      "fuente": "FUNVISIS Oficial",
+      "coordenadas": "",
+      "timestampMs": 1797735066691,
+      "fechaISO": "2026-12-19",
+      "hora": "22:51"
+    },
+    {
+      "id": "gq_emsc_20261220_0000017",
+      "nivel": "NARANJA",
+      "categoria": "SISMO",
+      "magnitud": "M 4.8",
+      "titulo": "Sismo M 4.8",
+      "ubicacion": "CUBA región",
+      "ambito": "Internacional",
+      "fuente": "GlobalQuake / EMSC",
+      "coordenadas": "",
+      "timestampMs": 1797735066691,
+      "fechaISO": "2026-12-19",
+      "hora": "22:51"
+    },
+    {
+      "id": "vd_2c99ca7abb",
+      "nivel": "NARANJA",
+      "categoria": "VOLCÁN",
+      "magnitud": "Erupción / Ceniza",
+      "titulo": "Sangay Volcanic Ash Advisory: ash plume to 22,000 ft (6,700 m) as of Dec 19, 23:40 UTC",
+      "ubicacion": "Ecuador",
+      "ambito": "Internacional",
+      "fuente": "VolcanoDiscovery",
+      "coordenadas": "",
+      "timestampMs": 1797735066691,
+      "fechaISO": "2026-12-19",
+      "hora": "22:51"
     },
     {
       "id": "who_don_d41f190a-76aa-42d0-8f2e-36db9106ebe3",
