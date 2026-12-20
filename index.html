@@ -2154,26 +2154,21 @@
         }
 
         function refrescarEventosNacionalesEnMapa() {
-            if (!map || !capaEventosNacionalesMap) return;
-            const ahora = Date.now();
-            eventosNacionalesMapa = eventosNacionalesMapa.filter(ev => (ahora - ev.creadoMs) < SEIS_HORAS_MS && Number.isFinite(ev.lat) && Number.isFinite(ev.lon));
-            capaEventosNacionalesMap.clearLayers();
-
-            eventosNacionalesMapa.forEach(ev => {
-                const canon = canonizarCategoriaEvento(ev.categoria);
-                const info = ESTILO_EVENTOS[canon] || { simbolo: "•", iconoFa: "fa-circle-exclamation", color: "#00a8ff", label: canon };
-                const htmlPin = (typeof htmlPinEtiquetaUTEE === "function")
-                    ? htmlPinEtiquetaUTEE(canon, "#ffffff", 30)
-                    : "<div class='marcador-evento-map' style='background:" + info.color + ";'>" + (info.iconoFa ? "<i class='fas " + info.iconoFa + "'></i>" : info.simbolo) + "</div>";
-                const icono = L.divIcon({
-                    className: "",
-                    html: htmlPin,
-                    iconSize: [30, 30],
-                    iconAnchor: [15, 15]
-                });
-                const marker = L.marker([ev.lat, ev.lon], { icon: icono }).addTo(capaEventosNacionalesMap);
-                marker.bindPopup("<b>[NACIONAL • " + info.simbolo + "] " + ev.titulo + "</b><br><span>" + ev.ubicacion + "</span><br><small>Vigencia en mapa: 6h</small>");
-            });
+    if (!map || !capaEventosNacionalesMap) return;
+    const ahora = Date.now();
+    eventosNacionalesMapa = eventosNacionalesMapa.filter(ev => (ahora - ev.creadoMs) < SEIS_HORAS_MS && Number.isFinite(ev.lat) && Number.isFinite(ev.lon));
+    capaEventosNacionalesMap.clearLayers();
+    eventosNacionalesMapa.forEach(ev => {
+        const canon = canonizarCategoriaEvento(ev.categoria);
+        const info = ESTILO_EVENTOS[canon] || { simbolo: "•", iconoFa: "fa-circle-exclamation", color: "#00a8ff", label: canon };
+        const htmlPin = (typeof htmlPinEtiquetaUTEE === "function")
+            ? htmlPinEtiquetaUTEE(canon, "#ffffff", 30)
+            : "<div class='marcador-evento-map' style='background:" + info.color + ";'>" + (info.iconoFa ? "<i class='fas " + info.iconoFa + "'></i>" : info.simbolo) + "</div>";
+        const icono = L.divIcon({ className: "", html: htmlPin, iconSize: [30, 30], iconAnchor: [15, 15] });
+        const marker = L.marker([ev.lat, ev.lon], { icon: icono }).addTo(capaEventosNacionalesMap);
+        marker.bindPopup("<b>[NACIONAL • " + info.simbolo + "] " + ev.titulo + "</b><br><span>" + ev.ubicacion + "</span><br><small>Vigencia en mapa: 6h</small>");
+    });
+}
 
         function volverMapaAVenezuela() {
             if (!map) return;
@@ -7660,12 +7655,11 @@ volarAEventoEnMapa = async function(ev = {}) {
         if (m) sincronizarPinesDelFeedEnMapa(m);
     }
 
-    function engancharMapa() {
+   function engancharMapa() {
         const m = obtenerMapa();
-        if (!m) return;
+        if (!m || typeof m.eachLayer !== "function") return;
 
         m.eachLayer(prepararMarcadorEnMapa);
-
         if (!m._uteeFichaCentradaConectada) {
             m._uteeFichaCentradaConectada = true;
 
