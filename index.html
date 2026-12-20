@@ -4300,48 +4300,27 @@ function refrescarEventosNacionalesEnMapa() {
     
 async function vigilarEpidemiologiaDirecto() {
     const endpoints = [
-        { url: "https://www.who.int/feeds/entity/csr/don/en/rss.xml", fuente: "OMS / WHO DON" },
+        // OMS / WHO DON RSS deshabilitado por 404; priorizar /api/alertas-rss desde app.py
         { url: "https://api.reliefweb.int/v1/reports?appname=utee-sala&limit=6&filter[field]=theme.name&filter[value]=Epidemic", fuente: "ReliefWeb / OPS-OMS" }
     ];
     for (const ep of endpoints) {
         try {
             const resp = await fetch(ep.url, { cache: "no-store" });
             if (!resp.ok) continue;
-            if (ep.url.endsWith(".xml")) {
-                const xmlTxt = await resp.text();
-                const doc = new DOMParser().parseFromString(xmlTxt, "text/xml");
-                const items = Array.from(doc.querySelectorAll("item")).slice(0, 4);
-                for (const it of items.reverse()) {
-                    const titulo = (it.querySelector("title")?.textContent || "Alerta epidemiológica").trim();
-                    const pubDate = it.querySelector("pubDate")?.textContent || "";
-                    const idUnico = "epi_who_" + btoa(unescape(encodeURIComponent(titulo))).slice(0, 24);
-                    await window.dispararAlarmaYTelegram({
-                        idUnico,
-                        nivel: "AMARILLA",
-                        categoria: "EPIDEMIOLOGÍA",
-                        magnitud: "Vigilancia sanitaria",
-                        titulo,
-                        ubicacion: "Internacional • Boletín OMS",
-                        fuente: ep.fuente,
-                        detalle: pubDate
-                    });
-                }
-            } else {
-                const data = await resp.json();
-                for (const r of (data.data || []).slice(0, 4).reverse()) {
-                    const titulo = r?.fields?.title || "Reporte epidemiológico";
-                    const pais = r?.fields?.primary_country?.name || "Global";
-                    const idUnico = "epi_rw_" + String(r.id || titulo).slice(0, 24);
-                    await window.dispararAlarmaYTelegram({
-                        idUnico,
-                        nivel: "AMARILLA",
-                        categoria: "EPIDEMIOLOGÍA",
-                        magnitud: "Vigilancia sanitaria",
-                        titulo,
-                        ubicacion: /\bvenezuela\b/i.test(pais) ? "Venezuela • " + pais : "Internacional • " + pais,
-                        fuente: ep.fuente
-                    });
-                }
+            const data = await resp.json();
+            for (const r of (data.data || []).slice(0, 4).reverse()) {
+                const titulo = r?.fields?.title || "Reporte epidemiológico";
+                const pais = r?.fields?.primary_country?.name || "Global";
+                const idUnico = "epi_rw_" + String(r.id || titulo).slice(0, 24);
+                await window.dispararAlarmaYTelegram({
+                    idUnico,
+                    nivel: "AMARILLA",
+                    categoria: "EPIDEMIOLOGÍA",
+                    magnitud: "Vigilancia sanitaria",
+                    titulo,
+                    ubicacion: /\bvenezuela\b/i.test(pais) ? "Venezuela • " + pais : "Internacional • " + pais,
+                    fuente: ep.fuente
+                });
             }
             return;
         } catch (_) {}
