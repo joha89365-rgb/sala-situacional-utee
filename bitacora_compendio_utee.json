@@ -1,13 +1,13 @@
 {
   "fecha_inicio": "2026-11-01",
-  "ultima_sync_ts": 1797754712,
+  "ultima_sync_ts": 1797754720,
   "eventos": [
     {
       "id": "gdacs_FL_1104253_121",
-      "ref_osocc": "UTEE-2026-S3-1084",
+      "ref_osocc": "UTEE-2026-S3-1085",
       "fecha_hlv": "20/12/2026 04:18 HLV",
       "fecha_utc": "2026-12-20 08:18 UTC",
-      "timestamp": 1797754716.204817,
+      "timestamp": 1797754724.361768,
       "anio": 2026,
       "mes": "Diciembre",
       "semana": "Semana 3",
@@ -42,6 +42,34 @@
       "timestampMs": 1797789600000,
       "fechaISO": "2026-12-20",
       "hora": "14:00"
+    },
+    {
+      "id": "ev_1797754716636_1",
+      "nivel": "AMARILLA",
+      "categoria": "SISMO",
+      "magnitud": "M 4.9",
+      "titulo": "Sismo M 4.9",
+      "ubicacion": "Internacional • southeast of Easter Island",
+      "ambito": "Internacional",
+      "fuente": "USGS",
+      "coordenadas": "-36.196, -100.359",
+      "timestampMs": 1797754716636,
+      "fechaISO": "2026-12-20",
+      "hora": "04:18"
+    },
+    {
+      "id": "usgs_us7000u7e2",
+      "nivel": "NARANJA",
+      "categoria": "SISMO",
+      "magnitud": "M 4.9 • Prof. 10 km",
+      "titulo": "Sismo M 4.9 (10 km prof.)",
+      "ubicacion": "Internacional • southeast of Easter Island",
+      "ambito": "Internacional",
+      "fuente": "USGS",
+      "coordenadas": "-36.1957, -100.3591",
+      "timestampMs": 1797753670839,
+      "fechaISO": "2026-12-20",
+      "hora": "04:01"
     },
     {
       "id": "gdacs_FL_1104253_128",
@@ -140,20 +168,6 @@
       "timestampMs": 1797754111131,
       "fechaISO": "2026-12-20",
       "hora": "04:08"
-    },
-    {
-      "id": "usgs_us7000u7e2",
-      "nivel": "NARANJA",
-      "categoria": "SISMO",
-      "magnitud": "M 4.9 • Prof. 10 km",
-      "titulo": "Sismo M 4.9 (10 km prof.)",
-      "ubicacion": "Internacional • southeast of Easter Island",
-      "ambito": "Internacional",
-      "fuente": "USGS",
-      "coordenadas": "-36.1957, -100.3591",
-      "timestampMs": 1797753670839,
-      "fechaISO": "2026-12-20",
-      "hora": "04:01"
     },
     {
       "id": "gdacs_FL_1104167_32",
