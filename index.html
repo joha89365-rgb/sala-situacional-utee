@@ -8828,132 +8828,72 @@ async function descargarExcelCompendioServidor(modo = "mensual") {
     document.getElementById("loginUteeUsuario")?.addEventListener("change", aplicarMemoriaLogin);
     setTimeout(() => { aplicarMemoriaLogin(); mostrarInternacionalAlEntrar(); }, 2500);
 })();
-</script>
-    <script id="uteeMonitoreoRssPunto18">
-(function iniciarMonitoreoRssUTEE() {
-    if (window._uteeMonitoreoRssActivo) return;
-    window._uteeMonitoreoRssActivo = true;
+function colocarRssAlLadoDelMapa() {
+            const panel = document.getElementById("panelMonitoreoRssUTEE");
+            const mapSec = document.querySelector(".map-centered-section");
+            if (!panel || !mapSec) return;
 
-    let itemsRss = [];
-
-    function asegurarPanelRss() {
-        if (document.getElementById("panelMonitoreoRssUTEE")) return;
-        const ancla = document.querySelector(".cronologia-diaria-stack") || document.getElementById("viewDashboard");
-        if (!ancla) return;
-
-        const sec = document.createElement("section");
-        sec.id = "panelMonitoreoRssUTEE";
-        sec.className = "panel-box";
-        sec.style.marginTop = "14px";
-        sec.innerHTML =
-            `<div class="panel-header">` +
-                `<span><i class="fas fa-rss text-yellow"></i> PUNTO 18 • MONITOREO RSS GLOBAL Y EPIDEMIOLÓGICO</span>` +
-                `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">` +
-                    `<span id="estadoRssUTEE" style="font-size:0.68rem;color:var(--accent-green);">Listo</span>` +
-                    `<button type="button" class="btn-mini" id="btnRefrescarRssUTEE"><i class="fas fa-sync-alt"></i> Actualizar RSS</button>` +
-                `</div>` +
-            `</div>` +
-            `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">` +
-                `<input type="text" id="filtroRssTexto" class="form-control" style="flex:1;min-width:200px;margin-bottom:0;" placeholder="Filtrar por país, brote, OMS/OPS, tormenta...">` +
-                `<select id="filtroRssCat" class="form-control" style="max-width:210px;margin-bottom:0;">` +
-                    `<option value="TODOS">Todas las categorías</option>` +
-                    `<option value="EPIDEMIOLOGÍA">Epidemiología</option>` +
-                    `<option value="ONDAS / VAGUADAS">Clima / Tormentas</option>` +
-                    `<option value="SISMO">Sismos</option>` +
-                    `<option value="VOLCÁN">Volcanes</option>` +
-                `</select>` +
-            `</div>` +
-            `<div id="listaRssUTEE" class="lista-registros-dia" style="max-height:240px;">Cargando feeds RSS...</div>`;
-
-        ancla.parentElement ? ancla.parentElement.insertBefore(sec, ancla.nextSibling) : ancla.appendChild(sec);
-
-        document.getElementById("btnRefrescarRssUTEE").onclick = () => cargarRssUTEE(true);
-        document.getElementById("filtroRssTexto").oninput = pintarRssUTEE;
-        document.getElementById("filtroRssCat").onchange = pintarRssUTEE;
-    }
-
-    function pintarRssUTEE() {
-        const cont = document.getElementById("listaRssUTEE");
-        if (!cont) return;
-        const q = (document.getElementById("filtroRssTexto")?.value || "").trim().toLowerCase();
-        const cat = document.getElementById("filtroRssCat")?.value || "TODOS";
-
-        const filtrados = itemsRss.filter(it => {
-            const c = String(it.categoria || "ONDAS / VAGUADAS").toUpperCase();
-            if (cat !== "TODOS" && !c.includes(cat)) return false;
-            if (q && !`${it.titulo || ""} ${it.fuente || ""} ${it.ubicacion || ""}`.toLowerCase().includes(q)) return false;
-            return true;
-        });
-
-        if (!filtrados.length) {
-            cont.innerHTML = `<div style="color:var(--text-muted);font-size:0.76rem;">Sin boletines RSS que coincidan con el filtro.</div>`;
-            return;
+            let fila = document.getElementById("filaMapaYRssUTEE");
+            if (!fila) {
+                fila = document.createElement("section");
+                fila.id = "filaMapaYRssUTEE";
+                fila.style.cssText = "display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,0.9fr);gap:16px;align-items:stretch;margin-bottom:18px;";
+                mapSec.parentElement.insertBefore(fila, mapSec);
+                fila.appendChild(mapSec);
+                mapSec.style.marginBottom = "0";
+                const wrap = mapSec.querySelector(".map-centered-wrapper");
+                if (wrap) { wrap.style.maxWidth = "100%"; wrap.style.height = "100%"; }
+            }
+            if (panel.parentElement !== fila) {
+                panel.style.marginTop = "0";
+                panel.style.height = "100%";
+                fila.appendChild(panel);
+            }
+            const aplicarResponsive = () => {
+                fila.style.gridTemplateColumns = window.innerWidth <= 950
+                    ? "1fr"
+                    : "minmax(0,1.55fr) minmax(300px,0.9fr)";
+            };
+            aplicarResponsive();
+            window.addEventListener("resize", aplicarResponsive, { passive: true });
         }
 
-        cont.innerHTML = filtrados.slice(0, 30).map((it, idx) => {
-            const tituloSafe = String(it.titulo || "Boletín RSS").replace(/</g, "&lt;");
-            const fuenteSafe = String(it.fuente || "RSS").replace(/</g, "&lt;");
-            return `<div class="registro-dia-card" style="border-left-color:#ffab00;">` +
-                `<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">` +
-                    `<strong style="color:#f8fafc;">${idx + 1}. [${fuenteSafe}] ${tituloSafe}</strong>` +
-                    `<div style="display:flex;gap:5px;">` +
-                        `<button type="button" class="btn-mini" data-rss-copiar="${idx}">Copiar</button>` +
-                        `<button type="button" class="btn-mini" data-rss-reporte="${idx}">A Reporte</button>` +
-                    `</div>` +
-                `</div>` +
-                `<div style="color:#94a3b8;font-size:0.7rem;margin-top:3px;">${it.fecha || "Reciente"}${it.link ? ` • <a href="${it.link}" target="_blank" rel="noopener" style="color:#38bdf8;">Fuente</a>` : ""}</div>` +
-            `</div>`;
-        }).join("");
-
-        cont.querySelectorAll("[data-rss-copiar]").forEach(btn => {
-            btn.onclick = () => {
-                const it = filtrados[Number(btn.dataset.rssCopiar)];
-                if (it && navigator.clipboard) navigator.clipboard.writeText(`${it.titulo} (${it.fuente || "RSS"})`).catch(() => {});
-            };
-        });
-
-        cont.querySelectorAll("[data-rss-reporte]").forEach(btn => {
-            btn.onclick = () => {
-                const it = filtrados[Number(btn.dataset.rssReporte)];
-                if (!it) return;
-                const inpLoc = document.getElementById("repLocalidad");
-                const inpMag = document.getElementById("repMagnitud");
-                if (inpLoc) inpLoc.value = it.ubicacion || it.fuente || "RSS Global";
-                if (inpMag) inpMag.value = String(it.titulo || "").slice(0, 90);
-                if (typeof cambiarVista === "function") cambiarVista("reporte");
-            };
-        });
-    }
-
-    async function cargarRssUTEE(manual = false) {
-        asegurarPanelRss();
-        const st = document.getElementById("estadoRssUTEE");
-        if (st) st.textContent = manual ? "Actualizando..." : "Sincronizando...";
-
-        if (window.location.protocol !== "file:") {
-            try {
-                const r = await fetch("/api/alertas-rss", { cache: "no-store" });
-                if (r.ok) {
-                    const d = await r.json();
-                    if (Array.isArray(d.items)) {
-                        itemsRss = d.items;
-                        if (st) st.textContent = `● ${itemsRss.length} feed(s)`;
-                        pintarRssUTEE();
-                        return;
+        async function cargarRssUTEE(manual = false) {
+            asegurarPanelRss();
+            colocarRssAlLadoDelMapa();
+            const st = document.getElementById("estadoRssUTEE");
+            if (st) st.textContent = manual ? "Actualizando..." : "Sincronizando...";
+            if (window.location.protocol !== "file:") {
+                try {
+                    const r = await fetch("/api/alertas-rss", { cache: "no-store" });
+                    if (r.ok) {
+                        const d = await r.json();
+                        const lista = Array.isArray(d.items) ? d.items : (Array.isArray(d.alertas) ? d.alertas : []);
+                        if (lista.length) {
+                            itemsRss = lista;
+                            if (st) st.textContent = `● ${itemsRss.length} feed(s)`;
+                            pintarRssUTEE();
+                            return;
+                        }
                     }
-                }
-            } catch (_) {}
+                } catch (_) {}
+            }
+            if (!itemsRss.length && st) st.textContent = "En espera de /api/alertas-rss";
+            pintarRssUTEE();
         }
 
-        if (!itemsRss.length && st) st.textContent = "En espera de /api/alertas-rss";
-        pintarRssUTEE();
-    }
-
-    window.addEventListener("DOMContentLoaded", () => {
-        setTimeout(() => cargarRssUTEE(false), 900);
-        setInterval(() => cargarRssUTEE(false), 300000);
-    });
-})();
+        const arrancarRss = () => {
+            asegurarPanelRss();
+            colocarRssAlLadoDelMapa();
+            setTimeout(() => cargarRssUTEE(false), 900);
+            setInterval(() => cargarRssUTEE(false), 300000);
+        };
+        if (document.readyState === "loading") {
+            window.addEventListener("DOMContentLoaded", arrancarRss, { once: true });
+        } else {
+            arrancarRss();
+        }
+    })(); 
 </script>
 </body>
 </html>
