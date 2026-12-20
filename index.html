@@ -9671,121 +9671,186 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
     }
 })();
 </script>
-<script id="uteeEnlaceExternoEpidemiologia">
-(function conectarEnlaceSimultaneoEpidemiologia() {
-    if (window._uteeBadgeEpiInyectado) return;
-    window._uteeBadgeEpiInyectado = true;
+<script id="uteeEnlacesEpiYHuracanes">
+(function conectarEnlacesEpiYHuracanesNHC() {
+    if (window._uteeBadgesEpiNhcListos) return;
+    window._uteeBadgesEpiNhcListos = true;
 
-    function asegurarFilaEpidemiologia() {
-        if (document.getElementById("filaEnlaceEpiUTEE")) return true;
-
+    function obtenerContenedorYReferencia() {
         const anclaExistente = document.getElementById("dotFunvisis")
-            || document.getElementById("dotMeteo")
-            || Array.from(document.querySelectorAll("span, div")).find(el =>
-                /^(FUNVISIS Sismos VE|NASA EONET)$/i.test((el.textContent || "").trim())
-            );
-
-        if (!anclaExistente) return false;
+            || document.getElementById("dotEonet")
+            || document.getElementById("dotMeteo");
+        if (!anclaExistente) return { contenedor: null, itemRef: null, filaMeteo: null };
 
         let itemRef = anclaExistente;
         while (itemRef && itemRef.parentElement) {
             const p = itemRef.parentElement;
-            const estiloP = window.getComputedStyle(p);
-            if (estiloP.display === "grid" || p.children.length >= 6) {
+            if (p.classList.contains("api-monitor-grid") || window.getComputedStyle(p).display === "grid") {
                 break;
             }
             itemRef = p;
         }
-        const contenedorEnlaces = itemRef ? itemRef.parentElement : null;
-        if (!contenedorEnlaces || !itemRef) return false;
+        const contenedor = itemRef ? itemRef.parentElement : null;
+        const filaMeteo = contenedor
+            ? Array.from(contenedor.children).find(ch => /Open-Meteo/i.test(ch.textContent || ""))
+            : null;
 
-        const nuevaFila = itemRef.cloneNode(false);
-        nuevaFila.id = "filaEnlaceEpiUTEE";
-        nuevaFila.style.cursor = "pointer";
-        nuevaFila.title = "OMS / OPS (PAHO) + Vigilancia Epidemiológica RSS 24h";
-        nuevaFila.innerHTML =
-            `<span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">` +
-                `OMS / OPS Epidemiología` +
-            `</span>` +
-            `<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.72rem;font-weight:700;">` +
-                `<span id="dotEpidemiologia" style="width:7px;height:7px;border-radius:50%;display:inline-block;background:#00e676;box-shadow:0 0 6px #00e676;"></span>` +
-                `<span id="txtEpidemiologia" style="color:#00e676;">Activo</span>` +
-            `</span>`;
+        // Mantener Open-Meteo intacto a 2 columnas abajo
+        if (filaMeteo) filaMeteo.style.gridColumn = "span 2";
 
-        nuevaFila.onclick = () => {
-            const selCat = document.getElementById("filtroRssCat");
-            const panelRss = document.getElementById("panelMonitoreoRssUTEE");
-            if (selCat) {
-                selCat.value = "EPIDEMIOLOGÍA";
-                selCat.dispatchEvent(new Event("change"));
-            }
-            if (panelRss) panelRss.scrollIntoView({ behavior: "smooth", block: "center" });
-        };
-
-        const filaOpenMeteo = Array.from(contenedorEnlaces.children).find(ch =>
-            /Open-Meteo/i.test(ch.textContent || "")
-        );
-        if (filaOpenMeteo) {
-            contenedorEnlaces.insertBefore(nuevaFila, filaOpenMeteo);
-        } else {
-            contenedorEnlaces.appendChild(nuevaFila);
-        }
-        return true;
+        return { contenedor, itemRef, filaMeteo };
     }
 
-    function actualizarEstadoEnlaceEpi(activo) {
-        asegurarFilaEpidemiologia();
-        if (typeof window.actualizarBadgeIndividual === "function") {
-            try { window.actualizarBadgeIndividual("dotEpidemiologia", "txtEpidemiologia", activo); } catch (_) {}
+    function crearBadgeEnlace(idFila, titulo, tooltip, dotId, txtId, alHacerClic) {
+        const { contenedor, itemRef, filaMeteo } = obtenerContenedorYReferencia();
+        if (!contenedor || !itemRef) return null;
+
+        let fila = document.getElementById(idFila);
+        if (!fila) {
+            fila = itemRef.cloneNode(false);
+            fila.id = idFila;
+            fila.style.gridColumn = "auto";
+            fila.style.cursor = "pointer";
+            fila.title = tooltip;
+            fila.innerHTML =
+                `<span>${titulo}</span>` +
+                `<div>` +
+                    `<span class="api-dot" id="${dotId}"></span> ` +
+                    `<small id="${txtId}">Activo</small>` +
+                `</div>`;
+            if (typeof alHacerClic === "function") fila.onclick = alHacerClic;
+
+            if (filaMeteo) {
+                contenedor.insertBefore(fila, filaMeteo);
+            } else {
+                contenedor.appendChild(fila);
+            }
         }
-        const dot = document.getElementById("dotEpidemiologia");
-        const txt = document.getElementById("txtEpidemiologia");
+        return fila;
+    }
+
+    function asegurarAmbosEnlaces() {
+        // Columna izquierda (Fila 5): OMS / OPS Epidemiología
+        crearBadgeEnlace(
+            "filaEnlaceEpiUTEE",
+            "OMS / OPS Epidemiología",
+            "OMS / OPS (PAHO) • Vigilancia Epidemiológica Activa (Clic para filtrar boletines)",
+            "dotEpidemiologia",
+            "txtEpidemiologia",
+            () => {
+                const selCat = document.getElementById("filtroRssCat");
+                const panelRss = document.getElementById("panelMonitoreoRssUTEE");
+                if (selCat) {
+                    selCat.value = "EPIDEMIOLOGÍA";
+                    selCat.dispatchEvent(new Event("change"));
+                }
+                if (panelRss) panelRss.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+        );
+
+        // Columna derecha (Fila 5): NHC NOAA Huracanes y Ciclones
+        crearBadgeEnlace(
+            "filaEnlaceNhcUTEE",
+            "NHC NOAA Huracanes",
+            "National Hurricane Center (NHC / NOAA) • Vigilancia Ciclónica Caribe y Atlántico",
+            "dotNhcHuracanes",
+            "txtNhcHuracanes",
+            () => {
+                const selCat = document.getElementById("filtroRssCat");
+                const panelRss = document.getElementById("panelMonitoreoRssUTEE");
+                if (selCat) {
+                    selCat.value = "ONDAS / VAGUADAS";
+                    selCat.dispatchEvent(new Event("change"));
+                }
+                if (panelRss) panelRss.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
+        );
+    }
+
+    function pintarEstadoBadge(dotId, txtId, activo, textoActivo = "Activo") {
+        if (typeof window.actualizarBadgeIndividual === "function") {
+            try { window.actualizarBadgeIndividual(dotId, txtId, activo, textoActivo, "En espera"); } catch (_) {}
+        }
+        const dot = document.getElementById(dotId);
+        const txt = document.getElementById(txtId);
+        const col = activo ? "var(--accent-green)" : "var(--accent-yellow)";
         if (dot) {
-            const col = activo ? "#00e676" : "#ffab00";
             dot.style.background = col;
-            dot.style.boxShadow = `0 0 6px ${col}`;
+            dot.style.boxShadow = `0 0 5px ${col}`;
         }
         if (txt) {
-            txt.textContent = activo ? "Activo" : "En espera";
-            txt.style.color = activo ? "#00e676" : "#ffab00";
+            txt.textContent = activo ? textoActivo : "En espera";
+            txt.style.color = activo ? "" : "var(--accent-yellow)";
         }
     }
 
-    async function verificarEnlaceEpidemiologia() {
-        asegurarFilaEpidemiologia();
-        let ok = false;
+    async function vigilarEpidemiologiaEnlace() {
+        let ok = Array.isArray(window._noticiasRssUTEE) && window._noticiasRssUTEE.length > 0;
+        if (!ok) {
+            try {
+                const r = await fetch("/api/alertas-rss", { cache: "no-store" });
+                if (r.ok) {
+                    const d = await r.json();
+                    ok = Array.isArray(d?.items) && d.items.length > 0;
+                }
+            } catch (_) {}
+        }
+        pintarEstadoBadge("dotEpidemiologia", "txtEpidemiologia", ok);
+    }
 
+    async function vigilarHuracanesNHC() {
         try {
-            const r = await fetch("/api/monitoreo-nacional", { cache: "no-store" });
-            if (r.ok) {
-                const d = await r.json();
-                if (d?.enlaces?.epidemiologia || d?.enlaces?.oms_ops || (Array.isArray(d?.eventos_epidemiologicos) && d.eventos_epidemiologicos.length > 0)) {
-                    ok = true;
+            // Consulta oficial NOAA/NWS para alertas activas del NHC (Huracanes y Tormentas Tropicales, CORS habilitado)
+            const eventos = [
+                "Hurricane Warning",
+                "Hurricane Watch",
+                "Tropical Storm Warning",
+                "Tropical Storm Watch"
+            ].map(encodeURIComponent).join(",");
+            const url = `https://api.weather.gov/alerts/active?event=${eventos}`;
+            const r = await fetch(url, { cache: "no-store" });
+            if (!r.ok) throw new Error("NHC HTTP " + r.status);
+            const data = await r.json();
+            const alertas = Array.isArray(data?.features) ? data.features : [];
+
+            pintarEstadoBadge("dotNhcHuracanes", "txtNhcHuracanes", true, alertas.length > 0 ? `Activo (${alertas.length})` : "Activo");
+
+            // Si hay un huracán o tormenta tropical activa, registrarlo automáticamente en la sala y mapa
+            for (const f of alertas.slice(0, 3)) {
+                const p = f.properties || {};
+                const esHuracan = /hurricane/i.test(p.event || "");
+                let coords = "";
+                if (Array.isArray(f.geometry?.coordinates)) {
+                    const pts = f.geometry.coordinates.flat(2).filter(n => typeof n === "number");
+                    if (pts.length >= 2) coords = `${Number(pts[1]).toFixed(3)}, ${Number(pts[0]).toFixed(3)}`;
+                }
+                if (typeof window.dispararAlarmaYTelegram === "function") {
+                    await window.dispararAlarmaYTelegram({
+                        idUnico: "nhc_" + (f.id || p.id || p.headline || "").slice(-28),
+                        nivel: esHuracan ? "ROJA" : "NARANJA",
+                        categoria: "ONDAS / VAGUADAS",
+                        magnitud: esHuracan ? "Ciclón / Huracán" : "Tormenta Tropical",
+                        titulo: p.headline || p.event || "Aviso Ciclónico NHC",
+                        ubicacion: p.areaDesc || "Cuenca Caribe / Atlántico",
+                        coordenadas: coords,
+                        fuente: "NHC / NOAA"
+                    });
                 }
             }
-        } catch (_) {}
-
-        if (!ok) {
-            if (Array.isArray(window._noticiasRssUTEE) && window._noticiasRssUTEE.length > 0) {
-                ok = true;
-            } else {
-                try {
-                    const r2 = await fetch("/api/alertas-rss", { cache: "no-store" });
-                    if (r2.ok) {
-                        const d2 = await r2.json();
-                        if (Array.isArray(d2?.items) && d2.items.length > 0) ok = true;
-                    }
-                } catch (_) {}
-            }
+        } catch (_) {
+            pintarEstadoBadge("dotNhcHuracanes", "txtNhcHuracanes", false);
         }
-
-        actualizarEstadoEnlaceEpi(ok);
     }
 
     const iniciar = () => {
-        asegurarFilaEpidemiologia();
-        verificarEnlaceEpidemiologia();
-        setInterval(verificarEnlaceEpidemiologia, 180000);
+        asegurarAmbosEnlaces();
+        vigilarEpidemiologiaEnlace();
+        vigilarHuracanesNHC();
+        setInterval(() => {
+            asegurarAmbosEnlaces();
+            vigilarEpidemiologiaEnlace();
+            vigilarHuracanesNHC();
+        }, 180000);
     };
 
     if (document.readyState === "loading") {
@@ -9794,6 +9859,7 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
         iniciar();
     }
 })();
+</script>
 </script>
 </body>
 </html>
