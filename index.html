@@ -9481,12 +9481,18 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
             pintarNoticias();
         };
 
-        document.getElementById("btnRefrescarRssUTEE").onclick = () => sincronizarNoticias(true);
-        document.getElementById("filtroRssTexto").oninput = pintarNoticias;
-        document.getElementById("filtroRssCat").onchange = pintarNoticias;
-        document.getElementById("btnRssAmbTodos").onclick = () => setAmb("TODOS");
-        document.getElementById("btnRssAmbNac").onclick = () => setAmb("Nacional");
-        document.getElementById("btnRssAmbInt").onclick = () => setAmb("Internacional");
+        const bRef = document.getElementById("btnRefrescarRssUTEE");
+        const iTxt = document.getElementById("filtroRssTexto");
+        const sCat = document.getElementById("filtroRssCat");
+        const bTod = document.getElementById("btnRssAmbTodos");
+        const bNac = document.getElementById("btnRssAmbNac");
+        const bInt = document.getElementById("btnRssAmbInt");
+        if (bRef) bRef.onclick = () => sincronizarNoticias(true);
+        if (iTxt) iTxt.oninput = pintarNoticias;
+        if (sCat) sCat.onchange = pintarNoticias;
+        if (bTod) bTod.onclick = () => setAmb("TODOS");
+        if (bNac) bNac.onclick = () => setAmb("Nacional");
+        if (bInt) bInt.onclick = () => setAmb("Internacional");
     }
 
     function renderBloqueTarjetas(lista, leidos) {
