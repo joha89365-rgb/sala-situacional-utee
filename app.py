@@ -4073,7 +4073,7 @@ async def descargar_compendio_xlsx_unificado(request: Request, periodo: str = "s
         except Exception:
             pass
 
-    excel_bytes, nombre_archivo, _, _, _ = _armar_datos_excel_compendio_utee(periodo, ambito, filas)
+    excel_bytes, nombre_archivo, _, _, _ = await asyncio.to_thread(_armar_datos_excel_compendio_utee, periodo, ambito, filas)
     return Response(
         content=excel_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
