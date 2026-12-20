@@ -1,13 +1,13 @@
 {
   "fecha_inicio": "2026-11-01",
-  "ultima_sync_ts": 1797751893,
+  "ultima_sync_ts": 1797752372,
   "eventos": [
     {
-      "id": "gdacs_FL_1104216_14",
-      "ref_osocc": "UTEE-2026-S3-1073",
-      "fecha_hlv": "20/12/2026 03:32 HLV",
-      "fecha_utc": "2026-12-20 07:32 UTC",
-      "timestamp": 1797751939.128021,
+      "id": "gdacs_FL_1104216_18",
+      "ref_osocc": "UTEE-2026-S3-1074",
+      "fecha_hlv": "20/12/2026 03:40 HLV",
+      "fecha_utc": "2026-12-20 07:40 UTC",
+      "timestamp": 1797752425.186516,
       "anio": 2026,
       "mes": "Diciembre",
       "semana": "Semana 3",
@@ -16,8 +16,8 @@
       "nivel": "AMARILLA",
       "titulo": "Flood in Brazil",
       "ubicacion": "Brazil",
-      "lat": -19.8876,
-      "lon": -43.8245,
+      "lat": -22.0703,
+      "lon": -48.4334,
       "magnitud": "GDACS Green",
       "fuente": "GDACS ONU",
       "worksite_id": "N/A",
@@ -42,6 +42,20 @@
       "timestampMs": 1797789600000,
       "fechaISO": "2026-12-20",
       "hora": "14:00"
+    },
+    {
+      "id": "gdacs_FL_1104216_14",
+      "nivel": "AMARILLA",
+      "categoria": "INUNDACIÓN",
+      "magnitud": "GDACS Green",
+      "titulo": "Flood in Brazil",
+      "ubicacion": "Brazil",
+      "ambito": "Internacional",
+      "fuente": "GDACS ONU",
+      "coordenadas": "",
+      "timestampMs": 1797752011153,
+      "fechaISO": "2026-12-20",
+      "hora": "03:33"
     },
     {
       "id": "ev_1797751837181_1",
@@ -72,20 +86,6 @@
       "hora": "03:30"
     },
     {
-      "id": "gq_emsc_20261220_0000193",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 4.3",
-      "titulo": "Sismo M 4.3",
-      "ubicacion": "Internacional • OFF COAST OF OREGON",
-      "ambito": "Internacional",
-      "fuente": "Monitoreo Internacional",
-      "coordenadas": "",
-      "timestampMs": 1797750516428,
-      "fechaISO": "2026-12-20",
-      "hora": "03:08"
-    },
-    {
       "id": "usgs_us7000u7ds",
       "nivel": "AMARILLA",
       "categoria": "SISMO",
@@ -96,6 +96,20 @@
       "fuente": "Monitoreo Internacional",
       "coordenadas": "",
       "timestampMs": 1797750517197,
+      "fechaISO": "2026-12-20",
+      "hora": "03:08"
+    },
+    {
+      "id": "gq_emsc_20261220_0000193",
+      "nivel": "AMARILLA",
+      "categoria": "SISMO",
+      "magnitud": "M 4.3",
+      "titulo": "Sismo M 4.3",
+      "ubicacion": "Internacional • OFF COAST OF OREGON",
+      "ambito": "Internacional",
+      "fuente": "Monitoreo Internacional",
+      "coordenadas": "",
+      "timestampMs": 1797750516428,
       "fechaISO": "2026-12-20",
       "hora": "03:08"
     },
