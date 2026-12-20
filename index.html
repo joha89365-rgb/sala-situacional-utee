@@ -11782,5 +11782,96 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   });
 })();
 </script>
+ <script id="uteeSyncTotalModeloCentralMultiEquipo">
+(function activarSyncTotalModeloCentralUTEE() {
+  if (window._uteeSyncModeloCentralActivo) return;
+  window._uteeSyncModeloCentralActivo = true;
+
+  const CLAVE_TS_LOCAL = "utee_modelo_central_ts_v1";
+  let aplicandoDesdeServidor = false;
+
+  function obtenerHeadersSesion() {
+    const h = { "Content-Type": "application/json" };
+    try {
+      const s = JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null");
+      if (s?.usuario && s?.clave) {
+        h["X-Usuario-Utee"] = String(s.usuario);
+        h["X-Clave-Utee"] = String(s.clave);
+      }
+    } catch (_) {}
+    return h;
+  }
+
+  function refrescarTodasLasTablasYContadores() {
+    try { if (typeof actualizarKpisGlobales === "function") actualizarKpisGlobales(); } catch (_) {}
+    try { if (typeof renderizarInventario === "function") renderizarInventario(); } catch (_) {}
+    try { if (typeof renderizarSalud === "function") renderizarSalud(); } catch (_) {}
+    try { if (typeof renderizarSen === "function") renderizarSen(); } catch (_) {}
+    try { if (typeof renderizarFamiliaSegura === "function") renderizarFamiliaSegura(); } catch (_) {}
+  }
+
+  async function subirModeloCentralANube(accion = "actualizar") {
+    if (window.location.protocol === "file:" || aplicandoDesdeServidor) return;
+    if (typeof modeloCentral !== "object" || !modeloCentral) return;
+    try {
+      const r = await fetch("/api/modelo-central-utee", {
+        method: "POST",
+        headers: obtenerHeadersSesion(),
+        body: JSON.stringify({ accion, modelo: modeloCentral })
+      });
+      if (r.ok) {
+        const d = await r.json().catch(() => ({}));
+        if (d.version_ts) localStorage.setItem(CLAVE_TS_LOCAL, String(d.version_ts));
+      }
+    } catch (_) {}
+  }
+
+  async function descargarModeloCentralDeNube() {
+    if (window.location.protocol === "file:") return;
+    try {
+      const r = await fetch("/api/modelo-central-utee", { cache: "no-store" });
+      if (!r.ok) return;
+      const d = await r.json().catch(() => ({}));
+
+      // Si la nube aún no tiene copia inicial y esta es sesión de Creadora, sembrar la copia maestra actual
+      if (!d.modelo && typeof modeloCentral === "object") {
+        const hdrs = obtenerHeadersSesion();
+        if (hdrs["X-Usuario-Utee"] && /creador/i.test(hdrs["X-Usuario-Utee"])) {
+          await subirModeloCentralANube("actualizar");
+        }
+        return;
+      }
+
+      const tsRemoto = Number(d.version_ts || 0);
+      const tsLocal = Number(localStorage.getItem(CLAVE_TS_LOCAL) || 0);
+      if (d.modelo && typeof d.modelo === "object" && tsRemoto > tsLocal) {
+        aplicandoDesdeServidor = true;
+        try {
+          Object.assign(modeloCentral, d.modelo);
+          localStorage.setItem("utee_modelo_central_v1", JSON.stringify(modeloCentral));
+          localStorage.setItem(CLAVE_TS_LOCAL, String(tsRemoto));
+          refrescarTodasLasTablasYContadores();
+        } finally {
+          aplicandoDesdeServidor = false;
+        }
+      }
+    } catch (_) {}
+  }
+
+  // Interceptar guardarModeloCentral() para que cualquier cambio local suba de inmediato a todos los equipos
+  if (typeof window.guardarModeloCentral === "function" && !window.guardarModeloCentral._syncNubeHook) {
+    const _origGuardar = window.guardarModeloCentral;
+    guardarModeloCentral = window.guardarModeloCentral = function () {
+      const res = _origGuardar.apply(this, arguments);
+      subirModeloCentralANube("actualizar");
+      return res;
+    };
+    window.guardarModeloCentral._syncNubeHook = true;
+  }
+
+  setTimeout(descargarModeloCentralDeNube, 600);
+  setInterval(descargarModeloCentralDeNube, 12000);
+})();
+</script>       
 </body>
 </html>
