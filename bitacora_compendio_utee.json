@@ -1,25 +1,25 @@
 {
   "fecha_inicio": "2026-11-01",
-  "ultima_sync_ts": 1797761254,
+  "ultima_sync_ts": 1797761332,
   "eventos": [
     {
-      "id": "gdacs_FL_1104328_1",
-      "ref_osocc": "UTEE-2026-S3-1059",
-      "fecha_hlv": "20/12/2026 06:07 HLV",
-      "fecha_utc": "2026-12-20 10:07 UTC",
-      "timestamp": 1797761256.058164,
+      "id": "gq_emsc_20261220_0000239",
+      "ref_osocc": "UTEE-2026-S3-1061",
+      "fecha_hlv": "20/12/2026 06:08 HLV",
+      "fecha_utc": "2026-12-20 10:08 UTC",
+      "timestamp": 1797761334.309704,
       "anio": 2026,
       "mes": "Diciembre",
       "semana": "Semana 3",
       "ambito": "INTERNACIONAL",
-      "categoria": "INUNDACIÓN",
-      "nivel": "AMARILLA",
-      "titulo": "Flood in Italy",
-      "ubicacion": "Italy",
-      "lat": 44.4113,
-      "lon": 9.158,
-      "magnitud": "GDACS Green",
-      "fuente": "GDACS ONU",
+      "categoria": "SISMO",
+      "nivel": "NARANJA",
+      "titulo": "Sismo M 4.3",
+      "ubicacion": "PANAMA",
+      "lat": 9.1872,
+      "lon": -78.2526,
+      "magnitud": "M 4.3",
+      "fuente": "GlobalQuake / EMSC",
       "worksite_id": "N/A",
       "asr_nivel": "ASR-1",
       "lesionados": 0,
@@ -44,6 +44,20 @@
       "hora": "14:00"
     },
     {
+      "id": "gdacs_FL_1104328_1",
+      "nivel": "AMARILLA",
+      "categoria": "INUNDACIÓN",
+      "magnitud": "",
+      "titulo": "Flood in Italy",
+      "ubicacion": "Internacional • Italy",
+      "ambito": "Internacional",
+      "fuente": "Monitoreo Internacional",
+      "coordenadas": "",
+      "timestampMs": 1797761256994,
+      "fechaISO": "2026-12-20",
+      "hora": "06:07"
+    },
+    {
       "id": "ev_1797761195801_1",
       "nivel": "AMARILLA",
       "categoria": "INUNDACIÓN",
@@ -56,20 +70,6 @@
       "timestampMs": 1797761195801,
       "fechaISO": "2026-12-20",
       "hora": "06:06"
-    },
-    {
-      "id": "gdacs_FL_1104253_142",
-      "nivel": "AMARILLA",
-      "categoria": "INUNDACIÓN",
-      "magnitud": "GDACS Green",
-      "titulo": "Flood in Indonesia",
-      "ubicacion": "Indonesia",
-      "ambito": "Internacional",
-      "fuente": "GDACS ONU",
-      "coordenadas": "",
-      "timestampMs": 1797761071373,
-      "fechaISO": "2026-12-20",
-      "hora": "06:04"
     },
     {
       "id": "ev_1797761194872_1",
@@ -112,6 +112,20 @@
       "timestampMs": 1797761132713,
       "fechaISO": "2026-12-20",
       "hora": "06:05"
+    },
+    {
+      "id": "gdacs_FL_1104253_142",
+      "nivel": "AMARILLA",
+      "categoria": "INUNDACIÓN",
+      "magnitud": "GDACS Green",
+      "titulo": "Flood in Indonesia",
+      "ubicacion": "Indonesia",
+      "ambito": "Internacional",
+      "fuente": "GDACS ONU",
+      "coordenadas": "",
+      "timestampMs": 1797761071373,
+      "fechaISO": "2026-12-20",
+      "hora": "06:04"
     },
     {
       "id": "gdacs_FL_1104305_9",
@@ -170,34 +184,6 @@
       "hora": "05:58"
     },
     {
-      "id": "nasa_eo_4f63f2b6e9",
-      "nivel": "AMARILLA",
-      "categoria": "INCENDIO",
-      "magnitud": "",
-      "titulo": "Aqua Satellite Eyes Punjab Fires",
-      "ubicacion": "NASA Earth Observatory",
-      "ambito": "Internacional",
-      "fuente": "NASA EONET / Earth Observatory",
-      "coordenadas": "",
-      "timestampMs": 1797737611399,
-      "fechaISO": "2026-12-19",
-      "hora": "23:33"
-    },
-    {
-      "id": "nasa_eo_676ea45c51",
-      "nivel": "AMARILLA",
-      "categoria": "ONDAS / VAGUADAS",
-      "magnitud": "",
-      "titulo": "Record Heat in California’s Coastal Waters",
-      "ubicacion": "NASA Earth Observatory",
-      "ambito": "Internacional",
-      "fuente": "NASA EONET / Earth Observatory",
-      "coordenadas": "",
-      "timestampMs": 1797737611400,
-      "fechaISO": "2026-12-19",
-      "hora": "23:33"
-    },
-    {
       "id": "flood_rich_https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.1451cd5e543f06c3b18bed1251bd665ef29be942.001.1",
       "nivel": "AMARILLA",
       "categoria": "INUNDACIÓN",
@@ -224,6 +210,34 @@
       "timestampMs": 1797760291134,
       "fechaISO": "2026-12-20",
       "hora": "05:51"
+    },
+    {
+      "id": "nasa_eo_4f63f2b6e9",
+      "nivel": "AMARILLA",
+      "categoria": "INCENDIO",
+      "magnitud": "",
+      "titulo": "Aqua Satellite Eyes Punjab Fires",
+      "ubicacion": "NASA Earth Observatory",
+      "ambito": "Internacional",
+      "fuente": "NASA EONET / Earth Observatory",
+      "coordenadas": "",
+      "timestampMs": 1797737611399,
+      "fechaISO": "2026-12-19",
+      "hora": "23:33"
+    },
+    {
+      "id": "nasa_eo_676ea45c51",
+      "nivel": "AMARILLA",
+      "categoria": "ONDAS / VAGUADAS",
+      "magnitud": "",
+      "titulo": "Record Heat in California’s Coastal Waters",
+      "ubicacion": "NASA Earth Observatory",
+      "ambito": "Internacional",
+      "fuente": "NASA EONET / Earth Observatory",
+      "coordenadas": "",
+      "timestampMs": 1797737611400,
+      "fechaISO": "2026-12-19",
+      "hora": "23:33"
     },
     {
       "id": "gdacs_FL_1104323_4",
@@ -938,6 +952,20 @@
       "timestampMs": 1797754615179,
       "fechaISO": "2026-12-20",
       "hora": "04:16"
+    },
+    {
+      "id": "ev_1797754956815_1",
+      "nivel": "AMARILLA",
+      "categoria": "SISMO",
+      "magnitud": "M 2.4",
+      "titulo": "Sismo M 2.4",
+      "ubicacion": "Venezuela • Dependencias Federales • 20 km al sureste de Isla la Tortuga",
+      "ambito": "Nacional",
+      "fuente": "FUNVISIS Oficial",
+      "coordenadas": "10.780, -65.210",
+      "timestampMs": 1797754956815,
+      "fechaISO": "2026-12-20",
+      "hora": "04:22"
     },
     {
       "id": "usgs_us7000u7e2",
