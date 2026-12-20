@@ -4299,10 +4299,9 @@ function refrescarEventosNacionalesEnMapa() {
         }
     
 async function vigilarEpidemiologiaDirecto() {
-    const endpoints = [
-        // OMS / WHO DON RSS deshabilitado por 404; priorizar /api/alertas-rss desde app.py
-        { url: "https://api.reliefweb.int/v1/reports?appname=utee-sala&limit=6&filter[field]=theme.name&filter[value]=Epidemic", fuente: "ReliefWeb / OPS-OMS" }
-    ];
+    // ReliefWeb deshabilitado por 410; se prioriza /api/alertas-rss desde app.py
+    return;
+}
     for (const ep of endpoints) {
         try {
             const resp = await fetch(ep.url, { cache: "no-store" });
