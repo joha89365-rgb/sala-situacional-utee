@@ -9599,7 +9599,7 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
                         }
                     }
 
-                    const obj = {
+                   const obj = {
                         titulo: tituloLimpio,
                         fuente: fuenteExtraida,
                         link: item.link || "",
@@ -9609,8 +9609,69 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
                     obj.categoria = inferirCategoriaNoticia(obj);
                     acumulados.push(obj);
                 });
-            } catch
-                <script id="uteeEnlaceExternoEpidemiologia">
+            } catch (_) {}
+        }
+        return acumulados;
+    }
+
+    function actualizarContadorEpidemiologia(lista) {
+        const epiItems = lista.filter(it => inferirCategoriaNoticia(it) === "EPIDEMIOLOGÍA");
+        const elEpi = document.getElementById("statusEpidemiologia");
+        if (elEpi && epiItems.length > 0 && /^0\s+REGISTROS/i.test(elEpi.innerText || "")) {
+            elEpi.innerText = `${epiItems.length} BOLETINES RSS`;
+            elEpi.style.color = "var(--accent-blue)";
+        }
+    }
+
+    async function sincronizarNoticias(manual = false) {
+        crearYAcoplarPanelNoticias();
+        const st = document.getElementById("estadoRssUTEE");
+        if (st) st.textContent = manual ? "Actualizando..." : "Sincronizando...";
+
+        if (window.location.protocol !== "file:") {
+            try {
+                const r = await fetch("/api/alertas-rss", { cache: "no-store" });
+                if (r.ok) {
+                    const d = await r.json();
+                    const lista = Array.isArray(d.items) ? d.items : (Array.isArray(d.noticias) ? d.noticias : (Array.isArray(d.alertas) ? d.alertas : []));
+                    if (lista.length > 0) {
+                        window._noticiasRssUTEE = lista;
+                        if (st) st.textContent = `● ${lista.length} boletines (24h)`;
+                        actualizarContadorEpidemiologia(lista);
+                        pintarNoticias();
+                        return;
+                    }
+                }
+            } catch (_) {}
+        }
+
+        const respaldo = await obtenerNoticiasRespaldoNavegador();
+        if (respaldo.length > 0) {
+            window._noticiasRssUTEE = respaldo;
+            if (st) st.textContent = `● ${respaldo.length} en vivo`;
+            actualizarContadorEpidemiologia(respaldo);
+        } else if (st) {
+            st.textContent = "Sin boletines recientes";
+        }
+        pintarNoticias();
+    }
+
+    window.sincronizarNoticiasUTEE = sincronizarNoticias;
+
+    const arrancar = () => {
+        crearYAcoplarPanelNoticias();
+        sincronizarNoticias(false);
+        setInterval(() => sincronizarNoticias(false), 300000);
+    };
+
+    if (document.readyState === "loading") {
+        window.addEventListener("DOMContentLoaded", arrancar, { once: true });
+    } else {
+        arrancar();
+    }
+})();
+</script>
+<script id="uteeEnlaceExternoEpidemiologia">
 (function conectarEnlaceSimultaneoEpidemiologia() {
     if (window._uteeBadgeEpiInyectado) return;
     window._uteeBadgeEpiInyectado = true;
@@ -9618,7 +9679,6 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
     function asegurarFilaEpidemiologia() {
         if (document.getElementById("filaEnlaceEpiUTEE")) return true;
 
-        // Localizar el contenedor exacto de ENLACES SIMULTÁNEOS EXTERNOS usando los badges existentes
         const anclaExistente = document.getElementById("dotFunvisis")
             || document.getElementById("dotMeteo")
             || Array.from(document.querySelectorAll("span, div")).find(el =>
@@ -9627,7 +9687,6 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
 
         if (!anclaExistente) return false;
 
-        // Subir hasta la tarjeta/fila individual y su grilla padre
         let itemRef = anclaExistente;
         while (itemRef && itemRef.parentElement) {
             const p = itemRef.parentElement;
@@ -9640,11 +9699,10 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
         const contenedorEnlaces = itemRef ? itemRef.parentElement : null;
         if (!contenedorEnlaces || !itemRef) return false;
 
-        // Clonar la estructura y clases exactas de una fila par (como NASA EONET / USGS)
         const nuevaFila = itemRef.cloneNode(false);
         nuevaFila.id = "filaEnlaceEpiUTEE";
         nuevaFila.style.cursor = "pointer";
-        nuevaFila.title = " OMS / OPS (PAHO) + Vigilancia Epidemiológica RSS 24h";
+        nuevaFila.title = "OMS / OPS (PAHO) + Vigilancia Epidemiológica RSS 24h";
         nuevaFila.innerHTML =
             `<span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">` +
                 `OMS / OPS Epidemiología` +
@@ -9654,7 +9712,6 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
                 `<span id="txtEpidemiologia" style="color:#00e676;">Activo</span>` +
             `</span>`;
 
-        // Al hacer clic, filtra directamente las noticias/boletines por Epidemiología
         nuevaFila.onclick = () => {
             const selCat = document.getElementById("filtroRssCat");
             const panelRss = document.getElementById("panelMonitoreoRssUTEE");
@@ -9665,7 +9722,6 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
             if (panelRss) panelRss.scrollIntoView({ behavior: "smooth", block: "center" });
         };
 
-        // Insertar justo antes de la barra ancha de Open-Meteo si existe, para cuadrar la grilla de 2 columnas
         const filaOpenMeteo = Array.from(contenedorEnlaces.children).find(ch =>
             /Open-Meteo/i.test(ch.textContent || "")
         );
@@ -9699,7 +9755,6 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
         asegurarFilaEpidemiologia();
         let ok = false;
 
-        // 1. Verificar contra /api/monitoreo-nacional (enlaces.epidemiologia / oms_ops)
         try {
             const r = await fetch("/api/monitoreo-nacional", { cache: "no-store" });
             if (r.ok) {
@@ -9710,7 +9765,6 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
             }
         } catch (_) {}
 
-        // 2. Respaldo con el feed RSS epidemiológico de 24h en /api/alertas-rss o memoria local
         if (!ok) {
             if (Array.isArray(window._noticiasRssUTEE) && window._noticiasRssUTEE.length > 0) {
                 ok = true;
@@ -9731,7 +9785,7 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
     const iniciar = () => {
         asegurarFilaEpidemiologia();
         verificarEnlaceEpidemiologia();
-        setInterval(verificarEnlaceEpidemiologia, 180000); // Revalidar cada 3 min
+        setInterval(verificarEnlaceEpidemiologia, 180000);
     };
 
     if (document.readyState === "loading") {
