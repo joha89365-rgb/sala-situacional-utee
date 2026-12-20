@@ -2161,9 +2161,9 @@
     eventosNacionalesMapa.forEach(ev => {
         const canon = canonizarCategoriaEvento(ev.categoria);
         const info = ESTILO_EVENTOS[canon] || { simbolo: "•", iconoFa: "fa-circle-exclamation", color: "#00a8ff", label: canon };
-        const htmlPin = (typeof htmlPinEtiquetaUTEE === "function")
-            ? htmlPinEtiquetaUTEE(canon, "#ffffff", 30)
-            : "<div class='marcador-evento-map' style='background:" + info.color + ";'>" + (info.iconoFa ? "<i class='fas " + info.iconoFa + "'></i>" : info.simbolo) + "</div>";
+        const htmlPin = (typeof window.htmlPinEtiquetaUTEE === "function")
+            ? window.htmlPinEtiquetaUTEE(canon, "#ffffff", 30)
+            : `<div class='marcador-evento-map' style='background:${info.color};'>${info.iconoFa ? `<i class='fas ${info.iconoFa}'></i>` : info.simbolo}</div>`;
         const icono = L.divIcon({ className: "", html: htmlPin, iconSize: [30, 30], iconAnchor: [15, 15] });
         const marker = L.marker([ev.lat, ev.lon], { icon: icono }).addTo(capaEventosNacionalesMap);
         marker.bindPopup("<b>[NACIONAL • " + info.simbolo + "] " + ev.titulo + "</b><br><span>" + ev.ubicacion + "</span><br><small>Vigencia en mapa: 6h</small>");
@@ -4456,15 +4456,18 @@ async function vigilarEpidemiologiaDirecto() {
             function crearIconoUTEE(categoria, ambito = "Nacional") {
     const cat = (typeof canonizarCategoriaEvento === "function") ? canonizarCategoriaEvento(categoria) : String(categoria || "SISMO").toUpperCase();
     const borde = /int/i.test(ambito) ? "#fde047" : "#ffffff";
+    const est = (typeof ESTILO_EVENTOS === "object" && ESTILO_EVENTOS[cat]) ? ESTILO_EVENTOS[cat] : { simbolo: "●", iconoFa: "fa-circle-exclamation", color: "#a855f7" };
+    const htmlPin = (typeof window.htmlPinEtiquetaUTEE === "function")
+        ? window.htmlPinEtiquetaUTEE(cat, borde, 26)
+        : `<div class='marcador-evento-map' style='background:${est.color};'>${est.iconoFa ? `<i class='fas ${est.iconoFa}'></i>` : est.simbolo}</div>`;
     return L.divIcon({
         className: "utee-pin-fijo",
-        html: htmlPinEtiquetaUTEE(cat, borde, 26),
+        html: htmlPin,
         iconSize: [26, 26],
         iconAnchor: [13, 13],
         popupAnchor: [0, -13]
     });
 }
-
             function registrarPinFijo(lat, lon, iconoOpc, htmlPopup, tituloRef = "", ubicacionRef = "", ambito = "Nacional", marcadorYaCreado = null) {
                 const m = obtenerMapa();
                 if (!m || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return null;
