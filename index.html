@@ -8843,7 +8843,10 @@ function colocarRssAlLadoDelMapa() {
                 fila.appendChild(mapSec);
                 mapSec.style.marginBottom = "0";
                 const wrap = mapSec.querySelector(".map-centered-wrapper");
-                if (wrap) { wrap.style.maxWidth = "100%"; wrap.style.height = "100%"; }
+                if (wrap) {
+                    wrap.style.maxWidth = "100%";
+                    wrap.style.height = "100%";
+                }
             }
             if (panel.parentElement !== fila) {
                 panel.style.marginTop = "0";
@@ -8857,10 +8860,14 @@ function colocarRssAlLadoDelMapa() {
             };
             aplicarResponsive();
             window.addEventListener("resize", aplicarResponsive, { passive: true });
+            const m = window.mapaUTEE || window.map;
+            if (m && typeof m.invalidateSize === "function") {
+                setTimeout(() => m.invalidateSize(), 150);
+            }
         }
 
         async function cargarRssUTEE(manual = false) {
-            asegurarPanelRss();
+            if (typeof asegurarPanelRss === "function") asegurarPanelRss();
             colocarRssAlLadoDelMapa();
             const st = document.getElementById("estadoRssUTEE");
             if (st) st.textContent = manual ? "Actualizando..." : "Sincronizando...";
@@ -8871,20 +8878,20 @@ function colocarRssAlLadoDelMapa() {
                         const d = await r.json();
                         const lista = Array.isArray(d.items) ? d.items : (Array.isArray(d.alertas) ? d.alertas : []);
                         if (lista.length) {
-                            itemsRss = lista;
-                            if (st) st.textContent = `● ${itemsRss.length} feed(s)`;
-                            pintarRssUTEE();
+                            window._itemsRssUTEE = lista;
+                            if (st) st.textContent = `● ${lista.length} feed(s)`;
+                            if (typeof pintarRssUTEE === "function") pintarRssUTEE();
                             return;
                         }
                     }
                 } catch (_) {}
             }
-            if (!itemsRss.length && st) st.textContent = "En espera de /api/alertas-rss";
-            pintarRssUTEE();
+            if (st) st.textContent = "En espera de /api/alertas-rss";
+            if (typeof pintarRssUTEE === "function") pintarRssUTEE();
         }
 
         const arrancarRss = () => {
-            asegurarPanelRss();
+            if (typeof asegurarPanelRss === "function") asegurarPanelRss();
             colocarRssAlLadoDelMapa();
             setTimeout(() => cargarRssUTEE(false), 900);
             setInterval(() => cargarRssUTEE(false), 300000);
