@@ -2651,7 +2651,6 @@ async def descargar_excel_compendio(
         },
     )
 
-@app.post("/api/compendio-telegram-archivo")
 @app.get("/api/compendio-telegram-archivo")
 async def enviar_compendio_telegram_archivo(request: Request):
     user = _verificar_token_sesion(request)
