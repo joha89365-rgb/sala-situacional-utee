@@ -2651,7 +2651,7 @@ async def descargar_excel_compendio(
         },
     )
 
-@app.get("/api/compendio-telegram-archivo")
+@app.api_route("/api/compendio-telegram-archivo", methods=["GET", "POST"])
 async def enviar_compendio_telegram_archivo(request: Request):
     user = _verificar_token_sesion(request)
     if not user or user.get("rol") not in ROLES_LECTURA_COMPENDIO:
@@ -2748,8 +2748,12 @@ async def enviar_compendio_telegram_archivo(request: Request):
         f"Emitido: {ahora_ve.strftime('%d/%m/%Y %H:%M HLV')}"
     )
     res = await _enviar_documento_telegram(nombre_archivo, bytes(excel_bytes), caption)
-    return JSONResponse({"ok": bool(res.get("telegram_ok")), **res}, status_code=200 if res.get("telegram_ok") else 502)
-
+    ok_tg = bool(res.get("telegram_ok"))
+    return JSONResponse(
+        {"ok": ok_tg, "archivo": nombre_archivo, "registros": len(seleccion), **res},
+        status_code=200 if ok_tg else 502,
+    )
+    
 @app.post("/api/reporte-manual-insarag")
 async def guardar_reporte_manual_insarag(request: Request):
     user = _verificar_token_sesion(request)
