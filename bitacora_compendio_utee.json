@@ -1,13 +1,13 @@
 {
   "fecha_inicio": "2026-11-01",
-  "ultima_sync_ts": 1797759405,
+  "ultima_sync_ts": 1797759512,
   "eventos": [
     {
       "id": "gdacs_FL_1104253_119",
-      "ref_osocc": "UTEE-2026-S3-1059",
+      "ref_osocc": "UTEE-2026-S3-1057",
       "fecha_hlv": "20/12/2026 05:38 HLV",
       "fecha_utc": "2026-12-20 09:38 UTC",
-      "timestamp": 1797759497.592719,
+      "timestamp": 1797759514.673543,
       "anio": 2026,
       "mes": "Diciembre",
       "semana": "Semana 3",
@@ -18,33 +18,6 @@
       "ubicacion": "Indonesia",
       "lat": -8.7893,
       "lon": 117.1462,
-      "magnitud": "GDACS Green",
-      "fuente": "GDACS ONU",
-      "worksite_id": "N/A",
-      "asr_nivel": "ASR-1",
-      "lesionados": 0,
-      "fallecidos_id": 0,
-      "fallecidos_nn": 0,
-      "damnificados": 0,
-      "infraestructura_afectada": 0,
-      "operador": "Sistema Automático UTEE"
-    },
-    {
-      "id": "gdacs_FL_1104253_118",
-      "ref_osocc": "UTEE-2026-S3-1058",
-      "fecha_hlv": "20/12/2026 05:37 HLV",
-      "fecha_utc": "2026-12-20 09:37 UTC",
-      "timestamp": 1797759421.094176,
-      "anio": 2026,
-      "mes": "Diciembre",
-      "semana": "Semana 3",
-      "ambito": "INTERNACIONAL",
-      "categoria": "INUNDACIÓN",
-      "nivel": "AMARILLA",
-      "titulo": "Flood in Indonesia",
-      "ubicacion": "Indonesia",
-      "lat": -6.4454,
-      "lon": 106.1376,
       "magnitud": "GDACS Green",
       "fuente": "GDACS ONU",
       "worksite_id": "N/A",
@@ -71,20 +44,6 @@
       "hora": "14:00"
     },
     {
-      "id": "ev_1797759392812_1",
-      "nivel": "AMARILLA",
-      "categoria": "SISMO",
-      "magnitud": "M 2.5",
-      "titulo": "Sismo M 2.5",
-      "ubicacion": "Internacional • Colombia • 32 km al suroeste de Bucaramanga",
-      "ambito": "Internacional",
-      "fuente": "FUNVISIS Oficial",
-      "coordenadas": "6.840, -73.210",
-      "timestampMs": 1797759392812,
-      "fechaISO": "2026-12-20",
-      "hora": "05:36"
-    },
-    {
       "id": "funvisis_20261220_0513_1faa7b9f",
       "nivel": "AMARILLA",
       "categoria": "SISMO",
@@ -108,9 +67,9 @@
       "ambito": "Internacional",
       "fuente": "GDACS ONU",
       "coordenadas": "",
-      "timestampMs": 1797759273584,
+      "timestampMs": 1797759331329,
       "fechaISO": "2026-12-20",
-      "hora": "05:34"
+      "hora": "05:35"
     },
     {
       "id": "gq_emsc_20261220_0000219",
