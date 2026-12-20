@@ -2570,7 +2570,12 @@ async def obtener_compendio_y_estadisticas(request: Request, mes: str = "", sema
 
 
 @app.get("/api/compendio-excel")
-async def descargar_excel_compendio(request: Request, modo: str = "mensual", mes: str = "", enviar_telegram: bool = False):
+async def descargar_excel_compendio(
+    request: Request,
+    modo: str = "mensual",
+    mes: str = "",
+    enviar_telegram: bool = False,
+):
     user = _verificar_token_sesion(request)
     if not user or user.get("rol") not in ROLES_LECTURA_COMPENDIO:
         return JSONResponse({"ok": False, "error": "No autorizado."}, status_code=403)
@@ -2578,40 +2583,173 @@ async def descargar_excel_compendio(request: Request, modo: str = "mensual", mes
     tz_ve = timezone(timedelta(hours=-4))
     ahora_ve = datetime.now(tz_ve)
     anio_actual, mes_actual, _ = _obtener_semana_mes_hlv(ahora_ve)
-    mes_obj = mes or mes_actual
+    mes_obj = (mes or mes_actual).strip()
 
     base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
-    todos = base.get("eventos", []) if isinstance(base, dict) else base
+    todos = base.get("eventos", []) if isinstance(base, dict) else (base if isinstance(base, list) else [])
 
-    if modo == "anual":
-        seleccion = [e for e in todos if int(e.get("anio", anio_actual)) == anio_actual]
+    def _anio_seguro(ev: dict) -> int:
+        try:
+            return int(ev.get("anio", anio_actual))
+        except (TypeError, ValueError):
+            return anio_actual
+
+    modo_norm = (modo or "mensual").strip().lower()
+    if modo_norm == "anual":
+        seleccion = [e for e in todos if _anio_seguro(e) == anio_actual]
         titulo = f"Compendio Anual {anio_actual}"
         nombre_archivo = f"Compendio_Anual_INSARAG_UTEE_{anio_actual}.xlsx"
+    elif modo_norm == "semanal":
+        hace_7d = datetime.now(timezone.utc).timestamp() - (7 * 86400)
+        seleccion = [e for e in todos if float(e.get("timestamp", 0) or 0) >= hace_7d]
+        titulo = f"Compendio Semanal {ahora_ve.strftime('%d/%m/%Y')}"
+        nombre_archivo = f"Compendio_Semanal_INSARAG_UTEE_{ahora_ve.strftime('%Y-%m-%d')}.xlsx"
     else:
-        seleccion = [e for e in todos if e.get("mes") == mes_obj and int(e.get("anio", anio_actual)) == anio_actual]
+        seleccion = [
+            e for e in todos
+            if str(e.get("mes", "")).strip() == mes_obj and _anio_seguro(e) == anio_actual
+        ]
         titulo = f"Compendio Mensual {mes_obj} {anio_actual}"
         nombre_archivo = f"Compendio_Mensual_INSARAG_UTEE_{mes_obj}_{anio_actual}.xlsx"
 
-    excel_bytes = _generar_excel_insarag(seleccion, titulo, modo=modo)
+    generado = _generar_excel_insarag(seleccion, titulo, modo=modo_norm)
+    excel_bytes = generado.getvalue() if hasattr(generado, "getvalue") else generado
+    if not isinstance(excel_bytes, (bytes, bytearray)) or len(excel_bytes) < 100:
+        return JSONResponse({"ok": False, "error": "No se pudo generar el archivo XLSX."}, status_code=500)
 
     if enviar_telegram and TELEGRAM_TOKEN and TELEGRAM_CHAT_ID:
         url_doc = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            await client.post(
-                url_doc,
-                data={
-                    "chat_id": TELEGRAM_CHAT_ID,
-                    "caption": f"📊 {titulo.upper()} • Formato Estándar INSARAG\nTotal registros: {len(seleccion)}\nEmitido por: {user.get('grado')} {user.get('nombre')}",
-                },
-                files={"document": (nombre_archivo, excel_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-            )
+        try:
+            async with httpx.AsyncClient(timeout=25.0) as client:
+                await client.post(
+                    url_doc,
+                    data={
+                        "chat_id": TELEGRAM_CHAT_ID,
+                        "caption": (
+                            f"📊 {titulo.upper()} • Formato Estándar INSARAG\n"
+                            f"Total registros: {len(seleccion)}\n"
+                            f"Emitido por: {user.get('grado', '')} {user.get('nombre', '')}".strip()
+                        ),
+                    },
+                    files={
+                        "document": (
+                            nombre_archivo,
+                            bytes(excel_bytes),
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        )
+                    },
+                )
+        except Exception as exc:
+            print(f"[TELEGRAM COMPENDIO XLSX] {exc}")
 
     return Response(
-        content=excel_bytes,
+        content=bytes(excel_bytes),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{nombre_archivo}"',
+            "Cache-Control": "no-store",
+        },
     )
 
+@app.post("/api/compendio-telegram-archivo")
+@app.get("/api/compendio-telegram-archivo")
+async def enviar_compendio_telegram_archivo(request: Request):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_LECTURA_COMPENDIO:
+        return JSONResponse({"ok": False, "telegram_ok": False, "error": "No autorizado."}, status_code=403)
+
+    payload = {}
+    if request.method == "POST":
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = {}
+
+    periodo = str(payload.get("periodo") or request.query_params.get("modo") or "semanal").lower().strip()
+    ambito = str(payload.get("ambito") or request.query_params.get("ambito") or "TODOS").upper().strip()
+    filas_front = payload.get("filas") if isinstance(payload.get("filas"), list) else []
+
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_ve = datetime.now(tz_ve)
+    anio_actual, mes_actual, semana_actual = _obtener_semana_mes_hlv(ahora_ve)
+
+    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+    todos = base.get("eventos", []) if isinstance(base, dict) else (base if isinstance(base, list) else [])
+
+    def _anio_seguro(ev: dict) -> int:
+        try:
+            return int(ev.get("anio", anio_actual))
+        except (TypeError, ValueError):
+            return anio_actual
+
+    if periodo == "anual":
+        seleccion = [e for e in todos if _anio_seguro(e) == anio_actual]
+        titulo = f"Compendio Anual {anio_actual} ({ambito})"
+        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Anual_{anio_actual}_{ambito}.xlsx"
+    elif periodo == "semanal":
+        hace_7d = datetime.now(timezone.utc).timestamp() - (7 * 86400)
+        seleccion = [e for e in todos if float(e.get("timestamp", 0) or 0) >= hace_7d]
+        titulo = f"Compendio Semanal 7d ({ambito})"
+        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Semanal_7d_{ambito}.xlsx"
+    else:
+        seleccion = [
+            e for e in todos
+            if str(e.get("mes", "")).strip() == mes_actual and _anio_seguro(e) == anio_actual
+        ]
+        titulo = f"Compendio Mensual {mes_actual} {anio_actual} ({ambito})"
+        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Mensual_{mes_actual}_{anio_actual}_{ambito}.xlsx"
+
+    if filas_front:
+        huellas_existentes = {
+            f"{str(e.get('titulo', '')).strip().lower()}|{str(e.get('ubicacion', '')).strip().lower()}"
+            for e in seleccion
+        }
+        for f in filas_front:
+            tit_f = str(f.get("Evento / Título") or "").strip()
+            ubi_f = str(f.get("Ubicación") or "").strip()
+            huella_f = f"{tit_f.lower()}|{ubi_f.lower()}"
+            if huella_f in huellas_existentes:
+                continue
+            huellas_existentes.add(huella_f)
+            seleccion.append({
+                "ref_osocc": f"UTEE-{anio_actual}-{len(seleccion) + 1:04d}",
+                "fecha_hlv": str(f.get("Hora Local (HLV)") or ahora_ve.strftime("%d/%m/%Y %H:%M HLV")),
+                "fecha_utc": str(f.get("Hora Universal (UTC)") or ""),
+                "mes": mes_actual,
+                "semana": semana_actual,
+                "ambito": str(f.get("Ámbito") or "INTERNACIONAL").upper(),
+                "categoria": str(f.get("Categoría") or "EVENTO").upper(),
+                "nivel": str(f.get("Nivel Alerta") or "AMARILLA").upper(),
+                "titulo": tit_f,
+                "ubicacion": ubi_f,
+                "lat": "",
+                "lon": "",
+                "magnitud": "",
+                "worksite_id": "N/A",
+                "asr_nivel": "ASR-1",
+                "lesionados": int(f.get("Lesionados / Vivos") or 0),
+                "fallecidos_id": int(f.get("Fallecidos") or 0),
+                "fallecidos_nn": 0,
+                "damnificados": int(f.get("Damnificados") or 0),
+                "infraestructura_afectada": int(f.get("Infraestructuras") or 0),
+                "fuente": str(f.get("Fuente") or "Sala Situacional UTEE"),
+                "operador": "Sala Situacional UTEE",
+            })
+
+    if ambito == "NACIONAL":
+        seleccion = [e for e in seleccion if "NACIONAL" in str(e.get("ambito", "")).upper()]
+    elif ambito == "INTERNACIONAL":
+        seleccion = [e for e in seleccion if "INTERNACIONAL" in str(e.get("ambito", "")).upper()]
+
+    generado = _generar_excel_insarag(seleccion, titulo, modo=periodo)
+    excel_bytes = generado.getvalue() if hasattr(generado, "getvalue") else generado
+    caption = (
+        f"📊 {titulo.upper()} • Estándar INSARAG\n"
+        f"Incluye: Hoja de Cuadros Estadísticos + Detalle Completo ({len(seleccion)} registro(s))\n"
+        f"Emitido: {ahora_ve.strftime('%d/%m/%Y %H:%M HLV')}"
+    )
+    res = await _enviar_documento_telegram(nombre_archivo, bytes(excel_bytes), caption)
+    return JSONResponse({"ok": bool(res.get("telegram_ok")), **res}, status_code=200 if res.get("telegram_ok") else 502)
 
 @app.post("/api/reporte-manual-insarag")
 async def guardar_reporte_manual_insarag(request: Request):
@@ -2809,103 +2947,6 @@ async def _enviar_documento_telegram(nombre_archivo: str, contenido_bytes: bytes
             print(f"[EXCEPCIÓN TELEGRAM DOCUMENTO] {exc}")
             return {"telegram_ok": False, "error": str(exc), "detail": str(exc)}
         
-    periodo = str(payload.get("periodo") or "mensual").lower().strip()
-    ambito = str(payload.get("ambito") or "TODOS").upper().strip()
-    filas_front = payload.get("filas") if isinstance(payload.get("filas"), list) else []
-
-    tz_ve = timezone(timedelta(hours=-4))
-    ahora_ve = datetime.now(tz_ve)
-    anio_actual, mes_actual, semana_actual = _obtener_semana_mes_hlv(ahora_ve)
-
-    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
-    todos = base.get("eventos", []) if isinstance(base, dict) else base
-
-    if periodo == "anual":
-        seleccion = [e for e in todos if int(e.get("anio", anio_actual)) == anio_actual]
-        titulo = f"Compendio Anual {anio_actual} ({ambito})"
-        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Anual_{anio_actual}_{ambito}.xlsx"
-    elif periodo == "semanal":
-        hace_7d = datetime.now(timezone.utc).timestamp() - (7 * 86400)
-        seleccion = [e for e in todos if float(e.get("timestamp", 0)) >= hace_7d]
-        titulo = f"Compendio Semanal 7d ({ambito})"
-        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Semanal_7d_{ambito}.xlsx"
-    else:
-        seleccion = [e for e in todos if e.get("mes") == mes_actual and int(e.get("anio", anio_actual)) == anio_actual]
-        titulo = f"Compendio Mensual {mes_actual} {anio_actual} ({ambito})"
-        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Mensual_{mes_actual}_{anio_actual}_{ambito}.xlsx"
-
-    if filas_front:
-        huellas_existentes = {
-            f"{str(e.get('titulo', '')).strip().lower()}|{str(e.get('ubicacion', '')).strip().lower()}"
-            for e in seleccion
-        }
-        for idx, f in enumerate(filas_front):
-            tit_f = str(f.get("Evento / Título") or "").strip()
-            ubi_f = str(f.get("Ubicación") or "").strip()
-            huella_f = f"{tit_f.lower()}|{ubi_f.lower()}"
-            if huella_f in huellas_existentes:
-                continue
-            huellas_existentes.add(huella_f)
-
-            amb_f_raw = str(f.get("Ámbito") or "").upper()
-            if "INTERNACIONAL" in amb_f_raw or ubi_f.lower().startswith("internacional"):
-                amb_f = "INTERNACIONAL"
-            elif "NACIONAL" in amb_f_raw or "venezuela" in ubi_f.lower():
-                amb_f = "NACIONAL (VE)"
-            else:
-                amb_f = "NACIONAL (VE)" if _determinar_ambito_estricto(ubi_f, str(f.get("Fuente") or "")) == "nacional" else "INTERNACIONAL"
-
-            seleccion.append({
-                "ref_osocc": f"UTEE-{anio_actual}-{len(seleccion) + 1:04d}",
-                "fecha_hlv": str(f.get("Hora Local (HLV)") or ahora_ve.strftime("%d/%m/%Y %H:%M HLV")),
-                "fecha_utc": str(f.get("Hora Universal (UTC)") or ""),
-                "mes": mes_actual,
-                "semana": semana_actual,
-                "ambito": amb_f,
-                "categoria": str(f.get("Categoría") or "EVENTO").upper(),
-                "nivel": str(f.get("Nivel Alerta") or "AMARILLA").upper(),
-                "titulo": tit_f,
-                "ubicacion": ubi_f,
-                "lat": "",
-                "lon": "",
-                "magnitud": "",
-                "worksite_id": "N/A",
-                "asr_nivel": "ASR-1",
-                "lesionados": int(f.get("Lesionados / Vivos") or 0),
-                "fallecidos_id": int(f.get("Fallecidos") or 0),
-                "fallecidos_nn": 0,
-                "damnificados": int(f.get("Damnificados") or 0),
-                "infraestructura_afectada": int(f.get("Infraestructuras") or 0),
-                "fuente": str(f.get("Fuente") or "Sala Situacional UTEE"),
-                "operador": "Sala Situacional UTEE",
-            })
-
-    for e in seleccion:
-        amb_actual = str(e.get("ambito") or "").upper().strip()
-        ubi_actual = str(e.get("ubicacion") or "").lower().strip()
-        if "INTERNACIONAL" in amb_actual or ubi_actual.startswith("internacional"):
-            e["ambito"] = "INTERNACIONAL"
-        elif "NACIONAL" in amb_actual or "venezuela" in ubi_actual:
-            e["ambito"] = "NACIONAL (VE)"
-        else:
-            es_nac = _determinar_ambito_estricto(
-                e.get("ubicacion", ""), e.get("fuente", ""), e.get("lat"), e.get("lon")
-            ) == "nacional"
-            e["ambito"] = "NACIONAL (VE)" if es_nac else "INTERNACIONAL"
-
-    if ambito == "NACIONAL":
-        seleccion = [e for e in seleccion if "NACIONAL" in str(e.get("ambito", "")).upper()]
-    elif ambito == "INTERNACIONAL":
-        seleccion = [e for e in seleccion if "INTERNACIONAL" in str(e.get("ambito", "")).upper()]
-
-    excel_bytes = _generar_excel_insarag(seleccion, titulo, modo=periodo)
-    caption = (
-        f"📊 {titulo.upper()} • Estándar INSARAG\n"
-        f"Incluye: Hoja de Cuadros Estadísticos + Detalle Completo ({len(seleccion)} registro(s))\n"
-        f"Emitido: {ahora_ve.strftime('%d/%m/%Y %H:%M HLV')}"
-    )
-    return await _enviar_documento_telegram(nombre_archivo, excel_bytes, caption)
-
 def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
     manana = dt_ve + timedelta(days=1)
     return manana.day == 1
