@@ -4293,40 +4293,17 @@ function refrescarEventosNacionalesEnMapa() {
                     };
                 });
                 await procesarClimaNacionalPorRegiones(armadas, "Open-Meteo Nacional");
-            } catch (_) {
-                actualizarBadgeIndividual("dotMeteo", "txtMeteo", false);
-            }
+        } catch (_) {
+            actualizarBadgeIndividual("dotMeteo", "txtMeteo", false);
         }
-    
-async function vigilarEpidemiologiaDirecto() {
-    // ReliefWeb deshabilitado por 410; se prioriza /api/alertas-rss desde app.py
-    return;
-}
-    for (const ep of endpoints) {
-        try {
-            const resp = await fetch(ep.url, { cache: "no-store" });
-            if (!resp.ok) continue;
-            const data = await resp.json();
-            for (const r of (data.data || []).slice(0, 4).reverse()) {
-                const titulo = r?.fields?.title || "Reporte epidemiológico";
-                const pais = r?.fields?.primary_country?.name || "Global";
-                const idUnico = "epi_rw_" + String(r.id || titulo).slice(0, 24);
-                await window.dispararAlarmaYTelegram({
-                    idUnico,
-                    nivel: "AMARILLA",
-                    categoria: "EPIDEMIOLOGÍA",
-                    magnitud: "Vigilancia sanitaria",
-                    titulo,
-                    ubicacion: /\bvenezuela\b/i.test(pais) ? "Venezuela • " + pais : "Internacional • " + pais,
-                    fuente: ep.fuente
-                });
-            }
-            return;
-        } catch (_) {}
     }
-}
-    
-        async function cicloCompletoVigilancia() {
+
+    async function vigilarEpidemiologiaDirecto() {
+        // ReliefWeb deshabilitado por 410; se prioriza /api/alertas-rss desde app.py
+        return;
+    }
+
+       async function cicloCompletoVigilancia() {
             const syncEl = document.getElementById("syncTimer");
             if (syncEl) syncEl.innerText = "SINC: " + new Date().toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit", hour12: false });
             const estadoBackend = await vigilarMonitoreoNacionalBackend();
