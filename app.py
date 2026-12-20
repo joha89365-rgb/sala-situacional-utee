@@ -3344,7 +3344,7 @@ def obtener_alertas_rss_utee():
 
     return {"ok": True, "total": len(items), "items": items}
 
-app.include_router(rss_router)
+# app.include_router(rss_router)
 
 if __name__ == "__main__":
     import uvicorn
