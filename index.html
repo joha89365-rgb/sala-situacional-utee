@@ -7690,28 +7690,40 @@ const icono = L.divIcon({
     }
 
     async function actualizarFuentesFicha() {
-    try {
-        const r = await fetch("/api/repliegue/compendio-eventos");
-        const d = await r.json();
-        if (r.ok && d?.ok && Array.isArray(d.eventos)) catalogoEventos = d.eventos;
-    } catch (_) {}
-    try {
-        const r2 = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson");
-        const d2 = await r2.json();
-        if (Array.isArray(d2?.features)) {
-            usgsRecientes = d2.features.map(f => ({
-                lat: Number(f.geometry?.coordinates?.[1]),
-                lon: Number(f.geometry?.coordinates?.[0]),
-                profKm: Number(f.geometry?.coordinates?.[2]),
-                mag: Number(f.properties?.mag),
-                lugar: f.properties?.place || "",
-                timeMs: Number(f.properties?.time || 0)
-            })).filter(x => Number.isFinite(x.lat) && Number.isFinite(x.lon));
+        try {
+            const r = await fetch("/api/repliegue/compendio-eventos");
+            const d = await r.json();
+            if (r.ok && d?.ok && Array.isArray(d.eventos)) catalogoEventos = d.eventos;
+        } catch (_) {}
+        try {
+            const r2 = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson");
+            const d2 = await r2.json();
+            if (Array.isArray(d2?.features)) {
+                usgsRecientes = d2.features.map(f => ({
+                    lat: Number(f.geometry?.coordinates?.[1]),
+                    lon: Number(f.geometry?.coordinates?.[0]),
+                    profKm: Number(f.geometry?.coordinates?.[2]),
+                    mag: Number(f.properties?.mag),
+                    lugar: f.properties?.place || "",
+                    timeMs: Number(f.properties?.time || 0)
+                })).filter(x => Number.isFinite(x.lat) && Number.isFinite(x.lon));
+            }
+        } catch (_) {}
+        const m = obtenerMapa();
+        if (m && typeof sincronizarPinesDelFeedEnMapa === "function") sincronizarPinesDelFeedEnMapa(m);
+    }
+
+    actualizarFuentesFicha();
+    setInterval(actualizarFuentesFicha, 180000);
+
+    const relojEnganche = setInterval(() => {
+        engancharMapa();
+        if (obtenerMapa()?._uteeFichaCentradaConectada) {
+            clearInterval(relojEnganche);
+            setInterval(engancharMapa, 3000);
         }
-    } catch (_) {}
-    const m = obtenerMapa();
-    if (m && typeof sincronizarPinesDelFeedEnMapa === "function") sincronizarPinesDelFeedEnMapa(m);
-}
+    }, 250);
+})();
     
 </script> <script id="uteeCompendioBusquedaTotalV2">
 (function repararCompendioYBusquedaPorDiaUTEE() {
