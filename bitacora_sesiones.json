@@ -9,7 +9,13 @@
     "apellidos": "MANRIQUE RUIZ",
     "cedula": "17754879",
     "fechaHora": "10/12/2026 16:19:58",
-    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • [DISP-A0HLCE]"
+    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • [DISP-A0HLCE]",
+    "sid": "",
+    "hora_inicio": "10/12/2026 16:19:58",
+    "ip": "",
+    "revocada": false,
+    "bloqueo": false,
+    "es_apertura": false
   },
   {
     "usuario": "segundo_comandante",
@@ -21,7 +27,13 @@
     "apellidos": "MANRIQUE RUIZ",
     "cedula": "17754879",
     "fechaHora": "10/12/2026 15:07:19",
-    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • [DISP-A0HLCE]"
+    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • [DISP-A0HLCE]",
+    "sid": "",
+    "hora_inicio": "10/12/2026 15:07:19",
+    "ip": "",
+    "revocada": false,
+    "bloqueo": false,
+    "es_apertura": false
   },
   {
     "usuario": "redi_llanos",
@@ -33,7 +45,13 @@
     "apellidos": "MANRIQUE RUIZ",
     "cedula": "17754879",
     "fechaHora": "10/12/2026 15:06:39",
-    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • GPS (10.1700, -67.5699) • [DISP-A0HLCE]"
+    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • GPS (10.1700, -67.5699) • [DISP-A0HLCE]",
+    "sid": "",
+    "hora_inicio": "10/12/2026 15:06:39",
+    "ip": "",
+    "revocada": false,
+    "bloqueo": false,
+    "es_apertura": false
   },
   {
     "usuario": "redi_llanos",
@@ -45,7 +63,13 @@
     "apellidos": "MANRIQUE RUIZ",
     "cedula": "17754879",
     "fechaHora": "10/12/2026 15:06:36",
-    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • [DISP-A0HLCE]"
+    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • [DISP-A0HLCE]",
+    "sid": "",
+    "hora_inicio": "10/12/2026 15:06:36",
+    "ip": "",
+    "revocada": false,
+    "bloqueo": false,
+    "es_apertura": false
   },
   {
     "usuario": "redi_central",
@@ -57,7 +81,13 @@
     "apellidos": "MANRIQUE RUIZ",
     "cedula": "17754879",
     "fechaHora": "10/12/2026 15:03:41",
-    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • GPS (10.1700, -67.5699) • [DISP-A0HLCE]"
+    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • GPS (10.1700, -67.5699) • [DISP-A0HLCE]",
+    "sid": "",
+    "hora_inicio": "10/12/2026 15:03:41",
+    "ip": "",
+    "revocada": false,
+    "bloqueo": false,
+    "es_apertura": false
   },
   {
     "usuario": "creadora",
@@ -69,6 +99,12 @@
     "apellidos": "MANRIQUE RUIZ",
     "cedula": "17754879",
     "fechaHora": "10/12/2026 15:00:31",
-    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • [DISP-A0HLCE]"
+    "dispositivo": "PC Windows • Chrome • IP 127.0.0.1 • [DISP-A0HLCE]",
+    "sid": "",
+    "hora_inicio": "10/12/2026 15:00:31",
+    "ip": "",
+    "revocada": false,
+    "bloqueo": false,
+    "es_apertura": true
   }
 ]
