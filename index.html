@@ -1304,15 +1304,16 @@
         };
 
         const ESTILO_EVENTOS = {
-            "SISMO": { simbolo: "S", color: "#eab308", label: "Sismo" },
-            "TERREMOTO": { simbolo: "T", color: "#ef4444", label: "Terremoto" },
-            "TSUNAMI": { simbolo: "W", color: "#0284c7", label: "Tsunami" },
-            "ONDAS / VAGUADAS": { simbolo: "V", color: "#38bdf8", label: "Ondas / Vaguadas" },
-            "INUNDACIÓN": { simbolo: "I", color: "#2563eb", label: "Inundación" },
-            "DESLIZAMIENTO": { simbolo: "D", color: "#d97706", label: "Deslizamiento" },
-            "INCENDIO": { simbolo: "F", color: "#f97316", label: "Incendio" },
-            "CLIMA / EL NIÑO": { simbolo: "C", color: "#eab308", label: "Clima / El Niño" },
-            "VOLCÁN": { simbolo: "▲", color: "#dc2626", label: "Volcán" }
+            "SISMO": { simbolo: "S", iconoFa: "fa-wave-square", color: "#eab308", label: "Sismo" },
+            "TERREMOTO": { simbolo: "T", iconoFa: "fa-house-damage", color: "#ef4444", label: "Terremoto" },
+            "TSUNAMI": { simbolo: "W", iconoFa: "fa-water", color: "#0284c7", label: "Tsunami" },
+            "ONDAS / VAGUADAS": { simbolo: "V", iconoFa: "fa-cloud-showers-heavy", color: "#38bdf8", label: "Ondas / Vaguadas" },
+            "INUNDACIÓN": { simbolo: "I", iconoFa: "fa-house-flood-water", color: "#2563eb", label: "Inundación" },
+            "DESLIZAMIENTO": { simbolo: "D", iconoFa: "fa-hill-rockslide", color: "#d97706", label: "Deslizamiento" },
+            "INCENDIO": { simbolo: "F", iconoFa: "fa-fire", color: "#f97316", label: "Incendio" },
+            "CLIMA / EL NIÑO": { simbolo: "C", iconoFa: "fa-temperature-high", color: "#eab308", label: "Clima / El Niño" },
+            "VOLCÁN": { simbolo: "▲", iconoFa: "fa-volcano", color: "#dc2626", label: "Volcán" },
+            "EPIDEMIOLOGÍA": { simbolo: "🦠", iconoFa: "fa-virus", color: "#a855f7", label: "Epidemiología" }
         };
 
         const MODELO_INICIAL = {
@@ -2160,17 +2161,19 @@
 
             eventosNacionalesMapa.forEach(ev => {
                 const canon = canonizarCategoriaEvento(ev.categoria);
-                const info = ESTILO_EVENTOS[canon] || { simbolo: "•", color: "#00a8ff", label: canon };
+                const info = ESTILO_EVENTOS[canon] || { simbolo: "•", iconoFa: "fa-circle-exclamation", color: "#00a8ff", label: canon };
+                const htmlPin = (typeof htmlPinEtiquetaUTEE === "function")
+                    ? htmlPinEtiquetaUTEE(canon, "#ffffff", 30)
+                    : "<div class='marcador-evento-map' style='background:" + info.color + ";'>" + (info.iconoFa ? "<i class='fas " + info.iconoFa + "'></i>" : info.simbolo) + "</div>";
                 const icono = L.divIcon({
                     className: "",
-                    html: "<div class='marcador-evento-map' style='background:" + info.color + ";'>" + info.simbolo + "</div>",
+                    html: htmlPin,
                     iconSize: [30, 30],
                     iconAnchor: [15, 15]
                 });
                 const marker = L.marker([ev.lat, ev.lon], { icon: icono }).addTo(capaEventosNacionalesMap);
                 marker.bindPopup("<b>[NACIONAL • " + info.simbolo + "] " + ev.titulo + "</b><br><span>" + ev.ubicacion + "</span><br><small>Vigencia en mapa: 6h</small>");
             });
-        }
 
         function volverMapaAVenezuela() {
             if (!map) return;
@@ -4456,36 +4459,16 @@ async function vigilarEpidemiologiaDirecto() {
             }
 
             function crearIconoUTEE(categoria, ambito = "Nacional") {
-                const cat = (typeof canonizarCategoriaEvento === "function")
-                    ? canonizarCategoriaEvento(categoria)
-                    : String(categoria || "SISMO").toUpperCase();
-                const colores = {
-                    "TERREMOTO": "#ef4444", "SISMO": "#f59e0b", "TSUNAMI": "#dc2626", "VOLCÁN": "#ea580c",
-                    "INUNDACIÓN": "#0ea5e9", "ONDAS / VAGUADAS": "#38bdf8", "DESLIZAMIENTO": "#a16207",
-                    "INCENDIO": "#f97316", "CLIMA / EL NIÑO": "#eab308"
-                };
-                const simbolos = {
-                    "TERREMOTO": "T", "SISMO": "S", "TSUNAMI": "W", "VOLCÁN": "▲",
-                    "INUNDACIÓN": "I", "ONDAS / VAGUADAS": "O", "DESLIZAMIENTO": "D",
-                    "INCENDIO": "F", "CLIMA / EL NIÑO": "C"
-                };
-                let color = colores[cat] || "#38bdf8";
-                let simbolo = simbolos[cat] || "●";
-                try {
-                    if (typeof ESTILO_EVENTOS === "object" && ESTILO_EVENTOS[cat]) {
-                        color = ESTILO_EVENTOS[cat].color || color;
-                        simbolo = ESTILO_EVENTOS[cat].simbolo || simbolo;
-                    }
-                } catch (_) {}
-                const borde = /int/i.test(ambito) ? "#fde047" : "#ffffff";
-                return L.divIcon({
-                    className: "utee-pin-fijo",
-                    html: `<div style="width:26px;height:26px;border-radius:50%;background:${color};border:2px solid ${borde};color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 10px ${color};">${simbolo}</div>`,
-                    iconSize: [26, 26],
-                    iconAnchor: [13, 13],
-                    popupAnchor: [0, -13]
-                });
-            }
+    const cat = (typeof canonizarCategoriaEvento === "function") ? canonizarCategoriaEvento(categoria) : String(categoria || "SISMO").toUpperCase();
+    const borde = /int/i.test(ambito) ? "#fde047" : "#ffffff";
+    return L.divIcon({
+        className: "utee-pin-fijo",
+        html: htmlPinEtiquetaUTEE(cat, borde, 26),
+        iconSize: [26, 26],
+        iconAnchor: [13, 13],
+        popupAnchor: [0, -13]
+    });
+}
 
             function registrarPinFijo(lat, lon, iconoOpc, htmlPopup, tituloRef = "", ubicacionRef = "", ambito = "Nacional", marcadorYaCreado = null) {
                 const m = obtenerMapa();
@@ -5952,6 +5935,64 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
     if (window._uteeSistemaFinalActivo) return;
     window._uteeSistemaFinalActivo = true;
 
+    const COORDS_EPIDEM_RESPALDO = {
+    "venezuela": [8.0, -66.0], "colombia": [4.5709, -74.2973], "brasil": [-14.235, -51.9253],
+    "brazil": [-14.235, -51.9253], "ecuador": [-1.8312, -78.1834], "peru": [-9.19, -75.0152],
+    "perú": [-9.19, -75.0152], "argentina": [-38.4161, -63.6167], "mexico": [23.6345, -102.5528],
+    "méxico": [23.6345, -102.5528], "haiti": [18.9712, -72.2852], "haití": [18.9712, -72.2852],
+    "republica dominicana": [18.7357, -70.1627], "república dominicana": [18.7357, -70.1627],
+    "congo": [-4.0383, 21.7587], "drc": [-4.0383, 21.7587], "nigeria": [9.082, 8.6753],
+    "india": [20.5937, 78.9629], "china": [35.8617, 104.1954], "oms": [20.0, 0.0], "ops": [4.5, -74.0]
+};
+
+const _envolverEpidemiologiaMapa = () => {
+    if (typeof resolverCoordenadasEvento === "function" && !resolverCoordenadasEvento._epidemHook) {
+        const _orig = resolverCoordenadasEvento;
+        const fn = async function(ev = {}) {
+            const r = await _orig(ev);
+            if (r) return r;
+            const cat = typeof canonizarCategoriaEvento === "function"
+                ? canonizarCategoriaEvento(`${ev.categoria || ""} ${ev.titulo || ""}`)
+                : "";
+            if (cat !== "EPIDEMIOLOGÍA") return null;
+            const txt = `${ev.ubicacion || ""} ${ev.titulo || ""} ${ev.fuente || ""}`
+                .toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+            for (const [k, par] of Object.entries(COORDS_EPIDEM_RESPALDO)) {
+                if (txt.includes(k)) return par;
+            }
+            return [10.4806, -66.9036];
+        };
+        fn._epidemHook = true;
+        resolverCoordenadasEvento = fn;
+    }
+};
+
+const _volarOrig = volarAEventoEnMapa;
+volarAEventoEnMapa = async function(ev = {}) {
+    const cat = typeof canonizarCategoriaEvento === "function"
+        ? canonizarCategoriaEvento(`${ev.categoria || ""} ${ev.titulo || ""}`)
+        : String(ev.categoria || "").toUpperCase();
+    const evPrep = (cat === "EPIDEMIOLOGÍA")
+        ? { ...ev, categoria: "EPIDEMIOLOGÍA", etiquetaMapa: "🦠 EPIDEMIOLOGÍA" }
+        : ev;
+    const out = await _volarOrig(evPrep);
+    if (cat === "EPIDEMIOLOGÍA" && pinSeleccionado) {
+        const m = obtenerMapa();
+        const ll = pinSeleccionado.getLatLng();
+        if (m && ll) {
+            if (window._etiquetaEpidemMapa) { try { m.removeLayer(window._etiquetaEpidemMapa); } catch (_) {} }
+            window._etiquetaEpidemMapa = L.marker(ll, {
+                interactive: false,
+                icon: L.divIcon({
+                    className: "utee-tag-epidem",
+                    html: `<div style="background:#3b0764;color:#f3e8ff;border:1px solid #c084fc;padding:2px 7px;border-radius:6px;font-size:10px;font-weight:800;white-space:nowrap;transform:translate(-50%,-225%);box-shadow:0 2px 8px rgba(0,0,0,0.75);">🦠 EPIDEMIOLOGÍA</div>`
+                })
+            }).addTo(m);
+        }
+    }
+    return out;
+};
+
     document.getElementById("pantalla-bloqueo-sesion-utee")?.remove();
 
     const CLAVE_DISP_ID = "utee_id_dispositivo_v1";
@@ -6412,17 +6453,28 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
         try { fn(); } finally { setTimeout(() => { window._uteeVueloOk = false; }, 1300); }
     }
 
-    function crearIconoMapa(categoria, ambito) {
-        const cat = typeof canonizarCategoriaEvento === "function" ? canonizarCategoriaEvento(categoria) : "SISMO";
-        const est = (typeof ESTILO_EVENTOS === "object" && ESTILO_EVENTOS[cat]) ? ESTILO_EVENTOS[cat] : { simbolo: "●", color: "#00a8ff" };
-        const borde = /^nac/i.test(String(ambito || "")) ? "#ffffff" : "#fde047";
-        return L.divIcon({
-            className: "utee-pin-fijo",
-            html: `<div style="width:28px;height:28px;border-radius:50%;background:${est.color};border:2px solid ${borde};color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px ${est.color};">${est.simbolo}</div>`,
-            iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14]
-        });
-    }
+    function htmlPinEtiquetaUTEE(categoria, borde = "#ffffff", size = 28) {
+    const cat = typeof canonizarCategoriaEvento === "function"
+        ? canonizarCategoriaEvento(categoria)
+        : String(categoria || "SISMO").toUpperCase();
+    const est = (typeof ESTILO_EVENTOS === "object" && ESTILO_EVENTOS[cat])
+        ? ESTILO_EVENTOS[cat]
+        : { simbolo: "●", iconoFa: "fa-circle-exclamation", color: "#00a8ff" };
+    const contenido = est.iconoFa ? `<i class="fas ${est.iconoFa}"></i>` : (est.simbolo || "●");
+    return `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${est.color};border:2px solid ${borde};color:#fff;font-weight:800;font-size:${Math.max(11, Math.round(size * 0.44))}px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px ${est.color};">${contenido}</div>`;
+}
 
+    function crearIconoMapa(categoria, ambito) {
+    const borde = /^nac/i.test(String(ambito || "")) ? "#ffffff" : "#fde047";
+    return L.divIcon({
+        className: "utee-pin-fijo",
+        html: htmlPinEtiquetaUTEE(categoria, borde, 28),
+        iconSize: [28, 28],
+        iconAnchor: [14, 14],
+        popupAnchor: [0, -14]
+    });
+}
+    
     function blindarMapaYFichas() {
         const m = obtenerMapa();
         const mapEl = document.getElementById("map");
@@ -7380,6 +7432,7 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             else if (/inundaci|crecida|caudal|desbord|glofas/i.test(textoTotal)) tipoEv = "INUNDACIÓN";
             else if (/clima|el\s+ni[ñn]o|°c/i.test(textoTotal)) tipoEv = "CLIMA / EL NIÑO";
             else if (/onda|vaguada|tormenta|convectivo|lluvia/i.test(textoTotal)) tipoEv = "ONDAS / VAGUADAS";
+            else if (/epidemi|brote|sanitari|oms|ops|who|paho|dengue|colera|cólera|malaria|sarampi|virus/i.test(textoTotal)) tipoEv = "EPIDEMIOLOGÍA";   
             else tipoEv = "SISMO";
         }
         if (tipoEv === "SISMO" && magVal !== null && magVal >= 6.0) tipoEv = "TERREMOTO";
@@ -7572,8 +7625,10 @@ function dividirReporteTelegramEnDos(texto, limiteSeguro = 3650) {
             const esNac = /^nac/i.test(String(ev.ambito || ""));
             const icono = L.divIcon({
                 className: "utee-pin-fijo",
-                html: `<div style="width:27px;height:27px;border-radius:50%;background:${est.color};border:2px solid ${esNac ? "#ffffff" : "#fde047"};color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 10px ${est.color};">${est.simbolo}</div>`,
-                iconSize: [27, 27], iconAnchor: [13.5, 13.5], popupAnchor: [0, -13]
+                html: htmlPinEtiquetaUTEE(cat, esNac ? "#ffffff" : "#fde047", 28),
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+                popupAnchor: [0, -13]
             });
             const mk = L.marker(par, { icon: icono }).addTo(capaPinesSincronizados);
             mk._uteeEvento = ev;
@@ -8762,10 +8817,12 @@ async function descargarExcelCompendioServidor(modo = "mensual") {
                 : `<b>[INTERNACIONAL] ${datosEv.titulo || cat}</b><br><span>📍 ${datosEv.ubicacion || ""}</span>`;
 
             const ic = L.divIcon({
-                className: "utee-pin-fijo",
-                html: `<div style="width:30px;height:30px;border-radius:50%;background:${est.color};border:2px solid #fde047;color:#fff;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center;box-shadow:0 0 14px ${est.color};">${est.simbolo}</div>`,
-                iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -15]
-            });
+    className: "utee-pin-fijo",
+    html: htmlPinEtiquetaUTEE(cat, "#fde047", 30),
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -15]
+});
             pinIntActual = L.marker([lat, lon], { icon: ic }).addTo(m);
             pinIntActual._uteeEvento = datosEv;
             pinIntActual.bindPopup(fichaHtml, { autoPan: false, maxWidth: 340 });
