@@ -10287,18 +10287,28 @@ window.enviarCompendioActualTelegramUTEE = async function () {
         `</div>` +
         `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:6px;">` +
           `<select id="filtroRssCanal" class="form-control" style="margin-bottom:0;padding:5px 7px;font-size:0.72rem;">` +
-            `<option value="TODOS">Todos los canales (11)</option>` +
-            `<option value="FUNVISIS">FUNVISIS Sismos VE</option>` +
-            `<option value="INAMEH">INAMEH 8 Regiones VE</option>` +
-            `<option value="GlobalQuake / EMSC">GlobalQuake / EMSC</option>` +
-            `<option value="VolcanoDiscovery">VolcanoDiscovery</option>` +
-            `<option value="GDACS ONU">GDACS ONU</option>` +
-            `<option value="USGS">USGS Sismos</option>` +
-            `<option value="NOAA Tsunamis">NOAA Tsunamis</option>` +
-            `<option value="OMS / OPS">OMS / OPS Epidemiología</option>` +
-            `<option value="NHC / NOAA">NHC / NOAA Huracanes</option>` +
-            `<option value="NASA EONET">NASA EONET</option>` +
-            `<option value="Open-Meteo">Open-Meteo / Clima</option>` +
+            `<option value="TODOS">Todos (Prensa + 11 Enlaces)</option>` +
+            `<option value="SOLO_PRENSA">📰 Toda la Prensa / Noticias 24h</option>` +
+            `<optgroup label="📰 Canales de Noticias y Prensa">` +
+              `<option value="Prensa Nacional VE">🇻🇪 Prensa Nacional VE</option>` +
+              `<option value="Prensa Internacional">🌐 Prensa Internacional (ES)</option>` +
+              `<option value="Prensa Global (EN)">🌍 Prensa Global (EN)</option>` +
+              `<option value="Prensa Sanitaria 24h">🦠 Prensa Sanitaria / Brotes</option>` +
+              `<option value="ReliefWeb ONU">🇺🇳 ReliefWeb (ONU Desastres)</option>` +
+            `</optgroup>` +
+            `<optgroup label="🛰️ Enlaces Técnicos Simultáneos">` +
+              `<option value="FUNVISIS">FUNVISIS Sismos VE</option>` +
+              `<option value="INAMEH">INAMEH 8 Regiones VE</option>` +
+              `<option value="GlobalQuake / EMSC">GlobalQuake / EMSC</option>` +
+              `<option value="VolcanoDiscovery">VolcanoDiscovery</option>` +
+              `<option value="GDACS ONU">GDACS ONU</option>` +
+              `<option value="USGS">USGS Sismos</option>` +
+              `<option value="NOAA Tsunamis">NOAA Tsunamis</option>` +
+              `<option value="OMS / OPS">OMS / OPS Epidemiología</option>` +
+              `<option value="NHC / NOAA">NHC / NOAA Huracanes</option>` +
+              `<option value="NASA EONET">NASA EONET</option>` +
+              `<option value="Open-Meteo">Open-Meteo / Clima</option>` +
+            `</optgroup>` +
           `</select>` +
           `<select id="filtroRssCat" class="form-control" style="margin-bottom:0;padding:5px 7px;font-size:0.72rem;">` +
             `<option value="TODOS">Todos los eventos (10)</option>` +
@@ -10410,7 +10420,9 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     const filtradas = (window._noticiasRssUTEE || []).filter((it) => {
       const amb = /^nac/i.test(String(it.ambito || "")) ? "Nacional" : "Internacional";
       if (ambitoRss !== "TODOS" && amb !== ambitoRss) return false;
-      if (canalSel !== "TODOS" && String(it.canal || "") !== canalSel) return false;
+      const esCanalPrensa = /^(Prensa|ReliefWeb|Google News)/i.test(String(it.canal || ""));
+      if (canalSel === "SOLO_PRENSA" && !esCanalPrensa) return false;
+      if (canalSel !== "TODOS" && canalSel !== "SOLO_PRENSA" && String(it.canal || "") !== canalSel) return false;
       if (catSel !== "TODOS" && String(it.categoria || "") !== catSel) return false;
       if (q && !`${it.titulo || ""} ${it.fuente || ""} ${it.canal || ""} ${it.categoria || ""}`.toLowerCase().includes(q)) return false;
       return true;
