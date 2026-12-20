@@ -10729,5 +10729,308 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   }
 })();
 </script>
+        <script id="uteeBitacoraSesionesPermanenteYExcel">
+(function activarBitacoraSesionesInalterableYExcelUTEE() {
+  if (window._uteeBitacoraSesionesPermanenteActiva) return;
+  window._uteeBitacoraSesionesPermanenteActiva = true;
+
+  const CLAVE_HISTORIAL_PERMANENTE_SES = "utee_bitacora_sesiones_permanente_v2";
+  const CLAVE_LEGACY_SES = "utee_bitacora_sesiones_v1";
+  const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
+
+  function leerCredencialesCabecera() {
+    try {
+      const s = JSON.parse(sessionStorage.getItem(CLAVE_SESION_TAB) || "null");
+      if (s?.usuario && s?.clave) {
+        return {
+          "Content-Type": "application/json",
+          "X-Usuario-Utee": String(s.usuario),
+          "X-Clave-Utee": String(s.clave)
+        };
+      }
+    } catch (_) {}
+    return { "Content-Type": "application/json" };
+  }
+
+  function claveUnicaSesion(s) {
+    if (!s || typeof s !== "object") return "";
+    const sid = String(s.sid || "").trim();
+    if (sid) return "sid:" + sid;
+    const ced = String(s.cedula || "").trim();
+    const fh = String(s.fechaHora || s.hora_inicio || "").trim();
+    const nom = `${s.nombres || ""} ${s.apellidos || ""}`.trim().toLowerCase();
+    const rol = String(s.usuario || s.rol || s.rol_etiqueta || "").trim().toLowerCase();
+    return `reg:${ced}|${rol}|${nom}|${fh}`;
+  }
+
+  function leerBovedaLocalSesiones() {
+    const unidos = [];
+    [CLAVE_HISTORIAL_PERMANENTE_SES, CLAVE_LEGACY_SES].forEach((k) => {
+      try {
+        const arr = JSON.parse(localStorage.getItem(k) || "[]");
+        if (Array.isArray(arr)) unidos.push(...arr);
+      } catch (_) {}
+    });
+    return fusionarSinPerderNinguna([], unidos);
+  }
+
+  function fusionarSinPerderNinguna(listaReciente = [], listaAnterior = []) {
+    const mapa = new Map();
+    const orden = [];
+    [...(Array.isArray(listaReciente) ? listaReciente : []), ...(Array.isArray(listaAnterior) ? listaAnterior : [])].forEach((item) => {
+      if (!item || typeof item !== "object") return;
+      const k = claveUnicaSesion(item);
+      if (!k || k === "reg:|||") return;
+      if (!mapa.has(k)) {
+        mapa.set(k, { ...item });
+        orden.push(k);
+      } else {
+        const prev = mapa.get(k);
+        if (item.revocada) prev.revocada = true;
+        if (item.es_apertura || item.apertura) prev.es_apertura = true;
+        if (!prev.ip && item.ip) prev.ip = item.ip;
+        if ((!prev.cedula || prev.cedula === "N/D") && item.cedula && item.cedula !== "N/D") prev.cedula = item.cedula;
+      }
+    });
+    return orden.map((k) => mapa.get(k));
+  }
+
+  function guardarBovedaLocalSesiones(lista) {
+    try {
+      // Sin slice ni recorte: se conservan todas las sesiones históricas
+      localStorage.setItem(CLAVE_HISTORIAL_PERMANENTE_SES, JSON.stringify(lista));
+    } catch (_) {}
+  }
+
+  // Registrar automáticamente en la bóveda local cada vez que se inicia sesión en este navegador
+  const _origSessionSet = sessionStorage.setItem.bind(sessionStorage);
+  sessionStorage.setItem = function (k, v) {
+    const res = _origSessionSet(k, v);
+    if (k === CLAVE_SESION_TAB) {
+      try {
+        const ses = JSON.parse(v || "null");
+        if (ses && (ses.usuario || ses.nombres)) {
+          const nuevoReg = {
+            sid: ses.sid || "",
+            usuario: ses.usuario || "",
+            rol: ses.rolReal || ses.rol || "",
+            rol_etiqueta: ses.etiqueta || ses.rolReal || ses.usuario || "Operador",
+            redi: ses.redi || "NIVEL CENTRAL",
+            jerarquia: ses.jerarquia || "",
+            nombres: ses.nombres || "",
+            apellidos: ses.apellidos || "",
+            cedula: ses.cedula || "N/D",
+            fechaHora: new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }),
+            dispositivo: navigator.userAgent.slice(0, 75),
+            revocada: false
+          };
+          const boveda = fusionarSinPerderNinguna([nuevoReg], leerBovedaLocalSesiones());
+          guardarBovedaLocalSesiones(boveda);
+        }
+      } catch (_) {}
+    }
+    return res;
+  };
+
+  // Actualizar botón de exportación a Excel (.xlsx) en la vista de Sesiones
+  function actualizarBotonExportarExcelSesiones() {
+    const btnCsv = document.querySelector("button[onclick*='exportarBitacoraSesionesCSV']");
+    if (btnCsv && !btnCsv.dataset.xlsxActualizado) {
+      btnCsv.dataset.xlsxActualizado = "1";
+      btnCsv.innerHTML = `<i class="fas fa-file-excel"></i> Exportar Bitácora (.xlsx)`;
+      btnCsv.title = "Descargar bitácora histórica completa en formato Excel (.xlsx) institucional";
+    }
+  }
+
+  let cacheConsolidadaActual = leerBovedaLocalSesiones();
+  let cacheSidsActivos = [];
+
+  // Sincronización bidireccional (modulo_repliegue + bóveda permanente app.py + bóveda navegador)
+  window.cargarBitacoraSesiones = async function () {
+    actualizarBotonExportarExcelSesiones();
+    const tb = document.getElementById("tablaBitacoraSesiones");
+    const kpiTot = document.getElementById("kpiSesTotal");
+    const kpiUlt = document.getElementById("kpiSesUltimo");
+    const kpiBloq = document.getElementById("kpiSesBloqueos");
+    const kpiG = document.getElementById("kpiSesGuardia");
+
+    const hdrs = leerCredencialesCabecera();
+    let locales = leerBovedaLocalSesiones();
+    let regsRepliegue = [];
+    let activasRepliegue = [];
+    let bloqueos = 0;
+
+    try {
+      const r1 = await fetch("/api/repliegue/sesiones/bitacora", { headers: hdrs, cache: "no-store" });
+      if (r1.ok) {
+        const d1 = await r1.json().catch(() => ({}));
+        if (Array.isArray(d1.registros)) regsRepliegue = d1.registros;
+        if (Array.isArray(d1.sesiones_activas)) activasRepliegue = d1.sesiones_activas;
+        bloqueos = Math.max(bloqueos, Number(d1.bloqueos_activos || 0));
+      }
+    } catch (_) {}
+
+    const preFusion = fusionarSinPerderNinguna(regsRepliegue, locales);
+    let regsServidorPerm = preFusion;
+
+    try {
+      const r2 = await fetch("/api/sesiones-bitacora-permanente", {
+        method: "POST",
+        headers: hdrs,
+        body: JSON.stringify({ registros_locales: preFusion })
+      });
+      if (r2.ok) {
+        const d2 = await r2.json().catch(() => ({}));
+        if (Array.isArray(d2.registros)) {
+          regsServidorPerm = fusionarSinPerderNinguna(d2.registros, preFusion);
+        }
+        if (Array.isArray(d2.sesiones_activas) && d2.sesiones_activas.length > activasRepliegue.length) {
+          activasRepliegue = d2.sesiones_activas;
+        }
+        bloqueos = Math.max(bloqueos, Number(d2.bloqueos_activos || 0));
+      } else if (r2.status === 403) {
+        if (tb) {
+          tb.innerHTML = "<tr><td colspan='5' style='color:var(--text-muted); text-align:center; padding:18px;'>Auditoría completa reservada para Creadora y Comandante.</td></tr>";
+        }
+        return;
+      }
+    } catch (_) {}
+
+    guardarBovedaLocalSesiones(regsServidorPerm);
+    cacheConsolidadaActual = regsServidorPerm;
+    cacheSidsActivos = activasRepliegue.filter((a) => a && !a.revocada && a.sid).map((a) => String(a.sid));
+
+    if (kpiTot) kpiTot.textContent = `${cacheSidsActivos.length || 1} ACTIVA(S) • ${regsServidorPerm.length} HIST.`;
+    if (kpiUlt) kpiUlt.textContent = regsServidorPerm[0]?.fechaHora || regsServidorPerm[0]?.hora_inicio || "Sin registros";
+    if (kpiBloq) {
+      kpiBloq.textContent = bloqueos > 0 ? `${bloqueos} BLOQUEO(S)` : "CONTROL ACTIVO";
+      kpiBloq.style.color = bloqueos > 0 ? "var(--accent-red)" : "var(--accent-green)";
+    }
+    const ultimoSala = regsServidorPerm.find((s) => /sala/i.test(`${s.usuario || ""} ${s.rol || ""} ${s.rol_etiqueta || ""}`));
+    if (ultimoSala && kpiG) {
+      kpiG.textContent = `${ultimoSala.jerarquia || ""} ${ultimoSala.nombres || ""}`.trim() || "SALA SITUACIONAL";
+    }
+
+    pintarTablaPermanenteSesiones();
+  };
+
+  function pintarTablaPermanenteSesiones() {
+    const tb = document.getElementById("tablaBitacoraSesiones");
+    if (!tb) return;
+
+    const q = (document.getElementById("buscadorBitacoraSes")?.value || "").trim().toLowerCase();
+    const filtroRol = (document.getElementById("filtroRolBitacoraSes")?.value || "TODOS").toLowerCase();
+
+    const filtrada = cacheConsolidadaActual.filter((s) => {
+      const rolStr = `${s.rol_etiqueta || ""} ${s.rol || ""} ${s.usuario || ""} ${s.redi || ""}`.toLowerCase();
+      const pasaRol = filtroRol === "todos" || rolStr.includes(filtroRol);
+      const todoTxt = `${s.nombres || ""} ${s.apellidos || ""} ${s.cedula || ""} ${s.jerarquia || ""} ${s.dispositivo || ""} ${s.ip || ""} ${rolStr}`.toLowerCase();
+      return pasaRol && (!q || todoTxt.includes(q));
+    });
+
+    if (!filtrada.length) {
+      tb.innerHTML = "<tr><td colspan='5' style='color:var(--text-muted); text-align:center; padding:18px;'>No hay registros de sesiones que coincidan con el filtro.</td></tr>";
+      return;
+    }
+
+    const regAp = cacheConsolidadaActual.find((x) => Boolean(x?.es_apertura || x?.apertura)) || cacheConsolidadaActual[cacheConsolidadaActual.length - 1];
+    const claveAp = claveUnicaSesion(regAp);
+
+    tb.innerHTML = filtrada.map((s, idx) => {
+      const nombre = `${s.jerarquia ? s.jerarquia + " • " : ""}${s.nombres || ""} ${s.apellidos || ""}`.trim() || "Operador UTEE";
+      const rolEtq = s.rol_etiqueta || s.rol || "Operador";
+      const redi = s.redi || "NIVEL CENTRAL";
+      const esBloqueo = Boolean(s.bloqueo) || /⛔|bloquead|fallida/i.test(`${rolEtq} ${redi}`);
+      const esRolMando = /creador|comandante/i.test(`${rolEtq} ${s.rol || ""}`);
+      const badgeCol = esBloqueo ? "badge-critical" : (esRolMando ? "badge-optimal" : "badge-low");
+      const sid = String(s.sid || "");
+      const estaActiva = Boolean(sid && cacheSidsActivos.includes(sid) && !s.revocada);
+      const esApertura = Boolean(claveAp && claveUnicaSesion(s) === claveAp);
+      const dispIp = [s.dispositivo || "Equipo", s.ip ? `IP ${s.ip}` : ""].filter(Boolean).join(" • ");
+
+      let celdaEstado = esBloqueo
+        ? "<span class='badge-stock badge-critical'>BLOQUEADO</span>"
+        : (s.revocada
+          ? "<span class='badge-stock badge-critical'>REVOCADA</span>"
+          : (estaActiva
+            ? "<span class='badge-stock badge-optimal'>ACTIVA</span>"
+            : "<span class='badge-stock' style='background:rgba(148,163,184,0.16); color:#cbd5e1;'>HISTÓRICA</span>"));
+
+      if (esApertura) {
+        celdaEstado += " <span class='badge-stock' style='background:rgba(0,168,255,0.18); color:#7dd3fc; border:1px solid rgba(0,168,255,0.45);'>APERTURA</span>";
+      }
+      if (estaActiva && sid) {
+        celdaEstado += ` <button type="button" class="btn-mini" style="margin-left:6px; border-color:rgba(255,23,68,0.55); color:#fda4af;" onclick="revocarSesionEnVivoUTEE('${sid}')">Revocar</button>`;
+      }
+
+      return `<tr>` +
+        `<td><strong style="color:#f8fafc;">#${idx + 1} • ${nombre}</strong><br><small style="color:#7dd3fc;">C.I.: ${s.cedula || "N/D"}</small></td>` +
+        `<td><span class="badge-stock ${badgeCol}">${rolEtq}</span><br><small style="color:#cbd5e1;">${redi}</small></td>` +
+        `<td><strong>${s.fechaHora || s.hora_inicio || "N/D"}</strong></td>` +
+        `<td><small style="color:var(--text-muted);">${dispIp}</small></td>` +
+        `<td>${celdaEstado}</td>` +
+      `</tr>`;
+    }).join("");
+  }
+
+  window.renderizarTablaSesionesFiltrada = pintarTablaPermanenteSesiones;
+
+  // Reemplazar exportación CSV por Excel (.xlsx) institucional con formato completo
+  window.exportarBitacoraSesionesCSV = async function () {
+    const listaTotal = fusionarSinPerderNinguna(cacheConsolidadaActual, leerBovedaLocalSesiones());
+    if (!listaTotal.length) {
+      alert("No hay registros de sesiones para exportar.");
+      return;
+    }
+
+    const btn = document.querySelector("button[onclick*='exportarBitacoraSesionesCSV']");
+    const txtOrig = btn ? btn.innerHTML : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> Generando Excel (.xlsx)...`;
+    }
+
+    try {
+      const resp = await fetch("/api/sesiones-exportar-xlsx", {
+        method: "POST",
+        headers: leerCredencialesCabecera(),
+        body: JSON.stringify({
+          registros_locales: listaTotal,
+          sids_activos: cacheSidsActivos
+        })
+      });
+      if (!resp.ok) {
+        const errData = await resp.json().catch(() => ({}));
+        throw new Error(errData.error || errData.detail || `HTTP ${resp.status}`);
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Bitacora_Historica_Sesiones_UTEE_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      alert("No se pudo generar el Excel de la bitácora de sesiones: " + err.message);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = txtOrig || `<i class="fas fa-file-excel"></i> Exportar Bitácora (.xlsx)`;
+      }
+    }
+  };
+
+  // Cargar y sincronizar apenas se abra la vista de Sesiones y REDI
+  document.addEventListener("click", (e) => {
+    if (e.target.closest?.("#navSes, #menuAud, button[onclick*='cargarBitacoraSesiones']")) {
+      setTimeout(() => window.cargarBitacoraSesiones(), 80);
+    }
+  });
+
+  setTimeout(actualizarBotonExportarExcelSesiones, 700);
+})();
+</script>
 </body>
 </html>
