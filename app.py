@@ -3393,6 +3393,1037 @@ def obtener_alertas_rss_utee():
 
 # app.include_router(rss_router)
 
+# ================= COMPENDIO EXCEL (.XLSX) + ENVÍO MANUAL Y AUTOMÁTICO A TELEGRAM =================
+ARCHIVO_ESTADO_CIERRES_TG = BASE_DIR / "estado_cierres_excel_tg.json"
+
+
+async def _enviar_xlsx_compendio_telegram_utee(nombre_archivo: str, contenido_bytes: bytes, caption: str) -> dict:
+    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+        return {"telegram_ok": False, "error": "Configure TELEGRAM_TOKEN y TELEGRAM_CHAT_ID"}
+
+    url_doc = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
+    mime_xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    async with TELEGRAM_LOCK:
+        try:
+            async with httpx.AsyncClient(timeout=35.0) as client:
+                resp = await client.post(
+                    url_doc,
+                    data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020]},
+                    files={"document": (nombre_archivo, contenido_bytes, mime_xlsx)},
+                )
+                data = resp.json() if resp.content else {}
+
+                if resp.status_code == 429:
+                    espera = float(data.get("parameters", {}).get("retry_after", 3))
+                    await asyncio.sleep(min(espera, 6.0))
+                    resp = await client.post(
+                        url_doc,
+                        data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020]},
+                        files={"document": (nombre_archivo, contenido_bytes, mime_xlsx)},
+                    )
+                    data = resp.json() if resp.content else {}
+
+                if (
+                    not data.get("ok")
+                    and "chat not found" in str(data.get("description", "")).lower()
+                    and TELEGRAM_CHAT_ID.startswith("-100")
+                    and len(TELEGRAM_CHAT_ID) > 4
+                ):
+                    chat_alt = "-" + TELEGRAM_CHAT_ID[4:]
+                    resp_alt = await client.post(
+                        url_doc,
+                        data={"chat_id": chat_alt, "caption": caption[:1020]},
+                        files={"document": (nombre_archivo, contenido_bytes, mime_xlsx)},
+                    )
+                    data_alt = resp_alt.json() if resp_alt.content else {}
+                    if resp_alt.status_code == 200 and data_alt.get("ok"):
+                        resp, data = resp_alt, data_alt
+
+                if resp.status_code == 200 and data.get("ok", False):
+                    return {"telegram_ok": True, "ok": True, "status": 200}
+
+                motivo = data.get("description") or f"HTTP {resp.status_code}"
+                return {"telegram_ok": False, "ok": False, "status": resp.status_code, "error": motivo, "detail": motivo}
+        except Exception as exc:
+            return {"telegram_ok": False, "ok": False, "error": str(exc), "detail": str(exc)}
+
+
+def _armar_datos_excel_compendio_utee(periodo_raw: str, ambito_raw: str, filas_front: list | None = None):
+    periodo = str(periodo_raw or "mensual").lower().strip()
+    if periodo not in ("semanal", "mensual", "anual"):
+        periodo = "mensual"
+    ambito = str(ambito_raw or "TODOS").upper().strip()
+
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_ve = datetime.now(tz_ve)
+    ahora_ts = datetime.now(timezone.utc).timestamp()
+    anio_actual, mes_actual, semana_actual = _obtener_semana_mes_hlv(ahora_ve)
+
+    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+    todos = list(base.get("eventos", []) if isinstance(base, dict) else base)
+
+    def _ts_seg(ev_obj):
+        raw = float(ev_obj.get("timestamp") or ev_obj.get("timestampMs") or 0)
+        return raw / 1000.0 if raw > 1e11 else raw
+
+    if periodo == "anual":
+        corte = ahora_ts - (365 * 86400)
+        seleccion = [e for e in todos if int(e.get("anio", anio_actual)) == anio_actual or _ts_seg(e) >= corte]
+        titulo = f"Compendio Anual {anio_actual} ({ambito})"
+        nombre_archivo = f"Compendio_INSARAG_Anual_{anio_actual}_{ambito}.xlsx"
+    elif periodo == "semanal":
+        corte = ahora_ts - (7 * 86400)
+        seleccion = [e for e in todos if _ts_seg(e) >= corte]
+        titulo = f"Compendio Semanal 7d ({ambito})"
+        nombre_archivo = f"Compendio_INSARAG_Semanal_7d_{ambito}.xlsx"
+    else:
+        corte = ahora_ts - (30 * 86400)
+        seleccion = [
+            e for e in todos
+            if (e.get("mes") == mes_actual and int(e.get("anio", anio_actual)) == anio_actual) or _ts_seg(e) >= corte
+        ]
+        titulo = f"Compendio Mensual {mes_actual} {anio_actual} ({ambito})"
+        nombre_archivo = f"Compendio_INSARAG_Mensual_{mes_actual}_{anio_actual}_{ambito}.xlsx"
+
+    if isinstance(filas_front, list) and filas_front:
+        huellas = {
+            f"{str(e.get('titulo', '')).strip().lower()}|{str(e.get('ubicacion', '')).strip().lower()}"
+            for e in seleccion
+        }
+        for f in filas_front:
+            if not isinstance(f, dict):
+                continue
+            tit_f = str(f.get("Evento / Título") or f.get("titulo") or "").strip()
+            ubi_f = str(f.get("Ubicación") or f.get("ubicacion") or "").strip()
+            if not tit_f and not ubi_f:
+                continue
+            huella_f = f"{tit_f.lower()}|{ubi_f.lower()}"
+            if huella_f in huellas:
+                continue
+            huellas.add(huella_f)
+
+            amb_f_raw = str(f.get("Ámbito") or f.get("ambito") or "").upper()
+            if "INTERNACIONAL" in amb_f_raw or ubi_f.lower().startswith("internacional"):
+                amb_f = "INTERNACIONAL"
+            elif "NACIONAL" in amb_f_raw or "venezuela" in ubi_f.lower():
+                amb_f = "NACIONAL (VE)"
+            else:
+                es_nac = _determinar_ambito_estricto(ubi_f, str(f.get("Fuente") or "")) == "nacional"
+                amb_f = "NACIONAL (VE)" if es_nac else "INTERNACIONAL"
+
+            seleccion.append({
+                "ref_osocc": f"UTEE-{anio_actual}-{len(seleccion) + 1:04d}",
+                "fecha_hlv": str(f.get("Hora Local (HLV)") or ahora_ve.strftime("%d/%m/%Y %H:%M HLV")),
+                "fecha_utc": str(f.get("Hora Universal (UTC)") or ""),
+                "anio": anio_actual,
+                "mes": mes_actual,
+                "semana": semana_actual,
+                "ambito": amb_f,
+                "categoria": str(f.get("Categoría") or "EVENTO").upper(),
+                "nivel": str(f.get("Nivel Alerta") or "AMARILLA").upper(),
+                "titulo": tit_f,
+                "ubicacion": ubi_f,
+                "lat": "",
+                "lon": "",
+                "magnitud": "",
+                "worksite_id": "N/A",
+                "asr_nivel": "ASR-1",
+                "lesionados": int(f.get("Lesionados / Vivos") or 0),
+                "fallecidos_id": int(f.get("Fallecidos") or 0),
+                "fallecidos_nn": 0,
+                "damnificados": int(f.get("Damnificados") or 0),
+                "infraestructura_afectada": int(f.get("Infraestructuras") or 0),
+                "fuente": str(f.get("Fuente") or "Sala Situacional UTEE"),
+                "operador": "Sala Situacional UTEE",
+            })
+
+    limpios = []
+    for e in seleccion:
+        copia = dict(e)
+        amb_act = str(copia.get("ambito") or "").upper().strip()
+        ubi_act = str(copia.get("ubicacion") or "").lower().strip()
+        if "INTERNACIONAL" in amb_act or ubi_act.startswith("internacional"):
+            copia["ambito"] = "INTERNACIONAL"
+        elif "NACIONAL" in amb_act or "venezuela" in ubi_act:
+            copia["ambito"] = "NACIONAL (VE)"
+        else:
+            es_nac = _determinar_ambito_estricto(
+                copia.get("ubicacion", ""), copia.get("fuente", ""), copia.get("lat"), copia.get("lon")
+            ) == "nacional"
+            copia["ambito"] = "NACIONAL (VE)" if es_nac else "INTERNACIONAL"
+
+        copia["semana"] = re.sub(r"[:\\/?*\[\]]", "-", str(copia.get("semana") or semana_actual))[:28]
+        copia["mes"] = re.sub(r"[:\\/?*\[\]]", "-", str(copia.get("mes") or mes_actual))[:28]
+        limpios.append(copia)
+
+    if ambito.startswith("NAC"):
+        limpios = [e for e in limpios if "NACIONAL" in str(e.get("ambito", "")).upper()]
+    elif ambito.startswith("INT"):
+        limpios = [e for e in limpios if "INTERNACIONAL" in str(e.get("ambito", "")).upper()]
+
+    excel_bytes = _generar_excel_insarag(limpios, titulo, modo=periodo)
+    return excel_bytes, nombre_archivo, titulo, len(limpios), ahora_ve
+
+
+@app.post("/api/compendio-descargar-xlsx")
+async def descargar_compendio_xlsx_post(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    periodo = payload.get("periodo") or "semanal"
+    ambito = payload.get("ambito") or "TODOS"
+    filas = payload.get("filas") if isinstance(payload.get("filas"), list) else []
+
+    excel_bytes, nombre_archivo, _, _, _ = _armar_datos_excel_compendio_utee(periodo, ambito, filas)
+    return Response(
+        content=excel_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+    )
+
+
+@app.post("/api/compendio-telegram-archivo")
+async def enviar_compendio_telegram_archivo_utee(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
+
+    periodo = payload.get("periodo") or "semanal"
+    ambito = payload.get("ambito") or "TODOS"
+    filas = payload.get("filas") if isinstance(payload.get("filas"), list) else []
+
+    excel_bytes, nombre_archivo, titulo, total_reg, ahora_ve = _armar_datos_excel_compendio_utee(periodo, ambito, filas)
+    caption = (
+        f"📊 {titulo.upper()} • Estándar INSARAG\n"
+        f"Incluye: Resumen Estadístico + Gráficas + Detalle ({total_reg} registro(s))\n"
+        f"Emitido: {ahora_ve.strftime('%d/%m/%Y %H:%M HLV')}"
+    )
+    return await _enviar_xlsx_compendio_telegram_utee(nombre_archivo, excel_bytes, caption)
+
+
+@app.post("/api/compendio-eliminar-evento")
+async def eliminar_evento_compendio_utee(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "JSON inválido"}, status_code=400)
+
+    ev_id = str(body.get("id") or body.get("idUnico") or "").strip()
+    titulo_b = str(body.get("titulo") or "").strip().lower()
+    ubic_b = str(body.get("ubicacion") or "").strip().lower()
+
+    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": [], "meses_cerrados": []})
+    es_dict = isinstance(base, dict)
+    lista = list(base.get("eventos", []) if es_dict else base)
+    antes = len(lista)
+
+    filtrada = []
+    for e in lista:
+        mismo_id = bool(ev_id and str(e.get("id") or "") == ev_id)
+        mismo_txt = bool(
+            titulo_b
+            and str(e.get("titulo") or "").strip().lower() == titulo_b
+            and (not ubic_b or str(e.get("ubicacion") or "").strip().lower() == ubic_b)
+        )
+        if mismo_id or mismo_txt:
+            continue
+        filtrada.append(e)
+
+    eliminados = antes - len(filtrada)
+    if eliminados > 0:
+        if es_dict:
+            base["eventos"] = filtrada
+            _guardar_json_persistente(ARCHIVO_COMPENDIO, base, sync_gh=False)
+        else:
+            _guardar_json_persistente(ARCHIVO_COMPENDIO, filtrada, sync_gh=False)
+
+    return {"ok": True, "eliminados": eliminados}
+
+
+async def _bucle_cierres_excel_telegram_utee():
+    tz_ve = timezone(timedelta(hours=-4))
+    await asyncio.sleep(20)
+    while True:
+        try:
+            ahora = datetime.now(tz_ve)
+            clave_dia = ahora.strftime("%Y-%m-%d")
+            estado = _cargar_json_seguro(ARCHIVO_ESTADO_CIERRES_TG, {})
+            if not isinstance(estado, dict):
+                estado = {}
+
+            # 1. Cierre Semanal Automático: Domingos entre 21:00 y 21:09 HLV
+            m_sem = f"{clave_dia}_CIERRE_SEMANAL"
+            if ahora.weekday() == 6 and ahora.hour == 21 and 0 <= ahora.minute <= 9 and not estado.get(m_sem):
+                xlsx_b, nom_f, _, tot, _ = _armar_datos_excel_compendio_utee("semanal", "TODOS", [])
+                cap = (
+                    f"📊 CIERRE SEMANAL AUTOMÁTICO (7D) • Estándar INSARAG\n"
+                    f"Registros auditados: {tot}\n"
+                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
+                )
+                res = await _enviar_xlsx_compendio_telegram_utee(nom_f, xlsx_b, cap)
+                if res.get("telegram_ok"):
+                    estado[m_sem] = ahora.isoformat()
+                    _guardar_json_persistente(ARCHIVO_ESTADO_CIERRES_TG, estado)
+
+            # 2. Cierre Mensual Automático: Último día del mes entre 21:00 y 21:09 HLV
+            es_fin_mes = (ahora + timedelta(days=1)).day == 1
+            m_mes = f"{clave_dia}_CIERRE_MENSUAL"
+            if es_fin_mes and ahora.hour == 21 and 0 <= ahora.minute <= 9 and not estado.get(m_mes):
+                xlsx_b, nom_f, tit_m, tot, _ = _armar_datos_excel_compendio_utee("mensual", "TODOS", [])
+                cap = (
+                    f"📊 CIERRE MENSUAL AUTOMÁTICO • Estándar INSARAG\n"
+                    f"{tit_m} | Registros: {tot}\n"
+                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
+                )
+                res = await _enviar_xlsx_compendio_telegram_utee(nom_f, xlsx_b, cap)
+                if res.get("telegram_ok"):
+                    estado[m_mes] = ahora.isoformat()
+                    _guardar_json_persistente(ARCHIVO_ESTADO_CIERRES_TG, estado)
+
+            # 3. Cierre Anual Automático: 31 de diciembre entre 23:50 y 23:59 HLV
+            m_anio = f"{ahora.year}_CIERRE_ANUAL"
+            if ahora.month == 12 and ahora.day == 31 and ahora.hour == 23 and 50 <= ahora.minute <= 59 and not estado.get(m_anio):
+                xlsx_b, nom_f, _, tot, _ = _armar_datos_excel_compendio_utee("anual", "TODOS", [])
+                cap = (
+                    f"📊 CIERRE ANUAL AUTOMÁTICO {ahora.year} • Estándar INSARAG\n"
+                    f"Registros totales del año: {tot}\n"
+                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
+                )
+                res = await _enviar_xlsx_compendio_telegram_utee(nom_f, xlsx_b, cap)
+                if res.get("telegram_ok"):
+                    estado[m_anio] = ahora.isoformat()
+                    _guardar_json_persistente(ARCHIVO_ESTADO_CIERRES_TG, estado)
+        except Exception as e:
+            print(f"[Cierres Excel Telegram] {e}")
+        await asyncio.sleep(30)
+
+
+@app.on_event("startup")
+async def _arrancar_cierres_excel_utee():
+    asyncio.create_task(_bucle_cierres_excel_telegram_utee())
+
+# ================= PARCHE UNIFICADO UTEE: ANTI-BUCLE INAMEH/TG + EXCEL (.XLSX) + RSS MULTICANAL 24H =================
+from email.utils import parsedate_to_datetime
+
+ARCHIVO_ESTADO_CIERRES_TG = BASE_DIR / "estado_cierres_excel_tg.json"
+ARCHIVO_TG_DEDUP_PERSIST = BASE_DIR / "telegram_alertas_dedup.json"
+
+
+async def _sincronizar_archivo_github(nombre_archivo: str, contenido_str: str, mensaje_commit: str):
+    """Respalda JSON en GitHub agregando [skip ci] para evitar reinicios en bucle de Render."""
+    if not GITHUB_TOKEN_SYNC:
+        return
+    msg_final = mensaje_commit if "[skip ci]" in mensaje_commit else f"{mensaje_commit} [skip ci]"
+    url = f"https://api.github.com/repos/{GITHUB_REPO_SYNC}/contents/{nombre_archivo}"
+    headers = {
+        "Authorization": f"Bearer {GITHUB_TOKEN_SYNC}",
+        "Accept": "application/vnd.github+json",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r_get = await client.get(url, headers=headers)
+            sha = r_get.json().get("sha") if r_get.status_code == 200 else None
+            payload = {
+                "message": msg_final,
+                "content": base64.b64encode(contenido_str.encode("utf-8")).decode("utf-8"),
+            }
+            if sha:
+                payload["sha"] = sha
+            await client.put(url, headers=headers, json=payload)
+    except Exception as e:
+        print(f"[GitHub Sync {nombre_archivo}] {e}")
+
+
+async def _recuperar_json_github_si_falta(ruta_local: Path, defecto):
+    if ruta_local.exists():
+        return _cargar_json_seguro(ruta_local, defecto)
+    if not GITHUB_TOKEN_SYNC:
+        return defecto
+    url = f"https://api.github.com/repos/{GITHUB_REPO_SYNC}/contents/{ruta_local.name}"
+    headers = {
+        "Authorization": f"Bearer {GITHUB_TOKEN_SYNC}",
+        "Accept": "application/vnd.github+json",
+    }
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            r = await client.get(url, headers=headers)
+            if r.status_code == 200:
+                b64_txt = (r.json().get("content") or "").replace("\n", "")
+                if b64_txt:
+                    dec = base64.b64decode(b64_txt).decode("utf-8")
+                    datos = json.loads(dec)
+                    ruta_local.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+                    return datos
+    except Exception as e:
+        print(f"[GitHub Restore {ruta_local.name}] {e}")
+    return defecto
+
+
+# 1. MAPA INAMEH: SOLO ENVIAR CUANDO LA PÁGINA OFICIAL DE INAMEH REALMENTE ACTUALICE LA IMAGEN O VALIDEZ
+async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
+    async with _lock_mapa_inameh:
+        estado = await _recuperar_json_github_si_falta(ARCHIVO_MAPA_INAMEH_STATE, {})
+        if not isinstance(estado, dict):
+            estado = {}
+
+        hallazgo = await obtener_imagen_mapa_riesgo_inameh()
+        if not hallazgo:
+            return {"ok": False, "enviado": False, "motivo": "No se pudo localizar la imagen en INAMEH"}
+
+        img_bytes, img_url, validez = hallazgo
+        huella = hashlib.sha256(img_bytes).hexdigest()
+        validez_norm = re.sub(r"\s+", " ", (validez or "")).strip().lower()
+
+        ultimo_sha = str(estado.get("ultimo_sha_enviado") or estado.get("sha256") or "")
+        ultima_validez = str(estado.get("validez_norm") or "")
+        ultima_url = str(estado.get("img_url") or "")
+
+        misma_imagen = bool(ultimo_sha and huella == ultimo_sha)
+        misma_edicion = bool(validez_norm and ultima_validez and validez_norm == ultima_validez and img_url == ultima_url)
+        cambio_real_en_fuente = not (misma_imagen or misma_edicion)
+
+        tz_ve = timezone(timedelta(hours=-4))
+        ahora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M HLV")
+        ahora_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+        ahora_ts = datetime.now(timezone.utc).timestamp()
+        ARCHIVO_MAPA_INAMEH_IMG.write_bytes(img_bytes)
+
+        # En vigilancia automática NUNCA reenviar si INAMEH no ha publicado un mapa nuevo
+        if not cambio_real_en_fuente and not forzar:
+            return {
+                "ok": True,
+                "enviado": False,
+                "motivo": "Sin actualización nueva en la página de INAMEH",
+                "sha256": huella,
+            }
+
+        # Incluso si se invoca forzado, evitar duplicado idéntico reciente
+        if misma_imagen and (ahora_ts - float(estado.get("ultimo_envio_ts") or 0)) < 21600:
+            return {
+                "ok": True,
+                "enviado": False,
+                "motivo": "Esta edición del mapa INAMEH ya fue enviada al grupo",
+                "sha256": huella,
+            }
+
+        caption = (
+            "🔥 UTEE SUCRE — MAPA DE RIESGO DE INCENDIOS (INAMEH)\n"
+            + (f"📅 Validez: {validez}\n" if validez else "")
+            + f"🛰️ Fuente: {INAMEH_MAPA_RIESGO_URL}\n"
+            + f"🕒 Hora HLV: {ahora_ve}"
+        )
+        ok_tg, detalle_tg = await _enviar_foto_mapa_inameh_telegram(img_bytes, caption)
+        if not ok_tg:
+            return {"ok": False, "enviado": False, "motivo": detalle_tg, "sha256": huella}
+
+        estado.update({
+            "sha256": huella,
+            "ultimo_sha_enviado": huella,
+            "validez": validez,
+            "validez_norm": validez_norm,
+            "img_url": img_url,
+            "ultima_revision_utc": ahora_utc,
+            "ultimo_envio_utc": ahora_utc,
+            "ultimo_envio_ts": ahora_ts,
+        })
+        _guardar_json_persistente(ARCHIVO_MAPA_INAMEH_STATE, estado, sync_gh=True, msg="Estado Mapa INAMEH [skip ci]")
+        return {"ok": True, "enviado": True, "cambio_detectado": cambio_real_en_fuente, "sha256": huella}
+
+
+# Limpiar rutas previas para activar las versiones actualizadas sin conflicto de orden en FastAPI
+app.router.routes = [
+    r for r in app.router.routes
+    if getattr(r, "path", "") not in {
+        "/api/alerta-telegram",
+        "/api/alertas-rss",
+        "/api/compendio-telegram-archivo",
+        "/api/compendio-descargar-xlsx",
+        "/api/compendio-eliminar-evento",
+    }
+]
+
+
+# 2. DEDUPLICACIÓN PERSISTENTE DE ALERTAS AUTOMÁTICAS EN TELEGRAM (EVITA REPETICIONES AL RECARGAR O REINICIAR)
+_LOCK_DEDUP_PERSIST = asyncio.Lock()
+_CACHE_DEDUP_MEM: dict[str, float] = {}
+_ULTIMO_SYNC_DEDUP_GH = 0.0
+
+
+def _huella_alerta_estable(texto: str) -> tuple[str, int]:
+    t_low = texto.lower()
+    es_manual_o_corte = any(k in t_low for k in ("reporte en sala", "reporte matutino", "reporte nocturno", "reporte situacional", "prueba de enlace"))
+    sin_hora = re.sub(r"🕒?\s*hora\s*(hlv|utc|local)?\s*:?\s*[^\n]*", "", t_low)
+    sin_hora = re.sub(r"📊\s*magnitud/reg\.\s*:\s*-?\d+(?:\.\d+)?°c[^\n]*", "", sin_hora)
+    sin_hora = " ".join(sin_hora.split())
+    ttl = 90 if es_manual_o_corte else 43200  # 12h para alertas automáticas sin cambio real, 90s para reportes manuales
+    return hashlib.sha256(sin_hora.encode("utf-8")).hexdigest()[:24], ttl
+
+
+@app.post("/api/alerta-telegram")
+async def enviar_alerta_telegram_persistente(request: Request):
+    global _ULTIMO_SYNC_DEDUP_GH
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
+
+    texto = str(payload.get("mensaje") or payload.get("mensaje_markdown") or payload.get("texto") or "").strip()
+    if not texto:
+        return JSONResponse({"telegram_ok": False, "error": "Mensaje vacío"}, status_code=400)
+
+    huella, ttl = _huella_alerta_estable(texto)
+    ahora_ts = datetime.now(timezone.utc).timestamp()
+
+    async with _LOCK_DEDUP_PERSIST:
+        if not _CACHE_DEDUP_MEM:
+            guardado = await _recuperar_json_github_si_falta(ARCHIVO_TG_DEDUP_PERSIST, {})
+            if isinstance(guardado, dict):
+                _CACHE_DEDUP_MEM.update({k: float(v) for k, v in guardado.items() if float(v) > ahora_ts})
+
+        expiradas = [k for k, exp in _CACHE_DEDUP_MEM.items() if exp <= ahora_ts]
+        for k in expiradas:
+            del _CACHE_DEDUP_MEM[k]
+
+        if huella in _CACHE_DEDUP_MEM:
+            return {"telegram_ok": True, "deduplicado": True}
+
+        _CACHE_DEDUP_MEM[huella] = ahora_ts + ttl
+        sync_ahora = (ahora_ts - _ULTIMO_SYNC_DEDUP_GH) > 300
+        if sync_ahora:
+            _ULTIMO_SYNC_DEDUP_GH = ahora_ts
+        _guardar_json_persistente(ARCHIVO_TG_DEDUP_PERSIST, _CACHE_DEDUP_MEM, sync_gh=sync_ahora, msg="Dedup Telegram UTEE [skip ci]")
+
+    return await despachar_mensaje_telegram(texto)
+
+
+# 3. COMPENDIO EXCEL (.XLSX) + ENVÍO MANUAL Y AUTOMÁTICO (SEMANAL, MENSUAL Y ANUAL) A TELEGRAM
+async def _enviar_xlsx_compendio_telegram_utee(nombre_archivo: str, contenido_bytes: bytes, caption: str) -> dict:
+    if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
+        return {"telegram_ok": False, "error": "Configure TELEGRAM_TOKEN y TELEGRAM_CHAT_ID"}
+
+    url_doc = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument"
+    mime_xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    async with TELEGRAM_LOCK:
+        try:
+            async with httpx.AsyncClient(timeout=35.0) as client:
+                resp = await client.post(
+                    url_doc,
+                    data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020]},
+                    files={"document": (nombre_archivo, contenido_bytes, mime_xlsx)},
+                )
+                data = resp.json() if resp.content else {}
+
+                if resp.status_code == 429:
+                    espera = float(data.get("parameters", {}).get("retry_after", 3))
+                    await asyncio.sleep(min(espera, 6.0))
+                    resp = await client.post(
+                        url_doc,
+                        data={"chat_id": TELEGRAM_CHAT_ID, "caption": caption[:1020]},
+                        files={"document": (nombre_archivo, contenido_bytes, mime_xlsx)},
+                    )
+                    data = resp.json() if resp.content else {}
+
+                if resp.status_code == 200 and data.get("ok", False):
+                    return {"telegram_ok": True, "ok": True, "status": 200}
+
+                motivo = data.get("description") or f"HTTP {resp.status_code}"
+                return {"telegram_ok": False, "ok": False, "status": resp.status_code, "error": motivo, "detail": motivo}
+        except Exception as exc:
+            return {"telegram_ok": False, "ok": False, "error": str(exc), "detail": str(exc)}
+
+
+def _armar_datos_excel_compendio_utee(periodo_raw: str, ambito_raw: str, filas_front: list | None = None):
+    periodo = str(periodo_raw or "mensual").lower().strip()
+    if periodo not in ("semanal", "mensual", "anual"):
+        periodo = "mensual"
+    ambito = str(ambito_raw or "TODOS").upper().strip()
+
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_ve = datetime.now(tz_ve)
+    ahora_ts = datetime.now(timezone.utc).timestamp()
+    anio_actual, mes_actual, semana_actual = _obtener_semana_mes_hlv(ahora_ve)
+
+    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+    todos = list(base.get("eventos", []) if isinstance(base, dict) else base)
+
+    def _ts_seg(ev_obj):
+        raw = float(ev_obj.get("timestamp") or ev_obj.get("timestampMs") or 0)
+        return raw / 1000.0 if raw > 1e11 else raw
+
+    if periodo == "anual":
+        corte = ahora_ts - (365 * 86400)
+        seleccion = [e for e in todos if int(e.get("anio", anio_actual)) == anio_actual or _ts_seg(e) >= corte]
+        titulo = f"Compendio Anual {anio_actual} ({ambito})"
+        nombre_archivo = f"Compendio_INSARAG_Anual_{anio_actual}_{ambito}.xlsx"
+    elif periodo == "semanal":
+        corte = ahora_ts - (7 * 86400)
+        seleccion = [e for e in todos if _ts_seg(e) >= corte]
+        titulo = f"Compendio Semanal 7d ({ambito})"
+        nombre_archivo = f"Compendio_INSARAG_Semanal_7d_{ambito}.xlsx"
+    else:
+        corte = ahora_ts - (30 * 86400)
+        seleccion = [
+            e for e in todos
+            if (e.get("mes") == mes_actual and int(e.get("anio", anio_actual)) == anio_actual) or _ts_seg(e) >= corte
+        ]
+        titulo = f"Compendio Mensual {mes_actual} {anio_actual} ({ambito})"
+        nombre_archivo = f"Compendio_INSARAG_Mensual_{mes_actual}_{anio_actual}_{ambito}.xlsx"
+
+    if isinstance(filas_front, list) and filas_front:
+        huellas = {
+            f"{str(e.get('titulo', '')).strip().lower()}|{str(e.get('ubicacion', '')).strip().lower()}"
+            for e in seleccion
+        }
+        for f in filas_front:
+            if not isinstance(f, dict):
+                continue
+            tit_f = str(f.get("Evento / Título") or f.get("titulo") or "").strip()
+            ubi_f = str(f.get("Ubicación") or f.get("ubicacion") or "").strip()
+            if not tit_f and not ubi_f:
+                continue
+            huella_f = f"{tit_f.lower()}|{ubi_f.lower()}"
+            if huella_f in huellas:
+                continue
+            huellas.add(huella_f)
+
+            amb_f_raw = str(f.get("Ámbito") or f.get("ambito") or "").upper()
+            if "INTERNACIONAL" in amb_f_raw or ubi_f.lower().startswith("internacional"):
+                amb_f = "INTERNACIONAL"
+            elif "NACIONAL" in amb_f_raw or "venezuela" in ubi_f.lower():
+                amb_f = "NACIONAL (VE)"
+            else:
+                es_nac = _determinar_ambito_estricto(ubi_f, str(f.get("Fuente") or "")) == "nacional"
+                amb_f = "NACIONAL (VE)" if es_nac else "INTERNACIONAL"
+
+            seleccion.append({
+                "ref_osocc": f"UTEE-{anio_actual}-{len(seleccion) + 1:04d}",
+                "fecha_hlv": str(f.get("Hora Local (HLV)") or ahora_ve.strftime("%d/%m/%Y %H:%M HLV")),
+                "fecha_utc": str(f.get("Hora Universal (UTC)") or ""),
+                "anio": anio_actual,
+                "mes": mes_actual,
+                "semana": semana_actual,
+                "ambito": amb_f,
+                "categoria": str(f.get("Categoría") or "EVENTO").upper(),
+                "nivel": str(f.get("Nivel Alerta") or "AMARILLA").upper(),
+                "titulo": tit_f,
+                "ubicacion": ubi_f,
+                "lat": "",
+                "lon": "",
+                "magnitud": "",
+                "worksite_id": "N/A",
+                "asr_nivel": "ASR-1",
+                "lesionados": int(f.get("Lesionados / Vivos") or 0),
+                "fallecidos_id": int(f.get("Fallecidos") or 0),
+                "fallecidos_nn": 0,
+                "damnificados": int(f.get("Damnificados") or 0),
+                "infraestructura_afectada": int(f.get("Infraestructuras") or 0),
+                "fuente": str(f.get("Fuente") or "Sala Situacional UTEE"),
+                "operador": "Sala Situacional UTEE",
+            })
+
+    limpios = []
+    for e in seleccion:
+        copia = dict(e)
+        amb_act = str(copia.get("ambito") or "").upper().strip()
+        ubi_act = str(copia.get("ubicacion") or "").lower().strip()
+        if "INTERNACIONAL" in amb_act or ubi_act.startswith("internacional"):
+            copia["ambito"] = "INTERNACIONAL"
+        elif "NACIONAL" in amb_act or "venezuela" in ubi_act:
+            copia["ambito"] = "NACIONAL (VE)"
+        else:
+            es_nac = _determinar_ambito_estricto(
+                copia.get("ubicacion", ""), copia.get("fuente", ""), copia.get("lat"), copia.get("lon")
+            ) == "nacional"
+            copia["ambito"] = "NACIONAL (VE)" if es_nac else "INTERNACIONAL"
+        copia["semana"] = re.sub(r"[:\\/?*\[\]]", "-", str(copia.get("semana") or semana_actual))[:28]
+        copia["mes"] = re.sub(r"[:\\/?*\[\]]", "-", str(copia.get("mes") or mes_actual))[:28]
+        limpios.append(copia)
+
+    if ambito.startswith("NAC"):
+        limpios = [e for e in limpios if "NACIONAL" in str(e.get("ambito", "")).upper()]
+    elif ambito.startswith("INT"):
+        limpios = [e for e in limpios if "INTERNACIONAL" in str(e.get("ambito", "")).upper()]
+
+    excel_bytes = _generar_excel_insarag(limpios, titulo, modo=periodo)
+    return excel_bytes, nombre_archivo, titulo, len(limpios), ahora_ve
+
+
+@app.api_route("/api/compendio-descargar-xlsx", methods=["GET", "POST"])
+async def descargar_compendio_xlsx_unificado(request: Request, periodo: str = "semanal", ambito: str = "TODOS"):
+    filas = []
+    if request.method == "POST":
+        try:
+            payload = await request.json()
+            periodo = payload.get("periodo") or periodo
+            ambito = payload.get("ambito") or ambito
+            filas = payload.get("filas") if isinstance(payload.get("filas"), list) else []
+        except Exception:
+            pass
+
+    excel_bytes, nombre_archivo, _, _, _ = _armar_datos_excel_compendio_utee(periodo, ambito, filas)
+    return Response(
+        content=excel_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{nombre_archivo}"'},
+    )
+
+
+@app.api_route("/api/compendio-telegram-archivo", methods=["GET", "POST"])
+async def enviar_compendio_telegram_archivo_unificado(request: Request, periodo: str = "semanal", ambito: str = "TODOS"):
+    filas = []
+    if request.method == "POST":
+        try:
+            payload = await request.json()
+            periodo = payload.get("periodo") or periodo
+            ambito = payload.get("ambito") or ambito
+            filas = payload.get("filas") if isinstance(payload.get("filas"), list) else []
+        except Exception:
+            return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
+
+    excel_bytes, nombre_archivo, titulo, total_reg, ahora_ve = _armar_datos_excel_compendio_utee(periodo, ambito, filas)
+    caption = (
+        f"📊 {titulo.upper()} • Estándar INSARAG\n"
+        f"Incluye: Resumen Estadístico + Gráficas + Detalle ({total_reg} registro(s))\n"
+        f"Emitido: {ahora_ve.strftime('%d/%m/%Y %H:%M HLV')}"
+    )
+    return await _enviar_xlsx_compendio_telegram_utee(nombre_archivo, excel_bytes, caption)
+
+
+@app.post("/api/compendio-eliminar-evento")
+async def eliminar_evento_compendio_unificado(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "JSON inválido"}, status_code=400)
+
+    ev_id = str(body.get("id") or body.get("idUnico") or "").strip()
+    titulo_b = str(body.get("titulo") or "").strip().lower()
+    ubic_b = str(body.get("ubicacion") or "").strip().lower()
+
+    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": [], "meses_cerrados": []})
+    es_dict = isinstance(base, dict)
+    lista = list(base.get("eventos", []) if es_dict else base)
+    antes = len(lista)
+
+    filtrada = [
+        e for e in lista
+        if not (
+            (ev_id and str(e.get("id") or "") == ev_id)
+            or (
+                titulo_b
+                and str(e.get("titulo") or "").strip().lower() == titulo_b
+                and (not ubic_b or str(e.get("ubicacion") or "").strip().lower() == ubic_b)
+            )
+        )
+    ]
+    if len(filtrada) < antes:
+        if es_dict:
+            base["eventos"] = filtrada
+            _guardar_json_persistente(ARCHIVO_COMPENDIO, base, sync_gh=True, msg="Depuración Compendio [skip ci]")
+        else:
+            _guardar_json_persistente(ARCHIVO_COMPENDIO, filtrada, sync_gh=True, msg="Depuración Compendio [skip ci]")
+    return {"ok": True, "eliminados": antes - len(filtrada)}
+
+
+async def _bucle_cierres_excel_telegram_utee():
+    tz_ve = timezone(timedelta(hours=-4))
+    await asyncio.sleep(25)
+    while True:
+        try:
+            ahora = datetime.now(tz_ve)
+            clave_dia = ahora.strftime("%Y-%m-%d")
+            estado = await _recuperar_json_github_si_falta(ARCHIVO_ESTADO_CIERRES_TG, {})
+            if not isinstance(estado, dict):
+                estado = {}
+
+            # Semanal: Domingos 21:00–21:09 HLV
+            m_sem = f"{clave_dia}_CIERRE_SEMANAL"
+            if ahora.weekday() == 6 and ahora.hour == 21 and 0 <= ahora.minute <= 9 and not estado.get(m_sem):
+                xlsx_b, nom_f, _, tot, _ = _armar_datos_excel_compendio_utee("semanal", "TODOS", [])
+                res = await _enviar_xlsx_compendio_telegram_utee(
+                    nom_f,
+                    xlsx_b,
+                    f"📊 CIERRE SEMANAL AUTOMÁTICO (7D) • Estándar INSARAG\nRegistros auditados: {tot}\nFecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}",
+                )
+                if res.get("telegram_ok"):
+                    estado[m_sem] = ahora.isoformat()
+                    _guardar_json_persistente(ARCHIVO_ESTADO_CIERRES_TG, estado, sync_gh=True, msg="Cierre Semanal TG [skip ci]")
+
+            # Mensual: Último día del mes 21:00–21:09 HLV
+            es_fin_mes = (ahora + timedelta(days=1)).day == 1
+            m_mes = f"{clave_dia}_CIERRE_MENSUAL"
+            if es_fin_mes and ahora.hour == 21 and 0 <= ahora.minute <= 9 and not estado.get(m_mes):
+                xlsx_b, nom_f, tit_m, tot, _ = _armar_datos_excel_compendio_utee("mensual", "TODOS", [])
+                res = await _enviar_xlsx_compendio_telegram_utee(
+                    nom_f,
+                    xlsx_b,
+                    f"📊 CIERRE MENSUAL AUTOMÁTICO • Estándar INSARAG\n{tit_m} | Registros: {tot}\nFecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}",
+                )
+                if res.get("telegram_ok"):
+                    estado[m_mes] = ahora.isoformat()
+                    _guardar_json_persistente(ARCHIVO_ESTADO_CIERRES_TG, estado, sync_gh=True, msg="Cierre Mensual TG [skip ci]")
+
+            # Anual: 31 de diciembre 23:50–23:59 HLV
+            m_anio = f"{ahora.year}_CIERRE_ANUAL"
+            if ahora.month == 12 and ahora.day == 31 and ahora.hour == 23 and 50 <= ahora.minute <= 59 and not estado.get(m_anio):
+                xlsx_b, nom_f, _, tot, _ = _armar_datos_excel_compendio_utee("anual", "TODOS", [])
+                res = await _enviar_xlsx_compendio_telegram_utee(
+                    nom_f,
+                    xlsx_b,
+                    f"📊 CIERRE ANUAL AUTOMÁTICO {ahora.year} • Estándar INSARAG\nRegistros totales: {tot}\nFecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}",
+                )
+                if res.get("telegram_ok"):
+                    estado[m_anio] = ahora.isoformat()
+                    _guardar_json_persistente(ARCHIVO_ESTADO_CIERRES_TG, estado, sync_gh=True, msg="Cierre Anual TG [skip ci]")
+        except Exception as e:
+            print(f"[Cierres Excel TG] {e}")
+        await asyncio.sleep(30)
+
+
+# 4. MONITOREO RSS MULTICANAL (CUBRE LOS 11 CANALES DE ENLACE Y LOS 10 EVENTOS ADVERSOS — SOLO ÚLTIMAS 24-36H)
+CANALES_RSS_MULTIAMENAZA_UTEE = [
+    ("FUNVISIS", "Nacional", "SISMO", 36, "https://news.google.com/rss/search?q=(FUNVISIS+OR+%22sismo+en+Venezuela%22+OR+%22temblor+en+Venezuela%22+OR+terremoto+Venezuela)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("INAMEH", "Nacional", "ONDAS / VAGUADAS", 36, "https://news.google.com/rss/search?q=(INAMEH+OR+%22onda+tropical%22+OR+vaguada+OR+aguacero+OR+lluvias+OR+%22riesgo+de+incendios%22)+Venezuela+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("INAMEH", "Nacional", "INUNDACIÓN", 36, "https://news.google.com/rss/search?q=(inundacion+OR+desborde+OR+deslizamiento+OR+derrumbe+OR+%22incendio+forestal%22+OR+%22Proteccion+Civil%22)+Venezuela+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("GDACS ONU", "Internacional", "INUNDACIÓN", 36, "https://www.gdacs.org/xml/rss_7d.xml"),
+    ("VolcanoDiscovery", "Internacional", "VOLCÁN", 36, "https://www.volcanodiscovery.com/news.rss"),
+    ("VolcanoDiscovery", "Internacional", "VOLCÁN", 36, "https://news.google.com/rss/search?q=(%22erupcion+volcanica%22+OR+%22volcan%22+ceniza+OR+%22volcanic+eruption%22)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("USGS", "Internacional", "TERREMOTO", 24, "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.atom"),
+    ("GlobalQuake / EMSC", "Internacional", "SISMO", 24, "https://news.google.com/rss/search?q=(terremoto+OR+sismo+magnitud+OR+earthquake+EMSC+OR+USGS)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("NOAA Tsunamis", "Internacional", "TSUNAMI", 36, "https://www.tsunami.gov/events/xml/PAAQAtom.xml"),
+    ("NOAA Tsunamis", "Internacional", "TSUNAMI", 36, "https://news.google.com/rss/search?q=(%22alerta+de+tsunami%22+OR+%22tsunami+warning%22+OR+maremoto+NOAA)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("NHC / NOAA", "Internacional", "ONDAS / VAGUADAS", 36, "https://www.nhc.noaa.gov/index-at.xml"),
+    ("NHC / NOAA", "Internacional", "ONDAS / VAGUADAS", 36, "https://news.google.com/rss/search?q=(huracan+OR+%22tormenta+tropical%22+OR+ciclon+OR+%22National+Hurricane+Center%22)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("OMS / OPS", "Internacional", "EPIDEMIOLOGÍA", 48, "https://www.paho.org/es/rss/alertas-actualizaciones-epidemiologicas"),
+    ("OMS / OPS", "Internacional", "EPIDEMIOLOGÍA", 36, "https://news.google.com/rss/search?q=(OMS+OR+OPS+OR+%22alerta+epidemiologica%22+OR+brote+OR+epidemia+OR+dengue+OR+H5N1+OR+mpox+OR+colera)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("NASA EONET", "Internacional", "INCENDIO", 36, "https://news.google.com/rss/search?q=(%22incendio+forestal%22+OR+wildfire+OR+deslizamiento+de+tierra+OR+alud+OR+inundaciones)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+    ("Open-Meteo", "Nacional", "CLIMA / EL NIÑO", 36, "https://news.google.com/rss/search?q=(%22El+Ni%C3%B1o%22+clima+OR+%22ola+de+calor%22+OR+%22anomalia+termica%22+OR+sequia+OR+temporal+lluvias)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419"),
+]
+
+_CACHE_RSS_MULTICANAL = {"ts": 0.0, "items": []}
+
+
+def _parsear_fecha_utc_rss(texto: str) -> datetime | None:
+    s = (texto or "").strip()
+    if not s:
+        return None
+    try:
+        dt = parsedate_to_datetime(s)
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    except Exception:
+        pass
+    try:
+        s_iso = s.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(s_iso)
+        return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def _clasificar_categoria_rss_utee(texto: str, cat_defecto: str) -> str:
+    t = (texto or "").lower()
+    if any(k in t for k in ("tsunami", "maremoto")):
+        return "TSUNAMI"
+    if any(k in t for k in ("volcán", "volcan", "volcano", "eruption", "erupción", "erupcion", "ceniza", "ash", "lahar")):
+        return "VOLCÁN"
+    if any(k in t for k in ("brote", "epidemia", "epidemiol", "oms", "ops", "who", "paho", "dengue", "mpox", "h5n1", "h1n1", "influenza", "cólera", "colera", "sarampión", "ebola", "virus")):
+        return "EPIDEMIOLOGÍA"
+    if any(k in t for k in ("incendio", "wildfire", "forest fire", "quema", "foco térmico")):
+        return "INCENDIO"
+    if any(k in t for k in ("deslizamiento", "derrumbe", "alud", "landslide", "mudslide", "deslave")):
+        return "DESLIZAMIENTO"
+    if any(k in t for k in ("inundac", "desborde", "flood", "crecida", "anegac")):
+        return "INUNDACIÓN"
+    if any(k in t for k in ("huracán", "huracan", "hurricane", "tormenta tropical", "tropical storm", "ciclón", "ciclon", "onda tropical", "vaguada", "aguacero", "lluvias")):
+        return "ONDAS / VAGUADAS"
+    if any(k in t for k in ("el niño", "la niña", "ola de calor", "sequía", "sequia", "anomalía térmica", "clima extremo")):
+        return "CLIMA / EL NIÑO"
+    m_mag = re.search(r"\b(?:m|mag|magnitud)\s*(\d+(?:[.,]\d+)?)", t)
+    if m_mag and float(m_mag.group(1).replace(",", ".")) >= 5.0:
+        return "TERREMOTO"
+    if "terremoto" in t:
+        return "TERREMOTO"
+    if any(k in t for k in ("sismo", "temblor", "earthquake", "quake", "funvisis", "usgs", "emsc")):
+        return "SISMO"
+    return cat_defecto
+
+
+def _es_venezuela_rss(texto: str) -> bool:
+    t = (texto or "").lower()
+    claves_ve = (
+        "venezuela", "caracas", "aragua", "maracay", "miranda", "carabobo", "valencia",
+        "zulia", "maracaibo", "sucre", "cumaná", "cumana", "irapa", "güiria", "carúpano",
+        "mérida", "merida", "táchira", "tachira", "trujillo", "bolívar", "guayana",
+        "inameh", "funvisis", "la guaira", "anzoátegui", "monagas", "falcón", "lara",
+        "portuguesa", "barinas", "apure", "guárico", "yaracuy", "nueva esparta", "delta amacuro",
+    )
+    return any(p in t for p in claves_ve)
+
+
+async def _leer_un_canal_rss(client: httpx.AsyncClient, canal: str, ambito_base: str, cat_base: str, max_h: int, url: str) -> list:
+    ahora_utc = datetime.now(timezone.utc)
+    tz_ve = timezone(timedelta(hours=-4))
+    max_edad = timedelta(hours=max_h)
+    hallados = []
+    try:
+        r = await client.get(url, timeout=6.5)
+        if r.status_code != 200 or not r.content:
+            return hallados
+        xml_txt = r.content.decode("utf-8", errors="ignore").lstrip("\ufeff \t\r\n")
+        root = ET.fromstring(xml_txt)
+
+        # Soportar tanto RSS (<item>) como Atom (<entry> de USGS / NOAA Tsunamis)
+        nodos = root.findall(".//item")
+        es_atom = False
+        if not nodos:
+            nodos = root.findall(".//{http://www.w3.org/2005/Atom}entry") or root.findall(".//entry")
+            es_atom = True
+
+        for it in nodos[:16]:
+            if es_atom:
+                tit_el = it.find("{http://www.w3.org/2005/Atom}title") or it.find("title")
+                pub_el = (
+                    it.find("{http://www.w3.org/2005/Atom}updated")
+                    or it.find("{http://www.w3.org/2005/Atom}published")
+                    or it.find("updated")
+                    or it.find("published")
+                )
+                link_el = it.find("{http://www.w3.org/2005/Atom}link") or it.find("link")
+                titulo_raw = html_lib.unescape((tit_el.text or "").strip()) if tit_el is not None else ""
+                pub_raw = (pub_el.text or "").strip() if pub_el is not None else ""
+                link = (link_el.attrib.get("href") or (link_el.text or "")).strip() if link_el is not None else ""
+            else:
+                titulo_raw = html_lib.unescape((it.findtext("title") or "").strip())
+                pub_raw = (it.findtext("pubDate") or it.findtext("{http://purl.org/dc/elements/1.1/}date") or "").strip()
+                link = (it.findtext("link") or "").strip()
+
+            titulo_raw = re.sub(r"<[^>]+>", "", titulo_raw).strip()
+            if not titulo_raw:
+                continue
+
+            t_low = titulo_raw.lower()
+            if any(ign in t_low for ign in (
+                "no active tropical", "test message", "tsunami information statement",
+                "volcano earthquake report", "volcanoes today",
+            )):
+                continue
+
+            dt_utc = _parsear_fecha_utc_rss(pub_raw)
+            if not dt_utc:
+                continue
+            edad = ahora_utc - dt_utc
+            if edad > max_edad or edad < timedelta(minutes=-15):
+                continue
+
+            partes = titulo_raw.rsplit(" - ", 1)
+            titulo = partes[0].strip()
+            medio = partes[1].strip() if len(partes) > 1 and "news.google.com" in url else canal
+            fuente_mostrar = f"{canal} • {medio}" if medio != canal else canal
+
+            dt_hlv = dt_utc.astimezone(tz_ve)
+            mins = max(1, int(edad.total_seconds() // 60))
+            hace_txt = f"Hace {mins} min" if mins < 60 else f"Hace {mins // 60}h"
+            fecha_fmt = f"{hace_txt} ({dt_hlv.strftime('%d/%m %H:%M')} HLV)"
+
+            es_ve = _es_venezuela_rss(f"{titulo} {fuente_mostrar}")
+            cat_final = _clasificar_categoria_rss_utee(f"{titulo} {canal}", cat_base)
+
+            hallados.append((
+                dt_utc.timestamp(),
+                {
+                    "titulo": titulo[:155],
+                    "canal": canal,
+                    "fuente": fuente_mostrar,
+                    "categoria": cat_final,
+                    "link": link,
+                    "fecha": fecha_fmt,
+                    "ambito": "Nacional" if es_ve else ambito_base,
+                },
+            ))
+    except Exception:
+        pass
+    return hallados
+
+
+@app.get("/api/alertas-rss")
+async def obtener_alertas_rss_multicanal_utee():
+    ahora_m = time.time()
+    if (ahora_m - _CACHE_RSS_MULTICANAL["ts"]) < 150 and _CACHE_RSS_MULTICANAL["items"]:
+        return {"ok": True, "total": len(_CACHE_RSS_MULTICANAL["items"]), "items": _CACHE_RSS_MULTICANAL["items"]}
+
+    recolectados = []
+    ahora_utc = datetime.now(timezone.utc)
+    tz_ve = timezone(timedelta(hours=-4))
+
+    async with httpx.AsyncClient(timeout=7.0, follow_redirects=True, verify=False, headers=HEADERS_NAVEGADOR) as client:
+        tareas = [
+            _leer_un_canal_rss(client, canal, amb, cat, max_h, url)
+            for canal, amb, cat, max_h, url in CANALES_RSS_MULTIAMENAZA_UTEE
+        ]
+        lotes = await asyncio.gather(*tareas, return_exceptions=True)
+        for lote in lotes:
+            if isinstance(lote, list):
+                recolectados.extend(lote)
+
+        # Sumar eventos recientes directos de NASA EONET v3 (últimas 36h)
+        try:
+            r_eo = await client.get("https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=14", timeout=6.0)
+            if r_eo.status_code == 200:
+                mapa_eo = {"severe storms": "ONDAS / VAGUADAS", "floods": "INUNDACIÓN", "landslides": "DESLIZAMIENTO", "wildfires": "INCENDIO", "volcanoes": "VOLCÁN"}
+                for ev in (r_eo.json().get("events") or []):
+                    tit = str(ev.get("title") or "").strip()
+                    geoms = ev.get("geometry") or []
+                    fecha_g = geoms[-1].get("date") if geoms else ""
+                    dt_u = _parsear_fecha_utc_rss(fecha_g)
+                    if not tit or not dt_u or (ahora_utc - dt_u) > timedelta(hours=36):
+                        continue
+                    if re.search(r"\b(prescribed\s+fire|rx-)\b", tit, re.I):
+                        continue
+                    cat_t = str(((ev.get("categories") or [{}])[0]).get("title") or "").lower()
+                    cat_f = mapa_eo.get(cat_t, _clasificar_categoria_rss_utee(tit, "INCENDIO"))
+                    mins = max(1, int((ahora_utc - dt_u).total_seconds() // 60))
+                    hace = f"Hace {mins} min" if mins < 60 else f"Hace {mins // 60}h"
+                    src_url = ((ev.get("sources") or [{}])[0]).get("url") or "https://eonet.gsfc.nasa.gov/"
+                    recolectados.append((
+                        dt_u.timestamp(),
+                        {
+                            "titulo": tit[:150],
+                            "canal": "NASA EONET",
+                            "fuente": "NASA EONET Oficial",
+                            "categoria": cat_f,
+                            "link": src_url,
+                            "fecha": f"{hace} ({dt_u.astimezone(tz_ve).strftime('%d/%m %H:%M')} HLV)",
+                            "ambito": "Nacional" if _es_venezuela_rss(tit) else "Internacional",
+                        },
+                    ))
+        except Exception:
+            pass
+
+    recolectados.sort(key=lambda x: x[0], reverse=True)
+    vistos = set()
+    unicos = []
+    for _, item in recolectados:
+        clave = re.sub(r"\W+", "", item["titulo"].lower())[:62]
+        if not clave or clave in vistos:
+            continue
+        vistos.add(clave)
+        unicos.append(item)
+        if len(unicos) >= 55:
+            break
+
+    _CACHE_RSS_MULTICANAL["ts"] = ahora_m
+    _CACHE_RSS_MULTICANAL["items"] = unicos
+    return {"ok": True, "total": len(unicos), "items": unicos}
+
+
+@app.on_event("startup")
+async def _arrancar_cierres_excel_unificado_utee():
+    asyncio.create_task(_bucle_cierres_excel_telegram_utee())
+
 if __name__ == "__main__":
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
