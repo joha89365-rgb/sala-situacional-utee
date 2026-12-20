@@ -9322,5 +9322,293 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
     }
 })();
 </script>
+    <script id="uteeModuloNoticiasRssFinal">
+(function conectarNoticiasRssUTEE() {
+    if (window._uteeNoticiasRssActivo) return;
+    window._uteeNoticiasRssActivo = true;
+
+    const CLAVE_RSS_LEIDOS = "utee_noticias_rss_leidos_v2";
+
+    // Fuentes RSS reales y activas (procesadas vía proxy JSON libre de CORS si /api/alertas-rss no responde)
+    const CANALES_RESPALDO_JSON = [
+        {
+            nombre: "Google News VE",
+            ambitoBase: "Nacional",
+            rssUrl: "https://news.google.com/rss/search?q=(sismo+OR+inundacion+OR+lluvias+OR+deslizamiento+OR+incendio+OR+INAMEH+OR+FUNVISIS)+Venezuela&hl=es-419&gl=VE&ceid=VE:es-419"
+        },
+        {
+            nombre: "Vigilancia Sanitaria / Epidemiología",
+            ambitoBase: "Internacional",
+            rssUrl: "https://news.google.com/rss/search?q=(brote+epidemiologico+OR+OPS+OR+OMS+OR+dengue+OR+alerta+sanitaria)&hl=es-419&gl=VE&ceid=VE:es-419"
+        },
+        {
+            nombre: "Alertas Globales Desastres",
+            ambitoBase: "Internacional",
+            rssUrl: "https://news.google.com/rss/search?q=(terremoto+OR+tsunami+OR+erupcion+volcan+OR+inundaciones)&hl=es-419&gl=VE&ceid=VE:es-419"
+        }
+    ];
+
+    let ambitoNoticiasFiltro = "TODOS";
+
+    function leerLeidos() {
+        try {
+            const arr = JSON.parse(localStorage.getItem(CLAVE_RSS_LEIDOS) || "[]");
+            return new Set(Array.isArray(arr) ? arr : []);
+        } catch (_) {
+            return new Set();
+        }
+    }
+
+    function claveNoticia(it) {
+        return String(it?.link || it?.url || `${it?.fuente || ""}|${it?.titulo || ""}`).trim();
+    }
+
+    function marcarLeido(it) {
+        const k = claveNoticia(it);
+        if (!k) return;
+        const set = leerLeidos();
+        set.add(k);
+        try {
+            localStorage.setItem(CLAVE_RSS_LEIDOS, JSON.stringify([...set].slice(-300)));
+        } catch (_) {}
+    }
+
+    function detectarAmbitoNoticia(it) {
+        if (it?.ambito && /^(Nacional|Internacional)$/i.test(it.ambito)) {
+            return /^nac/i.test(it.ambito) ? "Nacional" : "Internacional";
+        }
+        const txt = `${it?.titulo || ""} ${it?.fuente || ""} ${it?.ubicacion || ""}`.toLowerCase();
+        if (/\b(venezuela|caracas|miranda|aragua|maracay|palo negro|carabobo|zulia|sucre|cuman[aá]|m[eé]rida|t[aá]chira|bol[ií]var|anzo[aá]tegui|monagas|falc[oó]n|lara|la guaira|inameh|funvisis)\b/.test(txt)) {
+            return "Nacional";
+        }
+        return "Internacional";
+    }
+
+    function inferirCategoriaNoticia(it) {
+        const raw = String(it?.categoria || "").toUpperCase().trim();
+        if (raw && raw !== "GENERAL") return raw;
+        const t = `${it?.titulo || ""} ${it?.fuente || ""}`.toLowerCase();
+        if (/(epidemi|brote|oms|ops|paho|who|dengue|virus|c[oó]lera|malaria|sanitari|fiebre|salud)/.test(t)) return "EPIDEMIOLOGÍA";
+        if (/(terremoto|magnitud\s*[6-9])/.test(t)) return "TERREMOTO";
+        if (/(sismo|temblor|funvisis|usgs)/.test(t)) return "SISMO";
+        if (/(tsunami|maremoto)/.test(t)) return "TSUNAMI";
+        if (/(volc[aá]n|erupci|ceniza)/.test(t)) return "VOLCÁN";
+        if (/(inundaci|desbord|crecida|anegaci)/.test(t)) return "INUNDACIÓN";
+        if (/(deslizamiento|derrumbe|alud)/.test(t)) return "DESLIZAMIENTO";
+        if (/(incendio|fuego forestal)/.test(t)) return "INCENDIO";
+        if (/(onda tropical|vaguada|lluvia|tormenta|inameh|hurac[aá]n|cicl[oó]n)/.test(t)) return "ONDAS / VAGUADAS";
+        return "EMERGENCIAS";
+    }
+
+    function crearYAcoplarPanelNoticias() {
+        let panel = document.getElementById("panelMonitoreoRssUTEE");
+        if (!panel) {
+            panel = document.createElement("section");
+            panel.id = "panelMonitoreoRssUTEE";
+            panel.className = "panel-box";
+            panel.innerHTML =
+                `<div class="panel-header">` +
+                    `<span><i class="fas fa-newspaper text-yellow"></i> PRENSA Y BOLETINES RSS EN VIVO</span>` +
+                    `<div style="display:flex;gap:6px;align-items:center;">` +
+                        `<span id="estadoRssUTEE" style="font-size:0.66rem;color:var(--accent-green);font-weight:700;">Sincronizando...</span>` +
+                        `<button type="button" class="btn-mini" id="btnRefrescarRssUTEE"><i class="fas fa-sync-alt"></i></button>` +
+                    `</div>` +
+                `</div>` +
+                `<div style="display:flex;gap:5px;margin-bottom:7px;flex-wrap:wrap;">` +
+                    `<button type="button" class="btn-mini activo" id="btnRssAmbTodos">Todos</button>` +
+                    `<button type="button" class="btn-mini" id="btnRssAmbNac">🇻🇪 Nacional</button>` +
+                    `<button type="button" class="btn-mini" id="btnRssAmbInt">🌐 Internacional</button>` +
+                `</div>` +
+                `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">` +
+                    `<input type="text" id="filtroRssTexto" class="form-control" style="flex:1;min-width:130px;margin-bottom:0;padding:6px 9px;font-size:0.75rem;" placeholder="Buscar noticia, estado, brote...">` +
+                    `<select id="filtroRssCat" class="form-control" style="max-width:165px;margin-bottom:0;padding:6px 8px;font-size:0.74rem;">` +
+                        `<option value="TODOS">Todas las áreas</option>` +
+                        `<option value="EPIDEMIOLOGÍA">🦠 Epidemiología</option>` +
+                        `<option value="ONDAS / VAGUADAS">⛈️ Lluvias / Vaguadas</option>` +
+                        `<option value="INUNDACIÓN">💧 Inundaciones</option>` +
+                        `<option value="SISMO">🟡 Sismos</option>` +
+                        `<option value="TERREMOTO">🔴 Terremotos</option>` +
+                        `<option value="VOLCÁN">🌋 Volcanes</option>` +
+                        `<option value="INCENDIO">🔥 Incendios</option>` +
+                        `<option value="DESLIZAMIENTO">🏔️ Deslizamientos</option>` +
+                    `</select>` +
+                `</div>` +
+                `<div id="listaRssUTEE" class="lista-registros-dia" style="max-height:365px;overflow-y:auto;">Cargando noticias y boletines...</div>`;
+        }
+
+        const mapSec = document.querySelector(".map-centered-section");
+        if (mapSec && mapSec.parentElement) {
+            let fila = document.getElementById("filaMapaYRssUTEE");
+            if (!fila) {
+                fila = document.createElement("section");
+                fila.id = "filaMapaYRssUTEE";
+                fila.style.cssText = "display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,0.95fr);gap:16px;align-items:stretch;margin-bottom:18px;width:100%;";
+                mapSec.parentElement.insertBefore(fila, mapSec);
+                fila.appendChild(mapSec);
+            }
+            mapSec.style.marginBottom = "0";
+            mapSec.style.minWidth = "0";
+            const wrap = mapSec.querySelector(".map-centered-wrapper");
+            if (wrap) { wrap.style.maxWidth = "100%"; wrap.style.height = "100%"; }
+            if (panel.parentElement !== fila) {
+                panel.style.marginTop = "0";
+                panel.style.height = "100%";
+                panel.style.minWidth = "0";
+                fila.appendChild(panel);
+            }
+            const ajustarGrid = () => {
+                fila.style.gridTemplateColumns = window.innerWidth <= 980
+                    ? "1fr"
+                    : "minmax(0,1.55fr) minmax(320px,0.95fr)";
+                try { if (window.mapaUTEE) setTimeout(() => window.mapaUTEE.invalidateSize(), 180); } catch (_) {}
+            };
+            ajustarGrid();
+            if (!window._uteeResizeRssBound) {
+                window._uteeResizeRssBound = true;
+                window.addEventListener("resize", ajustarGrid, { passive: true });
+            }
+        }
+
+        const setAmb = (amb) => {
+            ambitoNoticiasFiltro = amb;
+            [["TODOS", "btnRssAmbTodos"], ["Nacional", "btnRssAmbNac"], ["Internacional", "btnRssAmbInt"]].forEach(([k, id]) => {
+                const b = document.getElementById(id);
+                if (!b) return;
+                const act = (k === amb);
+                b.style.background = act ? "#0284c7" : "";
+                b.style.color = act ? "#fff" : "";
+            });
+            pintarNoticias();
+        };
+
+        document.getElementById("btnRefrescarRssUTEE").onclick = () => sincronizarNoticias(true);
+        document.getElementById("filtroRssTexto").oninput = pintarNoticias;
+        document.getElementById("filtroRssCat").onchange = pintarNoticias;
+        document.getElementById("btnRssAmbTodos").onclick = () => setAmb("TODOS");
+        document.getElementById("btnRssAmbNac").onclick = () => setAmb("Nacional");
+        document.getElementById("btnRssAmbInt").onclick = () => setAmb("Internacional");
+    }
+
+    function renderBloqueTarjetas(lista, leidos) {
+        return lista.map((it, idx) => {
+            const num = idx + 1; // Numeración estricta empezando en 1
+            const t = String(it.titulo || "Boletín informativo").replace(/</g, "&lt;");
+            const f = String(it.fuente || "Prensa / RSS").replace(/</g, "&lt;");
+            const cat = inferirCategoriaNoticia(it);
+            const esNac = detectarAmbitoNoticia(it) === "Nacional";
+            const esLeida = leidos.has(claveNoticia(it));
+            const colorBorde = esLeida ? "#475569" : (esNac ? "#00e676" : "#ffab00");
+            const badgeEstado = esLeida
+                ? `<span style="font-size:0.6rem;color:#94a3b8;font-weight:800;">LEÍDA</span>`
+                : `<span style="font-size:0.6rem;color:#00e676;font-weight:800;">● NUEVA</span>`;
+
+            return `<div class="registro-dia-card" data-noticia-key="${encodeURIComponent(claveNoticia(it))}" style="border-left:3px solid ${colorBorde};${esLeida ? "opacity:0.62;" : ""}cursor:pointer;padding:8px 10px;">` +
+                `<div style="display:flex;justify-content:space-between;gap:6px;align-items:center;margin-bottom:3px;">` +
+                    `<span style="font-size:0.63rem;font-weight:800;color:${esNac ? "#34d399" : "#38bdf8"};">${num}. [${esNac ? "NACIONAL" : "INTERNACIONAL"} • ${cat}]</span>` +
+                    `${badgeEstado}` +
+                `</div>` +
+                `<div style="font-size:0.75rem;font-weight:700;color:#f8fafc;line-height:1.32;">${t}</div>` +
+                `<div style="color:#94a3b8;font-size:0.67rem;margin-top:4px;display:flex;justify-content:space-between;gap:6px;">` +
+                    `<span style="color:#fde047;">📰 ${f}</span>` +
+                    `<span>${it.fecha || "Reciente"} ↗</span>` +
+                `</div>` +
+            `</div>`;
+        }).join("");
+    }
+
+    function pintarNoticias() {
+        const cont = document.getElementById("listaRssUTEE");
+        if (!cont) return;
+        const todas = Array.isArray(window._noticiasRssUTEE) ? window._noticiasRssUTEE : [];
+        const q = (document.getElementById("filtroRssTexto")?.value || "").trim().toLowerCase();
+        const catSel = document.getElementById("filtroRssCat")?.value || "TODOS";
+        const leidos = leerLeidos();
+
+        const filtradas = todas.filter(it => {
+            const amb = detectarAmbitoNoticia(it);
+            const cat = inferirCategoriaNoticia(it);
+            if (ambitoNoticiasFiltro !== "TODOS" && amb !== ambitoNoticiasFiltro) return false;
+            if (catSel !== "TODOS" && cat !== catSel) return false;
+            if (q && !`${it.titulo || ""} ${it.fuente || ""} ${cat}`.toLowerCase().includes(q)) return false;
+            return true;
+        });
+
+        if (!filtradas.length) {
+            cont.innerHTML = `<div style="color:var(--text-muted);font-size:0.75rem;padding:10px;text-align:center;">Sin noticias para el filtro seleccionado.</div>`;
+            return;
+        }
+
+        const mapaPorClave = new Map(filtradas.map(it => [claveNoticia(it), it]));
+
+        if (ambitoNoticiasFiltro === "TODOS") {
+            const nac = filtradas.filter(it => detectarAmbitoNoticia(it) === "Nacional").slice(0, 15);
+            const intl = filtradas.filter(it => detectarAmbitoNoticia(it) === "Internacional").slice(0, 15);
+            cont.innerHTML =
+                (nac.length ? `<div style="font-size:0.69rem;font-weight:800;color:#00e676;margin:2px 0 5px;">🇻🇪 NACIONALES (${nac.length})</div>` + renderBloqueTarjetas(nac, leidos) : "") +
+                (nac.length && intl.length ? `<div style="height:8px;"></div>` : "") +
+                (intl.length ? `<div style="font-size:0.69rem;font-weight:800;color:#38bdf8;margin:2px 0 5px;">🌐 INTERNACIONALES (${intl.length})</div>` + renderBloqueTarjetas(intl, leidos) : "");
+        } else {
+            cont.innerHTML = renderBloqueTarjetas(filtradas.slice(0, 25), leidos);
+        }
+
+        cont.querySelectorAll("[data-noticia-key]").forEach(card => {
+            card.onclick = () => {
+                const k = decodeURIComponent(card.getAttribute("data-noticia-key") || "");
+                const it = mapaPorClave.get(k);
+                if (!it) return;
+                marcarLeido(it);
+                const url = String(it.link || it.url || "").trim();
+                if (url) window.open(url, "_blank", "noopener,noreferrer");
+                pintarNoticias();
+            };
+        });
+    }
+
+    async function obtenerNoticiasRespaldoNavegador() {
+        const acumulados = [];
+        const vistosTit = new Set();
+
+        for (const canal of CANALES_RESPALDO_JSON) {
+            try {
+                const endpoint = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(canal.rssUrl)}`;
+                const r = await fetch(endpoint, { cache: "no-store" });
+                if (!r.ok) continue;
+                const d = await r.json();
+                if (d?.status !== "ok" || !Array.isArray(d.items)) continue;
+
+                d.items.slice(0, 10).forEach(item => {
+                    let tituloLimpio = String(item.title || "").trim();
+                    let fuenteExtraida = canal.nombre;
+                    const partesGuion = tituloLimpio.split(" - ");
+                    if (partesGuion.length > 1) {
+                        fuenteExtraida = partesGuion.pop().trim() || canal.nombre;
+                        tituloLimpio = partesGuion.join(" - ").trim();
+                    }
+                    const huella = tituloLimpio.toLowerCase().slice(0, 70);
+                    if (!tituloLimpio || vistosTit.has(huella)) return;
+                    vistosTit.add(huella);
+
+                    let fechaCorta = "Reciente";
+                    if (item.pubDate) {
+                        const dt = new Date(item.pubDate.replace(" ", "T") + "Z");
+                        if (!isNaN(dt)) {
+                            fechaCorta = dt.toLocaleString("es-VE", {
+                                timeZone: "America/Caracas",
+                                day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false
+                            });
+                        }
+                    }
+
+                    const obj = {
+                        titulo: tituloLimpio,
+                        fuente: fuenteExtraida,
+                        link: item.link || "",
+                        fecha: fechaCorta,
+                        ambito: detectarAmbitoNoticia({ titulo: tituloLimpio, fuente: fuenteExtraida }) || canal.ambitoBase
+                    };
+                    obj.categoria = inferirCategoriaNoticia(obj);
+                    acumulados.push(obj);
+                });
+            } catch
 </body>
 </html>
