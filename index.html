@@ -11705,5 +11705,82 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   setInterval(vigilarRelevoEstricto0900, 4000);
 })();
 </script>
+    <script id="uteePersistenciaBotonVinculacionNube">
+(function conectarBotonVinculacionPersistenteUTEE() {
+  if (window._uteeVinculacionPersistenteActiva) return;
+  window._uteeVinculacionPersistenteActiva = true;
+
+  let estadoAbiertaActual = false;
+
+  function pintarEstadoBoton(abierta) {
+    estadoAbiertaActual = Boolean(abierta);
+    const btn = document.getElementById("btnToggleVinculacionNomina");
+    if (!btn) return;
+    if (estadoAbiertaActual) {
+      btn.textContent = "🔓 Vinculación: Abierta (Activa en nube • Click para cerrar)";
+      btn.style.background = "#166534";
+      btn.style.borderColor = "#22c55e";
+      btn.style.color = "#dcfce7";
+    } else {
+      btn.textContent = "🔒 Vinculación: Cerrada (Click para abrir)";
+      btn.style.background = "#1e293b";
+      btn.style.borderColor = "#475569";
+      btn.style.color = "#f8fafc";
+    }
+  }
+
+  async function consultarEstadoRealVinculacion() {
+    if (window.location.protocol === "file:") return;
+    try {
+      const r = await fetch("/api/repliegue/nomina/vinculacion-estado", { cache: "no-store" });
+      if (r.ok) {
+        const d = await r.json();
+        pintarEstadoBoton(Boolean(d.abierta));
+      }
+    } catch (_) {}
+  }
+
+  // Sobrescribir alternarVinculacionNomina para usar las credenciales reales de utee_sesion_activa_v4
+  function instalarHandlerVinculacion() {
+    const btn = document.getElementById("btnToggleVinculacionNomina");
+    if (!btn || btn.dataset.nubeBound) return;
+    btn.dataset.nubeBound = "1";
+    consultarEstadoRealVinculacion();
+
+    window.alternarVinculacionNomina = async function () {
+      const nuevo = estadoAbiertaActual ? 0 : 1;
+      let hdrs = { "Content-Type": "application/json" };
+      try {
+        const ses = JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null");
+        if (ses?.usuario && ses?.clave) {
+          hdrs["X-Usuario-Utee"] = String(ses.usuario);
+          hdrs["X-Clave-Utee"] = String(ses.clave);
+        }
+      } catch (_) {}
+
+      try {
+        const res = await fetch(`/api/repliegue/nomina/vinculacion/${nuevo}`, {
+          method: "POST",
+          headers: hdrs
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          alert(data.detail || data.error || `Error HTTP ${res.status}`);
+          return;
+        }
+        pintarEstadoBoton(nuevo === 1);
+      } catch (_) {
+        alert("No se pudo comunicar con el servidor para cambiar el estado de vinculación.");
+      }
+    };
+  }
+
+  document.addEventListener("click", (e) => {
+    if (e.target.closest?.("#btnNominaRepliegueCreadora, #btnNominaMapaUtee") || /n[oó]mina\s+repliegue/i.test(e.target.textContent || "")) {
+      setTimeout(instalarHandlerVinculacion, 250);
+    }
+  });
+})();
+</script>
 </body>
 </html>
