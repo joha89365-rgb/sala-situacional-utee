@@ -8829,45 +8829,110 @@ async function descargarExcelCompendioServidor(modo = "mensual") {
     setTimeout(() => { aplicarMemoriaLogin(); mostrarInternacionalAlEntrar(); }, 2500);
 })();
     
-function colocarRssAlLadoDelMapa() {
+function asegurarPanelRss() {
+            if (document.getElementById("panelMonitoreoRssUTEE")) return;
+            const ancla = document.querySelector(".cronologia-diaria-stack") || document.getElementById("viewDashboard");
+            if (!ancla) return;
+
+            const sec = document.createElement("section");
+            sec.id = "panelMonitoreoRssUTEE";
+            sec.className = "panel-box";
+            sec.innerHTML =
+                `<div class="panel-header">` +
+                    `<span><i class="fas fa-rss text-yellow"></i> MONITOREO RSS</span>` +
+                    `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">` +
+                        `<span id="estadoRssUTEE" style="font-size:0.68rem;color:var(--accent-green);">Listo</span>` +
+                        `<button type="button" class="btn-mini" id="btnRefrescarRssUTEE"><i class="fas fa-sync-alt"></i> Actualizar</button>` +
+                    `</div>` +
+                `</div>` +
+                `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">` +
+                    `<input type="text" id="filtroRssTexto" class="form-control" style="flex:1;min-width:140px;margin-bottom:0;" placeholder="Filtrar país, brote...">` +
+                    `<select id="filtroRssCat" class="form-control" style="max-width:145px;margin-bottom:0;">` +
+                        `<option value="TODOS">Todas</option>` +
+                        `<option value="EPIDEMIOLOGÍA">Epidemiología</option>` +
+                        `<option value="ONDAS / VAGUADAS">Clima</option>` +
+                        `<option value="SISMO">Sismos</option>` +
+                        `<option value="VOLCÁN">Volcanes</option>` +
+                    `</select>` +
+                `</div>` +
+                `<div id="listaRssUTEE" class="lista-registros-dia" style="max-height:365px;">Cargando feeds RSS...</div>`;
+
+            ancla.parentElement ? ancla.parentElement.insertBefore(sec, ancla) : ancla.appendChild(sec);
+            document.getElementById("btnRefrescarRssUTEE").onclick = () => cargarRssUTEE(true);
+            document.getElementById("filtroRssTexto").oninput = pintarRssUTEE;
+            document.getElementById("filtroRssCat").onchange = pintarRssUTEE;
+        }
+
+        function colocarRssAlLadoDelMapa() {
+            asegurarPanelRss();
             const panel = document.getElementById("panelMonitoreoRssUTEE");
             const mapSec = document.querySelector(".map-centered-section");
-            if (!panel || !mapSec) return;
+            if (!panel || !mapSec || !mapSec.parentElement) return;
 
             let fila = document.getElementById("filaMapaYRssUTEE");
             if (!fila) {
                 fila = document.createElement("section");
                 fila.id = "filaMapaYRssUTEE";
-                fila.style.cssText = "display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,0.9fr);gap:16px;align-items:stretch;margin-bottom:18px;";
+                fila.style.cssText = "display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,0.9fr);gap:16px;align-items:stretch;margin-bottom:18px;width:100%;";
                 mapSec.parentElement.insertBefore(fila, mapSec);
                 fila.appendChild(mapSec);
-                mapSec.style.marginBottom = "0";
-                const wrap = mapSec.querySelector(".map-centered-wrapper");
-                if (wrap) {
-                    wrap.style.maxWidth = "100%";
-                    wrap.style.height = "100%";
-                }
             }
+            mapSec.style.marginBottom = "0";
+            mapSec.style.minWidth = "0";
+            const wrap = mapSec.querySelector(".map-centered-wrapper");
+            if (wrap) { wrap.style.maxWidth = "100%"; wrap.style.height = "100%"; }
+
             if (panel.parentElement !== fila) {
                 panel.style.marginTop = "0";
                 panel.style.height = "100%";
+                panel.style.minWidth = "0";
                 fila.appendChild(panel);
             }
+
             const aplicarResponsive = () => {
                 fila.style.gridTemplateColumns = window.innerWidth <= 950
                     ? "1fr"
-                    : "minmax(0,1.55fr) minmax(300px,0.9fr)";
+                    : "minmax(0,1.55fr) minmax(310px,0.9fr)";
             };
             aplicarResponsive();
             window.addEventListener("resize", aplicarResponsive, { passive: true });
+
             const m = window.mapaUTEE || window.map;
             if (m && typeof m.invalidateSize === "function") {
-                setTimeout(() => m.invalidateSize(), 150);
+                setTimeout(() => m.invalidateSize(), 180);
             }
         }
 
+        function pintarRssUTEE() {
+            const cont = document.getElementById("listaRssUTEE");
+            const items = Array.isArray(window._itemsRssUTEE) ? window._itemsRssUTEE : [];
+            if (!cont) return;
+            const q = (document.getElementById("filtroRssTexto")?.value || "").trim().toLowerCase();
+            const cat = document.getElementById("filtroRssCat")?.value || "TODOS";
+
+            const filtrados = items.filter(it => {
+                const c = String(it.categoria || "ONDAS / VAGUADAS").toUpperCase();
+                if (cat !== "TODOS" && !c.includes(cat)) return false;
+                if (q && !`${it.titulo || ""} ${it.fuente || ""} ${it.ubicacion || ""}`.toLowerCase().includes(q)) return false;
+                return true;
+            });
+
+            if (!filtrados.length) {
+                cont.innerHTML = `<div style="color:var(--text-muted);font-size:0.75rem;">Sin boletines RSS para el filtro actual.</div>`;
+                return;
+            }
+
+            cont.innerHTML = filtrados.slice(0, 25).map((it, idx) => {
+                const t = String(it.titulo || "Boletín RSS").replace(/</g, "&lt;");
+                const f = String(it.fuente || "RSS").replace(/</g, "&lt;");
+                return `<div class="registro-dia-card" style="border-left-color:#ffab00;">` +
+                    `<strong style="color:#f8fafc;">${idx + 1}. [${f}] ${t}</strong>` +
+                    `<div style="color:#94a3b8;font-size:0.69rem;margin-top:3px;">${it.fecha || "Reciente"}</div>` +
+                `</div>`;
+            }).join("");
+        }
+
         async function cargarRssUTEE(manual = false) {
-            if (typeof asegurarPanelRss === "function") asegurarPanelRss();
             colocarRssAlLadoDelMapa();
             const st = document.getElementById("estadoRssUTEE");
             if (st) st.textContent = manual ? "Actualizando..." : "Sincronizando...";
@@ -8880,20 +8945,19 @@ function colocarRssAlLadoDelMapa() {
                         if (lista.length) {
                             window._itemsRssUTEE = lista;
                             if (st) st.textContent = `● ${lista.length} feed(s)`;
-                            if (typeof pintarRssUTEE === "function") pintarRssUTEE();
+                            pintarRssUTEE();
                             return;
                         }
                     }
                 } catch (_) {}
             }
             if (st) st.textContent = "En espera de /api/alertas-rss";
-            if (typeof pintarRssUTEE === "function") pintarRssUTEE();
+            pintarRssUTEE();
         }
 
         const arrancarRss = () => {
-            if (typeof asegurarPanelRss === "function") asegurarPanelRss();
             colocarRssAlLadoDelMapa();
-            setTimeout(() => cargarRssUTEE(false), 900);
+            setTimeout(() => cargarRssUTEE(false), 600);
             setInterval(() => cargarRssUTEE(false), 300000);
         };
         if (document.readyState === "loading") {
