@@ -11342,5 +11342,362 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   setTimeout(() => { sincronizarClaseCreadoraBody(); actualizarBotonExcelSesiones(); }, 500);
 })();
 </script>
+        <script id="uteeConexionCambioYAvisoRelevoGuardia">
+(function conectarControlesCambioYAvisoRelevoUTEE() {
+  if (window._uteeControlesRelevoConectados) return;
+  window._uteeControlesRelevoConectados = true;
+
+  const CLAVE_SESION_TAB = "utee_sesion_activa_v4";
+  const CLAVE_INICIO_MS = "utee_sesion_inicio_ms_v1";
+  const CLAVE_CACHE_GUARDIA = "utee_guardia_sala_activa_v1";
+  const CLAVE_GUARDIA_SALIENTE_PEND = "utee_relevo_saliente_pendiente_v1";
+  const CLAVE_AVISO_TG_0855 = "utee_aviso_tg_0855_fecha_v1";
+  const CLAVE_CIERRE_0900_APLICADO = "utee_cierre_forzoso_0900_fecha_v1";
+
+  function leerSesionActiva() {
+    try { return JSON.parse(sessionStorage.getItem(CLAVE_SESION_TAB) || "null"); }
+    catch (_) { return null; }
+  }
+
+  function obtenerRolNormalizado(ses) {
+    if (!ses) return "invitado";
+    const r = String(ses.rolReal || ses.rol || "").toLowerCase().trim();
+    const u = String(ses.usuario || "").toLowerCase().trim();
+    if (r === "creador" || r === "creadora" || u === "creador" || u === "creadora") return "creadora";
+    if (r === "sala_situacional" || r === "sala" || u === "sala_situacional") return "sala_situacional";
+    if (r === "comandante" || u === "comandante") return "comandante";
+    if (r.includes("segundo") || u.includes("segundo")) return "segundo_comandante";
+    return r || u || "invitado";
+  }
+
+  function obtenerRelojCaracas() {
+    const partes = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Caracas",
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+    }).formatToParts(new Date());
+    const m = Object.fromEntries(partes.map((p) => [p.type, p.value]));
+    const h = Number(m.hour === "24" ? 0 : m.hour);
+    const min = Number(m.minute);
+    const fechaISO = `${m.year}-${m.month}-${m.day}`;
+    return {
+      fechaISO,
+      hora: h,
+      minuto: min,
+      hoy0900Ms: Date.parse(`${fechaISO}T09:00:00-04:00`) || 0,
+      fechaHoraTxt: `${m.day}/${m.month}/${m.year} ${String(h).padStart(2, "0")}:${m.minute}:${m.second} HLV`
+    };
+  }
+
+  function formatearNombreGuardia(g) {
+    if (!g || (!g.nombres && !g.apellidos)) return "";
+    const grado = String(g.jerarquia || "Guardia").trim();
+    const nom = `${g.nombres || ""} ${g.apellidos || ""}`.replace(/\s+/g, " ").trim();
+    const ci = g.cedula ? ` (C.I. ${g.cedula})` : "";
+    return `${grado} • ${nom}${ci}`.trim();
+  }
+
+  // Sobrescribir obtenerTextoGuardiaSalaSituacionalUTEE para que NUNCA use el nombre del saliente tras las 09:00 HLV
+  window.obtenerTextoGuardiaSalaSituacionalUTEE = async function () {
+    const ses = leerSesionActiva();
+    if (obtenerRolNormalizado(ses) === "sala_situacional" && ses.nombres) {
+      return formatearNombreGuardia(ses);
+    }
+
+    if (window.location.protocol !== "file:") {
+      try {
+        const r = await fetch("/api/guardia-sala-actual", { cache: "no-store" });
+        if (r.ok) {
+          const d = await r.json();
+          if (d?.guardia && !/Pendiente|Sin guardia|En relevo/i.test(d.guardia)) {
+            return d.guardia;
+          }
+        }
+      } catch (_) {}
+    }
+
+    try {
+      const cache = JSON.parse(localStorage.getItem(CLAVE_CACHE_GUARDIA) || "null");
+      const { hora, hoy0900Ms } = obtenerRelojCaracas();
+      const guardadoMs = Number(cache?.guardadoMs || 0);
+      const sigueVigente = hora < 9 || (guardadoMs >= hoy0900Ms);
+      if (cache?.nombres && sigueVigente) {
+        return formatearNombreGuardia(cache);
+      }
+    } catch (_) {}
+
+    return "Sala Situacional UTEE (Pendiente registro de guardia entrante 09:00 HLV)";
+  };
+
+  function calcularTextoCuentaRegresiva0900() {
+    const { hora, minuto } = obtenerRelojCaracas();
+    let restan = (9 * 60) - (hora * 60 + minuto);
+    if (restan <= 0) restan += 24 * 60;
+    const hRest = Math.floor(restan / 60);
+    const mRest = restan % 60;
+    if (hora === 8 && minuto >= 50) return `⚠️ CIERRE POR RELEVO EN ${mRest} MIN (09:00 HLV)`;
+    return `🕒 Relevo 09:00 HLV (${hRest}h ${String(mRest).padStart(2, "0")}m)`;
+  }
+
+  function montarElementosVisualesRelevo() {
+    const authBar = document.querySelector(".auth-bar");
+    if (authBar && !document.getElementById("barraRelevoSalaUtee")) {
+      const barra = document.createElement("div");
+      barra.id = "barraRelevoSalaUtee";
+      barra.innerHTML =
+        `<span class="utee-pill-relevo-0900" id="pillCuentaRelevo0900">🕒 Relevo 09:00 HLV</span>` +
+        `<button type="button" id="btnRelevoGuardiaManualUtee" title="Cerrar turno saliente y registrar efectivo entrante">` +
+          `<i class="fas fa-exchange-alt"></i> Cambio de Guardia` +
+        `</button>`;
+      authBar.insertBefore(barra, authBar.firstChild);
+      document.getElementById("btnRelevoGuardiaManualUtee").onclick = () => window.ejecutarCambioDeGuardiaSalaUTEE("MANUAL");
+    }
+
+    const btnCerrarCard = document.querySelector("#viewSesiones button[onclick*='cerrarSesionActualUTEE']");
+    if (btnCerrarCard && btnCerrarCard.parentElement && !document.getElementById("btnCardRelevoGuardia")) {
+      const bCard = document.createElement("button");
+      bCard.type = "button";
+      bCard.id = "btnCardRelevoGuardia";
+      bCard.className = "btn-mini";
+      bCard.style.cssText = "padding:7px 12px;font-size:0.74rem;border-color:rgba(255,171,0,0.55);color:#fde047;background:rgba(255,171,0,0.14);";
+      bCard.innerHTML = `<i class="fas fa-exchange-alt"></i> Entregar / Cambio de Guardia`;
+      bCard.onclick = () => window.ejecutarCambioDeGuardiaSalaUTEE("MANUAL");
+      btnCerrarCard.parentElement.insertBefore(bCard, btnCerrarCard);
+    }
+
+    const loginCard = document.querySelector("#pantalla-bloqueo-sesion-utee > div");
+    const errLogin = document.getElementById("loginUteeError");
+    if (loginCard && errLogin && !document.getElementById("bannerRelevoLoginUtee")) {
+      const banner = document.createElement("div");
+      banner.id = "bannerRelevoLoginUtee";
+      loginCard.insertBefore(banner, loginCard.children[1] || errLogin);
+    }
+  }
+
+  function actualizarEstadoVisualBarraYBanner() {
+    montarElementosVisualesRelevo();
+    const ses = leerSesionActiva();
+    const rol = obtenerRolNormalizado(ses);
+    const mostrar = (rol === "sala_situacional" || rol === "creadora");
+
+    const barra = document.getElementById("barraRelevoSalaUtee");
+    if (barra) {
+      barra.classList.toggle("activo", mostrar);
+      barra.style.display = mostrar ? "inline-flex" : "none";
+    }
+    const bCard = document.getElementById("btnCardRelevoGuardia");
+    if (bCard) bCard.style.display = mostrar ? "inline-flex" : "none";
+
+    const pill = document.getElementById("pillCuentaRelevo0900");
+    if (pill) {
+      const txt = calcularTextoCuentaRegresiva0900();
+      pill.textContent = txt;
+      const alerta = txt.startsWith("⚠️");
+      pill.style.background = alerta ? "rgba(255, 23, 68, 0.22)" : "rgba(250, 204, 21, 0.12)";
+      pill.style.borderColor = alerta ? "#ff1744" : "rgba(250, 204, 21, 0.45)";
+      pill.style.color = alerta ? "#fecaca" : "#fde047";
+    }
+
+    const banner = document.getElementById("bannerRelevoLoginUtee");
+    if (banner) {
+      let pend = null;
+      try { pend = JSON.parse(localStorage.getItem(CLAVE_GUARDIA_SALIENTE_PEND) || "null"); } catch (_) {}
+      if (pend && pend.saliente) {
+        banner.style.display = "block";
+        banner.innerHTML =
+          `🔄 <b>SESIÓN CERRADA POR RELEVO DE GUARDIA (${pend.motivo || "09:00 HLV"})</b><br>` +
+          `<span style="color:#ffffff;font-weight:600;">Turno saliente: ${pend.saliente}</span><br>` +
+          `<span style="color:#7dd3fc;font-size:0.69rem;">Efectivo que recibe: registre obligatoriamente grado, cédula, nombres y apellidos para firmar los reportes de Telegram.</span>`;
+      } else {
+        banner.style.display = "none";
+      }
+    }
+  }
+
+  function forzarBloqueoLoginSalaEntrante(mensajeAviso) {
+    // Limpiar sesión activa y caché viejo del saliente para obligar registro real del entrante
+    try { sessionStorage.removeItem(CLAVE_SESION_TAB); } catch (_) {}
+    try { sessionStorage.removeItem(CLAVE_INICIO_MS); } catch (_) {}
+    try { localStorage.removeItem(CLAVE_CACHE_GUARDIA); } catch (_) {}
+
+    const selUsu = document.getElementById("loginUteeUsuario");
+    if (selUsu) selUsu.value = "sala_situacional";
+    ["loginUteeClave", "loginUteeJerarquia", "loginUteeCedula", "loginUteeNombres", "loginUteeApellidos"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+    const err = document.getElementById("loginUteeError");
+    if (err) err.textContent = mensajeAviso || "🔄 Relevo 09:00 HLV: Ingrese los datos del efectivo que recibe la guardia.";
+
+    const ov = document.getElementById("pantalla-bloqueo-sesion-utee");
+    if (ov) ov.style.display = "flex";
+    actualizarEstadoVisualBarraYBanner();
+  }
+
+  window.ejecutarCambioDeGuardiaSalaUTEE = async function (origen = "MANUAL") {
+    const ses = leerSesionActiva();
+    const rol = obtenerRolNormalizado(ses);
+    if (rol !== "sala_situacional" && rol !== "creadora") {
+      alert("⛔ El cambio de guardia aplica únicamente al puesto de Sala Situacional.");
+      return false;
+    }
+
+    const guardiaSaliente = ses && rol === "sala_situacional" && ses.nombres
+      ? formatearNombreGuardia(ses)
+      : await window.obtenerTextoGuardiaSalaSituacionalUTEE();
+
+    if (origen === "MANUAL") {
+      const msg = rol === "sala_situacional"
+        ? `¿Confirmar ENTREGA DE GUARDIA ahora?\n\nTurno saliente: ${guardiaSaliente}\n\nSe cerrará su sesión para que el efectivo que recibe registre sus datos y su nombre aparezca en los reportes de Telegram.`
+        : `¿Ordenar cierre y relevo de guardia en Sala Situacional?\n(Su sesión de Creadora permanecerá abierta).`;
+      if (!confirm(msg)) return false;
+    }
+
+    const { fechaHoraTxt } = obtenerRelojCaracas();
+    const etiquetaMotivo = origen === "AUTO_0900" ? "CIERRE AUTOMÁTICO 09:00 HLV" : "ENTREGA DE TURNO";
+
+    try {
+      localStorage.setItem(CLAVE_GUARDIA_SALIENTE_PEND, JSON.stringify({
+        saliente: guardiaSaliente,
+        motivo: etiquetaMotivo,
+        hora: fechaHoraTxt
+      }));
+      localStorage.removeItem(CLAVE_CACHE_GUARDIA);
+    } catch (_) {}
+
+    try { if (typeof dispararAlarmaSonoraOperador === "function") dispararAlarmaSonoraOperador(); } catch (_) {}
+    try {
+      if (typeof window.hacerHablarAvatar === "function") {
+        window.hacerHablarAvatar(`Atención Sala Situacional. Se cierra el turno saliente por relevo de guardia. Efectivo que recibe, ingrese sus datos para habilitar el turno.`);
+      }
+    } catch (_) {}
+
+    if (window.location.protocol !== "file:") {
+      const textoTg = [
+        `🔄🛡️ UTEE SUCRE — CIERRE DE TURNO POR RELEVO DE GUARDIA (${etiquetaMotivo})`,
+        `👮 Guardia saliente: ${guardiaSaliente}`,
+        `🔒 Sesión cerrada: En espera del registro obligatorio del efectivo entrante.`,
+        `🕒 Fecha/Hora: ${fechaHoraTxt}`
+      ].join("\n");
+      fetch("/api/alerta-telegram", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mensaje: textoTg, texto: textoTg, solo_texto: true, formato: "texto" })
+      }).catch(() => {});
+    }
+
+    if (rol === "sala_situacional") {
+      forzarBloqueoLoginSalaEntrante("🔄 Sesión cerrada por Relevo de Guardia. Ingrese los datos del efectivo que recibe.");
+    }
+    return true;
+  };
+
+  // Cuando el efectivo que recibe ingresa sus datos, fijarlo como firmante oficial de todos los reportes a Telegram
+  const _origSessionSet = sessionStorage.setItem.bind(sessionStorage);
+  sessionStorage.setItem = function (k, v) {
+    const res = _origSessionSet(k, v);
+    if (k === CLAVE_SESION_TAB) {
+      _origSessionSet(CLAVE_INICIO_MS, String(Date.now()));
+      setTimeout(() => {
+        const nueva = leerSesionActiva();
+        if (obtenerRolNormalizado(nueva) === "sala_situacional" && nueva.nombres) {
+          let pend = null;
+          try { pend = JSON.parse(localStorage.getItem(CLAVE_GUARDIA_SALIENTE_PEND) || "null"); } catch (_) {}
+          try {
+            localStorage.removeItem(CLAVE_GUARDIA_SALIENTE_PEND);
+            localStorage.setItem(CLAVE_CACHE_GUARDIA, JSON.stringify({
+              jerarquia: nueva.jerarquia || "",
+              nombres: nueva.nombres || "",
+              apellidos: nueva.apellidos || "",
+              cedula: nueva.cedula || "",
+              guardadoMs: Date.now()
+            }));
+          } catch (_) {}
+
+          if (typeof perfilSesion === "object" && perfilSesion) {
+            perfilSesion.jerarquia = nueva.jerarquia || "";
+            perfilSesion.nombres = nueva.nombres || "";
+            perfilSesion.apellidos = nueva.apellidos || "";
+            perfilSesion.cedula = nueva.cedula || "";
+          }
+
+          if (window.location.protocol !== "file:") {
+            fetch("/api/guardia-sala-registrar", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                jerarquia: nueva.jerarquia || "",
+                nombres: nueva.nombres || "",
+                apellidos: nueva.apellidos || "",
+                cedula: nueva.cedula || ""
+              })
+            }).catch(() => {});
+
+            const entranteTxt = formatearNombreGuardia(nueva);
+            const { fechaHoraTxt } = obtenerRelojCaracas();
+            if (pend) {
+              const msgRecibe = [
+                `✅🛡️ UTEE SUCRE — GUARDIA RECIBIDA EN SALA SITUACIONAL`,
+                `👮 Guardia entrante (firmante activo): ${entranteTxt}`,
+                `↩️ Recibe turno de: ${pend.saliente || "Turno saliente"}`,
+                `🕒 Fecha/Hora: ${fechaHoraTxt}`
+              ].join("\n");
+              fetch("/api/alerta-telegram", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mensaje: msgRecibe, texto: msgRecibe, solo_texto: true, formato: "texto" })
+              }).catch(() => {});
+            }
+          }
+        }
+        actualizarEstadoVisualBarraYBanner();
+      }, 100);
+    }
+    return res;
+  };
+
+  // Reloj estricto: aviso preventivo 08:55 HLV + CIERRE OBLIGATORIO DE SESIÓN A LAS 09:00 HLV
+  async function vigilarRelevoEstricto0900() {
+    actualizarEstadoVisualBarraYBanner();
+    const ses = leerSesionActiva();
+    const rol = obtenerRolNormalizado(ses);
+    const { fechaISO, hora, minuto, hoy0900Ms, fechaHoraTxt } = obtenerRelojCaracas();
+
+    if (rol !== "sala_situacional") return;
+
+    // 1. Aviso preventivo 08:55 HLV (5 minutos antes del cierre obligatorio)
+    if (hora === 8 && minuto >= 55 && localStorage.getItem(CLAVE_AVISO_TG_0855) !== fechaISO) {
+      try { localStorage.setItem(CLAVE_AVISO_TG_0855, fechaISO); } catch (_) {}
+      const guardiaAct = formatearNombreGuardia(ses) || "Sala Situacional";
+      if (window.location.protocol !== "file:") {
+        const msgPrev = [
+          `⏰⚠️ UTEE SUCRE — AVISO PREVENTIVO DE RELEVO (08:55 HLV)`,
+          `👮 Guardia actual: ${guardiaAct}`,
+          `🔔 En 5 minutos (09:00 HLV) se cerrará automáticamente la sesión para el registro obligatorio del efectivo entrante.`,
+          `🕒 Hora: ${fechaHoraTxt}`
+        ].join("\n");
+        fetch("/api/alerta-telegram", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mensaje: msgPrev, texto: msgPrev, solo_texto: true, formato: "texto" })
+        }).catch(() => {});
+      }
+    }
+
+    // 2. Cierre obligatorio a las 09:00 HLV de cualquier sesión de Sala Situacional iniciada antes de las 09:00 HLV de hoy
+    const inicioMs = Number(sessionStorage.getItem(CLAVE_INICIO_MS) || 0);
+    const entroAntesDeLas0900 = (hora >= 9) && (inicioMs === 0 || inicioMs < hoy0900Ms);
+    const esMinutoExacto0900 = (hora === 9 && minuto === 0 && localStorage.getItem(CLAVE_CIERRE_0900_APLICADO) !== fechaISO);
+
+    if (entroAntesDeLas0900 || esMinutoExacto0900) {
+      try { localStorage.setItem(CLAVE_CIERRE_0900_APLICADO, fechaISO); } catch (_) {}
+      await window.ejecutarCambioDeGuardiaSalaUTEE("AUTO_0900");
+    }
+  }
+
+  setTimeout(vigilarRelevoEstricto0900, 500);
+  setInterval(vigilarRelevoEstricto0900, 5000);
+})();
+</script>
 </body>
 </html>
