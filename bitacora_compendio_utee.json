@@ -1,13 +1,13 @@
 {
   "fecha_inicio": "2026-11-01",
-  "ultima_sync_ts": 1797759273,
+  "ultima_sync_ts": 1797759405,
   "eventos": [
     {
       "id": "gdacs_FL_1104253_118",
-      "ref_osocc": "UTEE-2026-S3-1057",
-      "fecha_hlv": "20/12/2026 05:36 HLV",
-      "fecha_utc": "2026-12-20 09:36 UTC",
-      "timestamp": 1797759392.409269,
+      "ref_osocc": "UTEE-2026-S3-1058",
+      "fecha_hlv": "20/12/2026 05:37 HLV",
+      "fecha_utc": "2026-12-20 09:37 UTC",
+      "timestamp": 1797759421.094176,
       "anio": 2026,
       "mes": "Diciembre",
       "semana": "Semana 3",
@@ -44,18 +44,18 @@
       "hora": "14:00"
     },
     {
-      "id": "gdacs_FL_1104253_128",
+      "id": "ev_1797759392812_1",
       "nivel": "AMARILLA",
-      "categoria": "INUNDACIÓN",
-      "magnitud": "GDACS Green",
-      "titulo": "Flood in Indonesia",
-      "ubicacion": "Indonesia",
+      "categoria": "SISMO",
+      "magnitud": "M 2.5",
+      "titulo": "Sismo M 2.5",
+      "ubicacion": "Internacional • Colombia • 32 km al suroeste de Bucaramanga",
       "ambito": "Internacional",
-      "fuente": "GDACS ONU",
-      "coordenadas": "",
-      "timestampMs": 1797759273584,
+      "fuente": "FUNVISIS Oficial",
+      "coordenadas": "6.840, -73.210",
+      "timestampMs": 1797759392812,
       "fechaISO": "2026-12-20",
-      "hora": "05:34"
+      "hora": "05:36"
     },
     {
       "id": "funvisis_20261220_0513_1faa7b9f",
@@ -70,6 +70,20 @@
       "timestampMs": 1797759151075,
       "fechaISO": "2026-12-20",
       "hora": "05:32"
+    },
+    {
+      "id": "gdacs_FL_1104253_128",
+      "nivel": "AMARILLA",
+      "categoria": "INUNDACIÓN",
+      "magnitud": "GDACS Green",
+      "titulo": "Flood in Indonesia",
+      "ubicacion": "Indonesia",
+      "ambito": "Internacional",
+      "fuente": "GDACS ONU",
+      "coordenadas": "",
+      "timestampMs": 1797759273584,
+      "fechaISO": "2026-12-20",
+      "hora": "05:34"
     },
     {
       "id": "gq_emsc_20261220_0000219",
