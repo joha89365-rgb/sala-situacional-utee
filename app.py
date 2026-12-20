@@ -5210,6 +5210,314 @@ async def api_exportar_bitacora_sesiones_xlsx(request: Request):
 async def _restaurar_bitacora_sesiones_al_iniciar():
     await _consolidar_bitacora_sesiones_permanente([], forzar_sync_gh=False)
 
+# ================= CONTROL EXCLUSIVO DE MODIFICACIÓN/ELIMINACIÓN (SOLO CREADORA) + BITÁCORA SESIONES XLSX =================
+ROLES_SOLO_CREADORA = {"creadora", "creador"}
+_LOCK_BITACORA_SES_PERMANENTE = asyncio.Lock()
+_CACHE_BITACORA_SES_MEM: list[dict] = []
+_IDS_SESIONES_BORRADOS_CREADORA: set[str] = set()
+
+
+def _verificar_solo_creadora(request: Request) -> dict | None:
+    u = _verificar_token_sesion(request)
+    if u and str(u.get("rol") or "").lower().strip() in ROLES_SOLO_CREADORA:
+        return u
+    return None
+
+
+@app.middleware("http")
+async def _middleware_exclusividad_creadora_utee(request: Request, call_next):
+    ruta = request.url.path.lower()
+    metodo = request.method.upper()
+    # Rutas de eliminación o modificación administrativa: 100% exclusivas de la Creadora
+    rutas_solo_creadora = (
+        "/api/compendio-eliminar-evento",
+        "/api/repliegue/compendio-eventos/eliminar",
+        "/api/repliegue/sesiones/eliminar",
+        "/api/repliegue/sesiones/revocar",
+        "/api/sesiones-eliminar-registro",
+        "/api/auditoria-seguridad/usuario",
+        "/api/repliegue/nomina",
+    )
+    if metodo in ("POST", "PUT", "DELETE", "PATCH") and any(ruta.startswith(p) for p in rutas_solo_creadora):
+        if not _verificar_solo_creadora(request):
+            return JSONResponse(
+                {"ok": False, "detail": "⛔ Acción reservada exclusivamente a la Creadora del sistema.", "error": "⛔ Acción reservada exclusivamente a la Creadora del sistema."},
+                status_code=403,
+            )
+    return await call_next(request)
+
+
+def _id_unico_fila_sesion(reg: dict) -> str:
+    if reg.get("id_registro"):
+        return str(reg["id_registro"])
+    sem = f"{reg.get('sid','')}|{reg.get('usuario','')}|{reg.get('cedula','')}|{reg.get('fechaHora') or reg.get('hora_inicio') or ''}"
+    return "REG-" + hashlib.sha256(sem.encode("utf-8")).hexdigest()[:16].upper()
+
+
+def _normalizar_fila_sesion(reg: dict) -> dict:
+    nombres = str(reg.get("nombres") or reg.get("nombre") or "").strip()
+    apellidos = str(reg.get("apellidos") or "").strip()
+    fh = str(reg.get("fechaHora") or reg.get("hora_inicio") or "").strip()
+    norm = {
+        **reg,
+        "sid": str(reg.get("sid") or "").strip(),
+        "nombres": nombres,
+        "apellidos": apellidos,
+        "jerarquia": str(reg.get("jerarquia") or reg.get("grado") or "").strip(),
+        "cedula": str(reg.get("cedula") or "N/D").strip(),
+        "usuario": str(reg.get("usuario") or reg.get("rol") or "").strip(),
+        "rol": str(reg.get("rol") or "").strip(),
+        "rol_etiqueta": str(reg.get("rol_etiqueta") or reg.get("etiqueta") or reg.get("rol") or "Operador").strip(),
+        "redi": str(reg.get("redi") or "NIVEL CENTRAL").strip(),
+        "fechaHora": fh,
+        "hora_inicio": fh,
+        "dispositivo": str(reg.get("dispositivo") or "Navegador").strip(),
+        "ip": str(reg.get("ip") or "").strip(),
+        "revocada": bool(reg.get("revocada", False)),
+        "bloqueo": bool(reg.get("bloqueo", False)),
+        "es_apertura": bool(reg.get("es_apertura") or reg.get("apertura")),
+    }
+    norm["id_registro"] = _id_unico_fila_sesion(norm)
+    return norm
+
+
+async def _consolidar_sesiones_permanente(entrantes: list | None = None, forzar_gh: bool = False) -> list[dict]:
+    global _CACHE_BITACORA_SES_MEM
+    from modulo_repliegue import cargar_bitacora_sesiones as _cargar_ses_gist, guardar_bitacora_sesiones as _guardar_ses_gist
+
+    async with _LOCK_BITACORA_SES_PERMANENTE:
+        remoto_gh = []
+        if not _CACHE_BITACORA_SES_MEM:
+            try:
+                remoto_gh = await _recuperar_json_github_si_falta(ARCHIVO_SESIONES, [])
+                if isinstance(remoto_gh, dict):
+                    remoto_gh = remoto_gh.get("registros", [])
+            except Exception:
+                remoto_gh = []
+
+        desde_gist_y_disco = await asyncio.to_thread(_cargar_ses_gist)
+        locales_cli = entrantes if isinstance(entrantes, list) else []
+
+        mapa: dict[str, dict] = {}
+        orden: list[str] = []
+        for lote in (desde_gist_y_disco, locales_cli, _CACHE_BITACORA_SES_MEM, remoto_gh):
+            if not isinstance(lote, list):
+                continue
+            for item in lote:
+                if not isinstance(item, dict):
+                    continue
+                n = _normalizar_fila_sesion(item)
+                rid = n["id_registro"]
+                if rid in _IDS_SESIONES_BORRADOS_CREADORA:
+                    continue
+                if not n["fechaHora"] and not n["sid"]:
+                    continue
+                if rid not in mapa:
+                    mapa[rid] = n
+                    orden.append(rid)
+                else:
+                    if n.get("revocada"):
+                        mapa[rid]["revocada"] = True
+                    if n.get("es_apertura"):
+                        mapa[rid]["es_apertura"] = True
+
+        consolidada = [mapa[k] for k in orden]
+        if consolidada and not any(x.get("es_apertura") for x in consolidada):
+            consolidada[-1]["es_apertura"] = True
+
+        hubo_cambio = len(consolidada) != len(_CACHE_BITACORA_SES_MEM) or forzar_gh
+        _CACHE_BITACORA_SES_MEM = consolidada
+        if hubo_cambio:
+            await asyncio.to_thread(_guardar_ses_gist, consolidada)
+            if GITHUB_TOKEN_SYNC:
+                texto = json.dumps(consolidada, ensure_ascii=False, indent=2)
+                asyncio.create_task(_sincronizar_archivo_github(ARCHIVO_SESIONES.name, texto, "Bitacora Sesiones UTEE [skip ci]"))
+        return consolidada
+
+
+@app.post("/api/sesiones-bitacora-permanente")
+async def api_sesiones_bitacora_permanente(request: Request):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_ADMIN_SEGURIDAD:
+        return JSONResponse({"ok": False, "error": "Reservado a Creadora y Comandante."}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    locales = body.get("registros_locales") if isinstance(body.get("registros_locales"), list) else []
+    registros = await _consolidar_sesiones_permanente(locales, forzar_gh=False)
+    return {
+        "ok": True,
+        "es_creadora": str(user.get("rol") or "").lower() in ROLES_SOLO_CREADORA,
+        "total_historico": len(registros),
+        "registros": registros,
+    }
+
+
+@app.post("/api/sesiones-eliminar-registro")
+async def api_eliminar_registro_sesion_creadora(request: Request):
+    if not _verificar_solo_creadora(request):
+        return JSONResponse({"ok": False, "error": "Solo la Creadora puede eliminar registros."}, status_code=403)
+    from modulo_repliegue import _CACHE_BORRADOS_SESIONES, guardar_bitacora_sesiones as _guardar_ses_gist
+
+    body = await request.json()
+    id_reg = str(body.get("id_registro") or "").strip()
+    fh = str(body.get("fechaHora") or "").strip()
+    sid = str(body.get("sid") or "").strip()
+
+    actuales = await _consolidar_sesiones_permanente([], forzar_gh=False)
+    restantes = []
+    borrados = 0
+    for r in actuales:
+        rid = _id_unico_fila_sesion(r)
+        coincide = (id_reg and rid == id_reg) or (not id_reg and fh and r.get("fechaHora") == fh and (not sid or r.get("sid") == sid))
+        if coincide:
+            _IDS_SESIONES_BORRADOS_CREADORA.add(rid)
+            _CACHE_BORRADOS_SESIONES.add(rid)
+            borrados += 1
+        else:
+            restantes.append(r)
+
+    _CACHE_BITACORA_SES_MEM.clear()
+    _CACHE_BITACORA_SES_MEM.extend(restantes)
+    await asyncio.to_thread(_guardar_ses_gist, restantes)
+    return {"ok": True, "eliminados": borrados, "total": len(restantes)}
+
+
+def _generar_excel_sesiones_formateado_utee(registros: list[dict], sids_activos: set[str]) -> bytes:
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Bitácora de Sesiones UTEE"
+
+    fill_azul = PatternFill("solid", fgColor="0F294A")
+    fill_sub = PatternFill("solid", fgColor="1E3A5F")
+    fill_meta = PatternFill("solid", fgColor="E2E8F0")
+    fill_zebra = PatternFill("solid", fgColor="F8FAFC")
+    fill_activa = PatternFill("solid", fgColor="DCFCE7")
+    fill_roja = PatternFill("solid", fgColor="FEE2E2")
+    fill_apertura = PatternFill("solid", fgColor="DBEAFE")
+    fill_hist = PatternFill("solid", fgColor="F1F5F9")
+
+    borde = Border(
+        left=Side(style="thin", color="94A3B8"),
+        right=Side(style="thin", color="94A3B8"),
+        top=Side(style="thin", color="94A3B8"),
+        bottom=Side(style="thin", color="94A3B8"),
+    )
+
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_hlv = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M:%S HLV")
+    ahora_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    ws.merge_cells("A1:K1")
+    ws["A1"] = "UNIDAD DE TAREA ESPECIAL DE EMERGENCIAS (UTEE SUCRE) • BITÁCORA HISTÓRICA DE INICIOS DE SESIÓN"
+    ws["A1"].fill = fill_azul
+    ws["A1"].font = Font(name="Calibri", color="FFFFFF", bold=True, size=12)
+    ws["A1"].alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[1].height = 32
+
+    ws.merge_cells("A2:D2")
+    ws["A2"] = f"Emitido (HLV): {ahora_hlv}"
+    ws.merge_cells("E2:H2")
+    ws["E2"] = f"Hora Universal (UTC): {ahora_utc}"
+    ws.merge_cells("I2:K2")
+    ws["I2"] = f"Total Sesiones Registradas: {len(registros)}"
+    ws.row_dimensions[2].height = 24
+    for c_i in range(1, 12):
+        cel = ws.cell(row=2, column=c_i)
+        cel.fill = fill_meta
+        cel.font = Font(name="Calibri", color="0F172A", bold=True, size=10)
+        cel.border = borde
+        cel.alignment = Alignment(horizontal="center", vertical="center")
+
+    columnas = [
+        "N°", "Grado / Jerarquía", "Efectivo Responsable", "Cédula de Identidad",
+        "Perfil / Rol Operativo", "Jurisdicción / REDI", "Fecha y Hora Inicio (HLV)",
+        "Dispositivo / Navegador", "Dirección IP", "Hito Apertura", "Estado",
+    ]
+    ws.append([])
+    ws.append(columnas)
+    ws.row_dimensions[4].height = 28
+    for idx_c in range(1, len(columnas) + 1):
+        cel = ws.cell(row=4, column=idx_c)
+        cel.fill = fill_sub
+        cel.font = Font(name="Calibri", color="FFFFFF", bold=True, size=10)
+        cel.border = borde
+        cel.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+
+    idx_ap = next((i for i, r in enumerate(registros) if r.get("es_apertura")), len(registros) - 1 if registros else -1)
+
+    for idx_r, s in enumerate(registros, start=1):
+        fila_n = idx_r + 4
+        grado = str(s.get("jerarquia") or "N/D").strip().upper()
+        efectivo = f"{s.get('nombres', '')} {s.get('apellidos', '')}".strip().upper() or "OPERADOR UTEE"
+        rol_txt = str(s.get("rol_etiqueta") or s.get("rol") or "OPERADOR").strip().upper()
+        redi_txt = str(s.get("redi") or "NIVEL CENTRAL").strip().upper()
+        es_bloq = bool(s.get("bloqueo")) or bool(re.search(r"⛔|bloquead|fallida", f"{rol_txt} {redi_txt}", re.I))
+        es_act = bool(s.get("sid") and s.get("sid") in sids_activos and not s.get("revocada"))
+        es_ap = (idx_r - 1) == idx_ap
+
+        if es_bloq:
+            est_txt, f_est, col_est = "BLOQUEADO", fill_roja, "991B1B"
+        elif s.get("revocada"):
+            est_txt, f_est, col_est = "REVOCADA", fill_roja, "991B1B"
+        elif es_act:
+            est_txt, f_est, col_est = "ACTIVA", fill_activa, "166534"
+        else:
+            est_txt, f_est, col_est = "HISTÓRICA", fill_hist, "334155"
+
+        ws.append([
+            idx_r, grado, efectivo, str(s.get("cedula") or "N/D"), rol_txt, redi_txt,
+            str(s.get("fechaHora") or "N/D"), str(s.get("dispositivo") or "Equipo"),
+            str(s.get("ip") or "N/D"), "APERTURA INICIAL" if es_ap else "—", est_txt,
+        ])
+        ws.row_dimensions[fila_n].height = 23
+        for c_i in range(1, 12):
+            cel = ws.cell(row=fila_n, column=c_i)
+            cel.border = borde
+            cel.font = Font(name="Calibri", color="0F172A", bold=c_i in (1, 3, 10, 11), size=10)
+            if idx_r % 2 == 0:
+                cel.fill = fill_zebra
+            if c_i == 10 and es_ap:
+                cel.fill = fill_apertura
+                cel.font = Font(name="Calibri", color="1D4ED8", bold=True, size=10)
+            elif c_i == 11:
+                cel.fill = f_est
+                cel.font = Font(name="Calibri", color=col_est, bold=True, size=10)
+            cel.alignment = Alignment(horizontal="left" if c_i in (3, 5, 6, 8) else "center", vertical="center", wrap_text=True)
+
+    ws.freeze_panes = "A5"
+    ws.auto_filter.ref = f"A4:K{max(5, len(registros) + 4)}"
+    for i, w in enumerate([8, 18, 30, 17, 26, 23, 22, 34, 17, 19, 16], start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+@app.post("/api/sesiones-exportar-xlsx")
+async def api_exportar_bitacora_sesiones_xlsx(request: Request):
+    user = _verificar_token_sesion(request)
+    if not user or user.get("rol") not in ROLES_ADMIN_SEGURIDAD:
+        return JSONResponse({"ok": False, "error": "No autorizado."}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    locales = body.get("registros_locales") if isinstance(body.get("registros_locales"), list) else []
+    sids_cli = set(body.get("sids_activos") or [])
+    registros = await _consolidar_sesiones_permanente(locales, forzar_gh=False)
+    xlsx_bytes = await asyncio.to_thread(_generar_excel_sesiones_formateado_utee, registros, sids_cli)
+    fecha_hoy = datetime.now(timezone(timedelta(hours=-4))).strftime("%Y-%m-%d_%H%M")
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="Bitacora_Historica_Sesiones_UTEE_{fecha_hoy}.xlsx"'},
+    )
+
 if __name__ == "__main__":
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
