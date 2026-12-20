@@ -10424,8 +10424,8 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   }
 })();
 </script>
-        <script id="uteeSincronizarEtiquetasConMapa">
-(function sincronizarContadoresEtiquetasConMapaUTEE() {
+       <script id="uteeSincronizarEtiquetasConMapa">
+(function sincronizarContadoresSoloFuentesOficialesUTEE() {
   if (window._uteeSyncEtiquetasMapaActivo) return;
   window._uteeSyncEtiquetasMapaActivo = true;
 
@@ -10442,7 +10442,18 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     "EPIDEMIOLOGÍA": "statusEpidemiologia"
   };
 
-  let cacheEventosMapaYBackend = [];
+  // Lista cerrada y estricta de organismos técnicos y fuentes oficiales autorizadas por UTEE
+  const ORGANISMOS_OFICIALES_AUTORIZADOS = [
+    "funvisis", "sismosve", "inameh", "open-meteo", "gdacs", "glofas",
+    "usgs", "emsc", "globalquake", "volcanodiscovery", "smithsonian", "hans",
+    "eonet", "nasa", "oms", "who", "ops", "paho", "nhc", "noaa", "nws", "ptwc",
+    "utee", "sala situacional", "proteccion civil", "protección civil", "sen", "redsalud"
+  ];
+
+  // Rechazo explícito de medios de prensa o fuentes no técnicas en registros operativos
+  const FUENTES_NO_OFICIALES_BLOQUEADAS = /\b(google\s*news|prensa|periódico|periodico|diario|rumor|redes\s*sociales|twitter|tiktok|facebook|whatsapp|blog)\b/i;
+
+  let cacheEventosOficialesVerificados = [];
 
   function leerArr(clave) {
     try {
@@ -10460,12 +10471,63 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     return String(ev.categoria || "ONDAS / VAGUADAS").toUpperCase();
   }
 
+  function extraerCoordenadasValidas(ev) {
+    const la = Number(ev?.lat);
+    const lo = Number(ev?.lon);
+    if (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180 && (la !== 0 || lo !== 0)) {
+      return [la, lo];
+    }
+    const m = String(ev?.coordenadas || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+    if (m) {
+      const cLa = Number(m[1]), cLo = Number(m[2]);
+      if (Number.isFinite(cLa) && Number.isFinite(cLo) && Math.abs(cLa) <= 90 && Math.abs(cLo) <= 180 && (cLa !== 0 || cLo !== 0)) {
+        return [cLa, cLo];
+      }
+    }
+    return null;
+  }
+
+  function esEventoVerificadoPorFuenteOficial(ev) {
+    if (!ev || typeof ev !== "object") return false;
+
+    const fuenteRaw = String(ev.fuente || "").trim();
+    const fuenteLow = fuenteRaw.toLowerCase();
+    const tit = String(ev.titulo || "").trim();
+    const ubi = String(ev.ubicacion || "").trim();
+
+    // 1. Obligatorio tener fuente declarada, que NO sea prensa/Google News y SÍ pertenezca al catálogo oficial
+    if (!fuenteRaw || FUENTES_NO_OFICIALES_BLOQUEADAS.test(fuenteRaw)) return false;
+    const fuenteAutorizada = ORGANISMOS_OFICIALES_AUTORIZADOS.some((org) => fuenteLow.includes(org));
+    if (!fuenteAutorizada) return false;
+
+    // 2. Descartar mensajes de prueba, simulacros, quemas prescritas o boletines "sin actividad"
+    if (tit.length < 4) return false;
+    if (/\b(test\s+message|test\s+alert|simulacro|exercise|drill|prescribed\s+fire|rx-|no\s+active\s+tropical|no\s+tsunami|information\s+statement|cancelled|cancellation)\b/i.test(`${tit} ${ubi}`)) {
+      return false;
+    }
+
+    // 3. Respetar bloqueos manuales y filtro estricto del Punto 17 si aplica
+    const coords = extraerCoordenadasValidas(ev);
+    let candidato = { ...ev };
+    // Si el organismo oficial entregó coordenadas WGS84 exactas pero la ubicación venía con etiqueta genérica, fijar ubicación técnica verificada
+    if (coords && /^(monitoreo global|monitoreo volc[aá]nico global|vigilancia epidemiol[oó]gica global|nasa earth observatory)$/i.test(ubi)) {
+      candidato.ubicacion = `${fuenteRaw} (${coords[0].toFixed(3)}, ${coords[1].toFixed(3)})`;
+      candidato.coordenadas = `${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}`;
+    }
+
+    if (typeof window.tieneFuenteOficialYGeolocalizacionUTEE === "function") {
+      return window.tieneFuenteOficialYGeolocalizacionUTEE(candidato);
+    }
+
+    return Boolean(coords || ubi.length >= 4);
+  }
+
   function recalcularEtiquetasUnificadas() {
     const ahora = Date.now();
     const combinados = [
       ...leerArr("utee_eventos_vigentes_v1"),
       ...leerArr("utee_compendio_historico_permanente_v2"),
-      ...cacheEventosMapaYBackend
+      ...cacheEventosOficialesVerificados
     ];
 
     const vistos = new Set();
@@ -10473,21 +10535,19 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     Object.keys(MAPA_IDS_ETIQUETAS).forEach((k) => { conteo[k] = 0; });
 
     combinados.forEach((ev) => {
-      if (!ev || typeof ev !== "object") return;
-      const tit = String(ev.titulo || ev.categoria || "").trim();
-      if (tit.length < 3) return;
-      if (/\b(test\s+message|simulacro|prescribed\s+fire|rx-|no\s+active\s+tropical|no\s+tsunami)\b/i.test(tit)) return;
+      if (!esEventoVerificadoPorFuenteOficial(ev)) return;
 
       const rawTs = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : ahora));
       const ts = Number.isFinite(rawTs) && rawTs > 0 ? rawTs : ahora;
       if ((ahora - ts) > UN_MES) return;
 
       const cat = clasificarCat(ev);
+      const tit = String(ev.titulo || "").trim().toLowerCase();
       const ubi = String(ev.ubicacion || "")
         .toLowerCase()
         .replace(/^\[?(internacional|nacional|venezuela)\]?\s*[•|:-]?\s*/i, "")
         .trim();
-      const huella = `${cat}|${tit.toLowerCase().slice(0, 48)}|${ubi.slice(0, 32)}`;
+      const huella = `${cat}|${tit.slice(0, 48)}|${ubi.slice(0, 32)}`;
       if (vistos.has(huella)) return;
       vistos.add(huella);
 
@@ -10503,49 +10563,63 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     });
   }
 
-  async function cosecharEventosActivosMapaYBackend() {
+  async function cosecharSoloFuentesOficiales() {
     const recolectados = [];
-    const empujar = (ev, catDef, fuenteDef) => {
+
+    const empujarOficial = (ev, catDef, fuenteOficial) => {
       if (!ev || typeof ev !== "object") return;
       const tit = String(ev.titulo || ev.title || "").trim();
-      if (!tit || /\bno\s+active\b/i.test(tit)) return;
-      const ubi = String(ev.ubicacion || ev.place || fuenteDef).trim();
-      const coords = (ev.lat != null && ev.lon != null)
-        ? `${Number(ev.lat).toFixed(4)}, ${Number(ev.lon).toFixed(4)}`
-        : (ev.coordenadas || "");
-      recolectados.push({
+      if (!tit) return;
+
+      const la = ev.lat !== undefined && ev.lat !== null ? Number(ev.lat) : NaN;
+      const lo = ev.lon !== undefined && ev.lon !== null ? Number(ev.lon) : NaN;
+      const tieneCoords = Number.isFinite(la) && Number.isFinite(lo) && (la !== 0 || lo !== 0);
+      const coords = tieneCoords ? `${la.toFixed(4)}, ${lo.toFixed(4)}` : String(ev.coordenadas || "");
+
+      let ubi = String(ev.ubicacion || ev.place || "").trim();
+      if ((!ubi || /^(monitoreo global|monitoreo volc[aá]nico global|vigilancia epidemiol[oó]gica global|nasa earth observatory)$/i.test(ubi)) && tieneCoords) {
+        ubi = `${fuenteOficial} • Coord (${la.toFixed(3)}, ${lo.toFixed(3)})`;
+      }
+
+      const registro = {
         idUnico: ev.id || ev.idUnico || "",
         categoria: clasificarCat({ categoria: ev.categoria || catDef, titulo: tit }),
         titulo: tit,
         ubicacion: ubi,
+        lat: tieneCoords ? la : undefined,
+        lon: tieneCoords ? lo : undefined,
         coordenadas: coords,
-        magnitud: ev.magnitud || "Activo",
+        magnitud: ev.magnitud || "Verificado",
         nivel: ev.nivel || "AMARILLA",
-        fuente: ev.fuente || fuenteDef,
+        fuente: ev.fuente || fuenteOficial,
         ambito: ev.ambito || (/\bvenezuela\b/i.test(`${tit} ${ubi}`) ? "Nacional" : "Internacional"),
         timestampMs: Number(ev.timestampMs || Date.now())
-      });
+      };
+
+      // Filtro estricto: si no pasa validación de fuente oficial + ubicación/coordenadas reales, se descarta
+      if (!esEventoVerificadoPorFuenteOficial(registro)) return;
+      recolectados.push(registro);
     };
 
-    // 1. Fuentes del backend (/api/monitoreo-nacional)
+    // 1. Organismos oficiales consolidados por el backend (/api/monitoreo-nacional — NUNCA /api/alertas-rss)
     if (window.location.protocol !== "file:") {
       try {
         const r = await fetch("/api/monitoreo-nacional", { cache: "no-store" });
         if (r.ok) {
           const d = await r.json();
-          (d.sismos || []).forEach((x) => empujar(x, Number(x.mag_num || 0) >= 5 ? "TERREMOTO" : "SISMO", "FUNVISIS Oficial"));
-          (d.sismos_globalquake || []).forEach((x) => empujar(x, Number(x.mag_num || 0) >= 5 ? "TERREMOTO" : "SISMO", "GlobalQuake / EMSC"));
-          (d.volcanes_discovery || []).forEach((x) => empujar(x, "VOLCÁN", "VolcanoDiscovery"));
-          (d.eventos_gdacs || []).forEach((x) => empujar(x, x.categoria || "INUNDACIÓN", "GDACS ONU"));
-          (d.eventos_eonet || []).forEach((x) => empujar(x, x.categoria || "INCENDIO", "NASA EONET"));
-          (d.eventos_epidemiologicos || []).forEach((x) => empujar(x, "EPIDEMIOLOGÍA", "OMS / OPS"));
-          (d.eventos_nhc || []).forEach((x) => empujar(x, "ONDAS / VAGUADAS", "NHC / NOAA"));
-          (d.alertas_hidro_ve || []).forEach((x) => empujar(x, x.categoria || "ONDAS / VAGUADAS", "INAMEH VE"));
+          (d.sismos || []).forEach((x) => empujarOficial(x, Number(x.mag_num || 0) >= 5 ? "TERREMOTO" : "SISMO", "FUNVISIS Oficial"));
+          (d.sismos_globalquake || []).forEach((x) => empujarOficial(x, Number(x.mag_num || 0) >= 5 ? "TERREMOTO" : "SISMO", "GlobalQuake / EMSC"));
+          (d.volcanes_discovery || []).forEach((x) => empujarOficial(x, "VOLCÁN", "VolcanoDiscovery / USGS HANS"));
+          (d.eventos_gdacs || []).forEach((x) => empujarOficial(x, x.categoria || "INUNDACIÓN", "GDACS ONU"));
+          (d.eventos_eonet || []).forEach((x) => empujarOficial(x, x.categoria || "INCENDIO", "NASA EONET"));
+          (d.eventos_epidemiologicos || []).forEach((x) => empujarOficial(x, "EPIDEMIOLOGÍA", "OMS / OPS"));
+          (d.eventos_nhc || []).forEach((x) => empujarOficial(x, "ONDAS / VAGUADAS", "NHC / NOAA"));
+          (d.alertas_hidro_ve || []).forEach((x) => empujarOficial(x, x.categoria || "ONDAS / VAGUADAS", "INAMEH Oficial"));
         }
       } catch (_) {}
     }
 
-    // 2. Mismas fuentes directas que dibuja el mapa (USGS 24h + NASA EONET abiertos)
+    // 2. APIs científicas oficiales directas con coordenadas instrumentales (USGS + NASA EONET)
     try {
       const rU = await fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson");
       if (rU.ok) {
@@ -10554,14 +10628,14 @@ window.enviarCompendioActualTelegramUTEE = async function () {
           const mag = Number(f.properties?.mag || 0);
           const place = String(f.properties?.place || "").trim();
           const c = f.geometry?.coordinates || [];
-          if (!place || mag <= 0) return;
-          empujar({
+          if (!place || mag <= 0 || !Number.isFinite(Number(c[1])) || !Number.isFinite(Number(c[0]))) return;
+          empujarOficial({
             id: "usgs_" + f.id,
             categoria: mag >= 5.0 ? "TERREMOTO" : "SISMO",
             titulo: `${mag >= 5.0 ? "Terremoto" : "Sismo"} M ${mag.toFixed(1)}`,
             ubicacion: place,
-            lat: c[1],
-            lon: c[0],
+            lat: Number(c[1]),
+            lon: Number(c[0]),
             magnitud: `M ${mag.toFixed(1)}`,
             fuente: "USGS",
             timestampMs: Number(f.properties?.time || Date.now())
@@ -10583,17 +10657,18 @@ window.enviarCompendioActualTelegramUTEE = async function () {
         };
         (dE.events || []).forEach((ev) => {
           const tit = String(ev.title || "").trim();
-          if (!tit || /\b(prescribed\s+fire|rx-)\b/i.test(tit)) return;
           const g = ev.geometry?.[ev.geometry.length - 1];
           const coords = g?.coordinates || [];
+          if (!tit || !Number.isFinite(Number(coords[1])) || !Number.isFinite(Number(coords[0]))) return;
           const cat = mapCat[ev.categories?.[0]?.title] || "INCENDIO";
-          empujar({
+          const partes = tit.split(",").map((s) => s.trim()).filter(Boolean);
+          empujarOficial({
             id: "eonet_" + ev.id,
             categoria: cat,
             titulo: tit,
-            ubicacion: tit,
-            lat: coords[1],
-            lon: coords[0],
+            ubicacion: partes.length >= 2 ? partes.slice(1).join(", ") : `NASA EONET • Coord (${Number(coords[1]).toFixed(2)}, ${Number(coords[0]).toFixed(2)})`,
+            lat: Number(coords[1]),
+            lon: Number(coords[0]),
             fuente: "NASA EONET",
             timestampMs: Date.parse(g?.date || "") || Date.now()
           }, cat, "NASA EONET");
@@ -10601,34 +10676,36 @@ window.enviarCompendioActualTelegramUTEE = async function () {
       }
     } catch (_) {}
 
-    if (recolectados.length) {
-      cacheEventosMapaYBackend = recolectados;
+    cacheEventosOficialesVerificados = recolectados;
 
-      // Sincronizar también en utee_eventos_vigentes_v1 (en silencio, sin disparar voz ni Telegram)
-      // para que al hacer clic en cada tarjeta su modal muestre exactamente los mismos registros
-      const actuales = leerArr("utee_eventos_vigentes_v1");
-      const idsActuales = new Set(actuales.map((x) => `${x.idUnico || ""}|${(x.titulo || "").toLowerCase()}`));
-      let agregados = 0;
-      recolectados.forEach((ev) => {
-        const k = `${ev.idUnico || ""}|${ev.titulo.toLowerCase()}`;
-        if (!idsActuales.has(k)) {
-          idsActuales.add(k);
-          actuales.push(ev);
-          agregados += 1;
-        }
-      });
-      if (agregados > 0) {
-        actuales.sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0));
-        try {
-          localStorage.setItem("utee_eventos_vigentes_v1", JSON.stringify(actuales.slice(0, 450)));
-        } catch (_) {}
+    // Purgar de localStorage cualquier evento previo que no cumpla fuente oficial y sincronizar solo los oficiales verificados
+    const actuales = leerArr("utee_eventos_vigentes_v1").filter(esEventoVerificadoPorFuenteOficial);
+    const idsActuales = new Set(actuales.map((x) => `${x.idUnico || ""}|${(x.titulo || "").toLowerCase()}`));
+    let huboCambio = false;
+
+    recolectados.forEach((ev) => {
+      const k = `${ev.idUnico || ""}|${ev.titulo.toLowerCase()}`;
+      if (!idsActuales.has(k)) {
+        idsActuales.add(k);
+        actuales.push(ev);
+        huboCambio = true;
       }
+    });
+
+    if (huboCambio) {
+      actuales.sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0));
+      try {
+        localStorage.setItem("utee_eventos_vigentes_v1", JSON.stringify(actuales.slice(0, 450)));
+      } catch (_) {}
+    }
+
+    if (typeof window.limpiarEventosNoOficialesMapaYFeedUTEE === "function") {
+      try { window.limpiarEventosNoOficialesMapaYFeedUTEE(false); } catch (_) {}
     }
 
     recalcularEtiquetasUnificadas();
   }
 
-  // Enlazar con actualizarContadoresEtiquetasEventos para que nunca vuelva a pisar con 0
   if (typeof window.actualizarContadoresEtiquetasEventos === "function") {
     const _origAct = window.actualizarContadoresEtiquetasEventos;
     window.actualizarContadoresEtiquetasEventos = function () {
@@ -10640,8 +10717,8 @@ window.enviarCompendioActualTelegramUTEE = async function () {
 
   const iniciar = () => {
     recalcularEtiquetasUnificadas();
-    cosecharEventosActivosMapaYBackend();
-    setInterval(cosecharEventosActivosMapaYBackend, 60000);
+    cosecharSoloFuentesOficiales();
+    setInterval(cosecharSoloFuentesOficiales, 60000);
     setInterval(recalcularEtiquetasUnificadas, 6000);
   };
 
