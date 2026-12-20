@@ -3280,67 +3280,114 @@ def obtener_alertas_rss(pais: str = "", categoria: str = ""):
         resultados = [i for i in resultados if p in i["titulo"].lower()]
     return {"total": len(resultados), "items": resultados}
 
-# ================= AGREGADOR DE NOTICIAS Y VIGILANCIA RSS (SIN CORS) =================
+# ================= AGREGADOR DE NOTICIAS Y VIGILANCIA RSS (SOLO ÚLTIMAS 24-36H) =================
 import urllib.request
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 
 FUENTES_RSS_UTEE = [
-    ("Google News VE", "Nacional", "https://news.google.com/rss/search?q=(sismo+OR+inundacion+OR+lluvias+OR+deslizamiento+OR+incendio+OR+INAMEH+OR+FUNVISIS)+Venezuela&hl=es-419&gl=VE&ceid=VE:es-419"),
-    ("Vigilancia Epidemiológica", "Internacional", "https://news.google.com/rss/search?q=(brote+epidemiologico+OR+OPS+OR+OMS+OR+dengue+OR+alerta+sanitaria)&hl=es-419&gl=VE&ceid=VE:es-419"),
-    ("Desastres Globales", "Internacional", "https://news.google.com/rss/search?q=(terremoto+OR+tsunami+OR+erupcion+volcan+OR+inundaciones)&hl=es-419&gl=VE&ceid=VE:es-419"),
+    (
+        "Google News VE",
+        "Nacional",
+        "https://news.google.com/rss/search?q=(sismo+OR+inundacion+OR+lluvias+OR+deslizamiento+OR+incendio+OR+emergencia+OR+proteccion+civil+OR+INAMEH+OR+FUNVISIS)+Venezuela+when:1d&hl=es-419&gl=VE&ceid=VE:es-419",
+    ),
+    (
+        "Prensa VE 24h",
+        "Nacional",
+        "https://news.google.com/rss/search?q=(alerta+OR+aguacero+OR+desborde+OR+derrumbe+OR+accidente+OR+incendio)+Venezuela+when:1d&hl=es-419&gl=VE&ceid=VE:es-419",
+    ),
+    (
+        "Vigilancia Epidemiológica",
+        "Internacional",
+        "https://news.google.com/rss/search?q=(brote+OR+epidemia+OR+OPS+OR+OMS+OR+dengue+OR+alerta+sanitaria+OR+virus)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419",
+    ),
+    (
+        "Desastres Globales",
+        "Internacional",
+        "https://news.google.com/rss/search?q=(terremoto+OR+sismo+OR+tsunami+OR+erupcion+volcan+OR+inundaciones+OR+huracan)+when:1d&hl=es-419&gl=VE&ceid=VE:es-419",
+    ),
 ]
 
 @app.get("/api/alertas-rss")
 def obtener_alertas_rss_utee():
-    items = []
+    recolectados = []
     vistos = set()
-    headers = {"User-Agent": "Mozilla/5.0 (UTEE-SalaSituacional/1.0)"}
+    headers = {
+        "User-Agent": "Mozilla/5.0 (UTEE-SalaSituacional/1.0)",
+        "Cache-Control": "no-cache",
+    }
+    ahora_utc = datetime.now(timezone.utc)
+    tz_ve = timezone(timedelta(hours=-4))
+    max_antiguedad = timedelta(hours=36)  # Descarta cualquier noticia vieja o del mes
 
     for fuente_base, ambito_base, url in FUENTES_RSS_UTEE:
         try:
             req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            with urllib.request.urlopen(req, timeout=7) as resp:
                 xml_bytes = resp.read()
             root = ET.fromstring(xml_bytes)
-            for it in root.findall(".//item")[:10]:
+
+            for it in root.findall(".//item")[:20]:
                 titulo_raw = (it.findtext("title") or "").strip()
                 link = (it.findtext("link") or "").strip()
                 pub = (it.findtext("pubDate") or "").strip()
-                if not titulo_raw:
+                if not titulo_raw or not pub:
+                    continue
+
+                # Validar fecha real de publicación y descartar noticias viejas
+                try:
+                    dt_pub = parsedate_to_datetime(pub)
+                    if dt_pub.tzinfo is None:
+                        dt_pub = dt_pub.replace(tzinfo=timezone.utc)
+                    dt_utc = dt_pub.astimezone(timezone.utc)
+                except Exception:
+                    continue
+
+                edad = ahora_utc - dt_utc
+                if edad > max_antiguedad or edad < timedelta(minutes=-15):
                     continue
 
                 partes = titulo_raw.rsplit(" - ", 1)
                 titulo = partes[0].strip()
                 fuente = partes[1].strip() if len(partes) > 1 else fuente_base
 
-                clave = titulo.lower()[:75]
-                if clave in vistos:
+                clave = re.sub(r"\W+", "", titulo.lower())[:65]
+                if not clave or clave in vistos:
                     continue
                 vistos.add(clave)
 
-                fecha_fmt = "Reciente"
-                if pub:
-                    try:
-                        dt = parsedate_to_datetime(pub)
-                        fecha_fmt = dt.strftime("%d/%m %H:%M")
-                    except Exception:
-                        fecha_fmt = pub[:16]
+                # Etiqueta de tiempo fresca en hora de Venezuela (HLV)
+                dt_hlv = dt_utc.astimezone(tz_ve)
+                mins = max(1, int(edad.total_seconds() // 60))
+                if mins < 60:
+                    hace_txt = f"Hace {mins} min"
+                else:
+                    hace_txt = f"Hace {mins // 60}h"
+                fecha_fmt = f"{hace_txt} ({dt_hlv.strftime('%d/%m %H:%M')} HLV)"
 
                 es_ve = any(p in f"{titulo} {fuente}".lower() for p in [
-                    "venezuela", "caracas", "aragua", "miranda", "carabobo", "zulia",
-                    "sucre", "mérida", "merida", "táchira", "tachira", "bolívar",
-                    "inameh", "funvisis", "la guaira", "anzoátegui", "monagas"
+                    "venezuela", "caracas", "aragua", "maracay", "miranda", "carabobo",
+                    "zulia", "sucre", "cumaná", "cumana", "mérida", "merida", "táchira",
+                    "tachira", "bolívar", "bolivar", "inameh", "funvisis", "la guaira",
+                    "anzoátegui", "anzoategui", "monagas", "falcón", "falcon", "lara"
                 ])
-                items.append({
-                    "titulo": titulo,
-                    "fuente": fuente,
-                    "link": link,
-                    "fecha": fecha_fmt,
-                    "ambito": "Nacional" if es_ve else ambito_base
-                })
+
+                recolectados.append((
+                    dt_utc.timestamp(),
+                    {
+                        "titulo": titulo,
+                        "fuente": fuente,
+                        "link": link,
+                        "fecha": fecha_fmt,
+                        "ambito": "Nacional" if es_ve else ambito_base,
+                    }
+                ))
         except Exception:
             continue
+
+    # Ordenar estrictamente de la más reciente a la más antigua
+    recolectados.sort(key=lambda x: x[0], reverse=True)
+    items = [it for _, it in recolectados[:30]]
 
     return {"ok": True, "total": len(items), "items": items}
 
