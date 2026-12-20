@@ -2205,3 +2205,281 @@ if "PARCHE_UI_MAPA_REPLIEGUE_JS" in globals():
     PARCHE_UI_MAPA_REPLIEGUE_JS = PARCHE_UI_MAPA_REPLIEGUE_JS + "\n;\n" + PARCHE_PWA_INSTALABLE_UTEE_JS
 # === FIN MOTOR PWA APP INSTALABLE UTEE ===
 
+# ==============================================================================
+# BLINDAJE CREADORA + PERSISTENCIA GIST INALTERABLE DE BITÁCORA DE SESIONES
+# ==============================================================================
+GIST_FILENAME_SESIONES = "utee_bitacora_sesiones_backup.json"
+_SESIONES_HIDRATADAS_GIST = False
+_CACHE_BORRADOS_SESIONES: set[str] = set()
+
+
+def _es_solo_creadora_headers(usr: Optional[str], clv: Optional[str]) -> bool:
+    sesion = _autenticar_headers(usr, clv)
+    return bool(sesion and sesion.get("rol") == "creador")
+
+
+def _leer_sesiones_desde_gist_sync() -> List[Dict[str, Any]]:
+    if not GIST_TOKEN_NOMINA:
+        return []
+    gist_id = _buscar_o_crear_gist_nomina_sync(None)
+    if not gist_id:
+        return []
+    headers = {
+        "Authorization": f"Bearer {GIST_TOKEN_NOMINA}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "UTEE-SalaSituacional/1.0",
+    }
+    try:
+        req = urllib.request.Request(f"https://api.github.com/gists/{gist_id}", headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            info = json.loads(resp.read().decode("utf-8"))
+            archivo = (info.get("files") or {}).get(GIST_FILENAME_SESIONES) or {}
+            raw = archivo.get("content")
+            if raw:
+                datos = json.loads(raw)
+                if isinstance(datos, list):
+                    return datos
+                if isinstance(datos, dict) and isinstance(datos.get("registros"), list):
+                    for k_b in datos.get("eliminados_creadora", []):
+                        _CACHE_BORRADOS_SESIONES.add(str(k_b))
+                    return datos["registros"]
+    except Exception as e:
+        print(f"[Gist Leer Sesiones] {e}")
+    return []
+
+
+def _subir_sesiones_a_gist_sync(registros: List[Dict[str, Any]]) -> None:
+    if not GIST_TOKEN_NOMINA:
+        return
+    gist_id = _buscar_o_crear_gist_nomina_sync("{}")
+    if not gist_id:
+        return
+    headers = {
+        "Authorization": f"Bearer {GIST_TOKEN_NOMINA}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "UTEE-SalaSituacional/1.0",
+        "Content-Type": "application/json",
+    }
+    try:
+        payload_txt = json.dumps(
+            {
+                "registros": registros,
+                "eliminados_creadora": sorted(_CACHE_BORRADOS_SESIONES),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        body = json.dumps(
+            {
+                "description": GIST_DESC_NOMINA,
+                "files": {GIST_FILENAME_SESIONES: {"content": payload_txt}},
+            }
+        ).encode("utf-8")
+        req = urllib.request.Request(f"https://api.github.com/gists/{gist_id}", data=body, headers=headers, method="PATCH")
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            resp.read()
+    except Exception as e:
+        print(f"[Gist Guardar Sesiones] {e}")
+
+
+def _id_historico_sesion(r: Dict[str, Any]) -> str:
+    if r.get("id_registro"):
+        return str(r["id_registro"])
+    semilla = f"{r.get('sid','')}|{r.get('usuario','')}|{r.get('cedula','')}|{r.get('fechaHora') or r.get('hora_inicio') or ''}"
+    return "REG-" + _hashlib_ses.sha256(semilla.encode("utf-8")).hexdigest()[:16].upper()
+
+
+def cargar_bitacora_sesiones() -> List[Dict[str, Any]]:
+    global _SESIONES_HIDRATADAS_GIST
+    locales: List[Dict[str, Any]] = []
+    if ARCHIVO_BITACORA_SESIONES.exists():
+        try:
+            d = json.loads(ARCHIVO_BITACORA_SESIONES.read_text(encoding="utf-8"))
+            if isinstance(d, list):
+                locales = d
+        except Exception:
+            pass
+
+    if not _SESIONES_HIDRATADAS_GIST and GIST_TOKEN_NOMINA:
+        _SESIONES_HIDRATADAS_GIST = True
+        remotas = _leer_sesiones_desde_gist_sync()
+        if remotas:
+            mapa = {}
+            orden = []
+            for item in locales + remotas:
+                if not isinstance(item, dict):
+                    continue
+                rid = _id_historico_sesion(item)
+                if rid in _CACHE_BORRADOS_SESIONES:
+                    continue
+                item["id_registro"] = rid
+                if rid not in mapa:
+                    mapa[rid] = item
+                    orden.append(rid)
+                else:
+                    if item.get("revocada"):
+                        mapa[rid]["revocada"] = True
+            locales = [mapa[k] for k in orden]
+            ARCHIVO_BITACORA_SESIONES.write_text(json.dumps(locales, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    salida = []
+    for item in locales:
+        if not isinstance(item, dict):
+            continue
+        rid = _id_historico_sesion(item)
+        if rid in _CACHE_BORRADOS_SESIONES:
+            continue
+        item["id_registro"] = rid
+        salida.append(item)
+    return salida
+
+
+def guardar_bitacora_sesiones(lista: List[Dict[str, Any]]) -> None:
+    limpia = []
+    vistos = set()
+    for item in lista:
+        if not isinstance(item, dict):
+            continue
+        rid = _id_historico_sesion(item)
+        if rid in _CACHE_BORRADOS_SESIONES or rid in vistos:
+            continue
+        vistos.add(rid)
+        item["id_registro"] = rid
+        limpia.append(item)
+
+    # Sin recorte [:600]: se conserva el 100% del historial desde la apertura
+    ARCHIVO_BITACORA_SESIONES.write_text(json.dumps(limpia, ensure_ascii=False, indent=2), encoding="utf-8")
+    if GIST_TOKEN_NOMINA:
+        try:
+            loop = asyncio.get_running_loop()
+            loop.run_in_executor(None, _subir_sesiones_a_gist_sync, limpia)
+        except RuntimeError:
+            _subir_sesiones_a_gist_sync(limpia)
+
+
+# Sobrescribir registro para que cada nuevo login cree una entrada histórica propia sin pisar inicios anteriores
+def _registrar_o_actualizar_sesion_bitacora(
+    *,
+    sid: str,
+    usr_key: str,
+    rol: str,
+    rol_etiqueta: str,
+    redi: str,
+    jerarquia: str,
+    nombres: str,
+    apellidos: str,
+    cedula: str,
+    equipo: str,
+    ip_cliente: str,
+    disp_tag: str,
+    coord_txt: str = "",
+    es_pulso: bool = False,
+) -> Dict[str, Any]:
+    tz_ve = timezone(timedelta(hours=-4))
+    ahora_ts = int(time.time())
+    fecha_hora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M:%S")
+    bitacora = cargar_bitacora_sesiones()
+
+    existente = next((x for x in bitacora if str(x.get("sid") or "") == sid), None)
+    if existente and bool(existente.get("revocada")) and es_pulso:
+        SESIONES_VIVAS_MEM[sid] = {**existente, "revocada": True, "ultimo_pulso_ts": ahora_ts}
+        return existente
+
+    dispositivo_str = f"{equipo} • [{disp_tag}]{coord_txt}"
+
+    if es_pulso and existente:
+        # El pulso solo actualiza latido en vivo sobre el último inicio activo, sin borrar anteriores
+        existente["ultimoAccesoHLV"] = fecha_hora_ve
+        existente["ultimo_pulso_ts"] = ahora_ts
+        existente["ip"] = ip_cliente
+        existente["dispositivo"] = dispositivo_str
+        guardar_bitacora_sesiones(bitacora)
+        SESIONES_VIVAS_MEM[sid] = existente
+        return existente
+
+    # Si es un login nuevo (es_pulso=False), insertar SIEMPRE una fila nueva conservando todas las anteriores
+    id_reg = "REG-" + _hashlib_ses.sha256(f"{sid}|{fecha_hora_ve}|{ahora_ts}".encode("utf-8")).hexdigest()[:16].upper()
+    registro = {
+        "id_registro": id_reg,
+        "sid": sid,
+        "usuario": usr_key,
+        "rol": rol,
+        "rol_etiqueta": rol_etiqueta,
+        "redi": redi,
+        "jerarquia": jerarquia,
+        "nombres": nombres,
+        "apellidos": apellidos,
+        "cedula": cedula,
+        "fechaHora": fecha_hora_ve,
+        "ultimoAccesoHLV": fecha_hora_ve,
+        "ultimo_pulso_ts": ahora_ts,
+        "ip": ip_cliente,
+        "dispositivo": dispositivo_str,
+        "revocada": False,
+    }
+    bitacora.insert(0, registro)
+    guardar_bitacora_sesiones(bitacora)
+    SESIONES_VIVAS_MEM[sid] = registro
+    return registro
+
+
+# Bloquear revocación y eliminación de sesiones exclusivamente para la CREADORA
+router_repliegue.routes = [
+    r for r in router_repliegue.routes
+    if getattr(r, "path", "") not in {"/api/repliegue/sesiones/revocar", "/sesiones/revocar"}
+]
+
+
+@router_repliegue.post("/sesiones/revocar")
+async def revocar_sesion_solo_creadora(
+    request: Request,
+    x_usuario_utee: Optional[str] = Header(default=None),
+    x_clave_utee: Optional[str] = Header(default=None),
+):
+    if not _es_solo_creadora_headers(x_usuario_utee, x_clave_utee):
+        raise HTTPException(status_code=403, detail="Acción reservada exclusivamente a la Creadora del sistema.")
+    body = await request.json()
+    sid = str(body.get("sid") or "").strip()
+    if not sid:
+        raise HTTPException(status_code=400, detail="Falta SID de sesión.")
+    bitacora = cargar_bitacora_sesiones()
+    encontrada = False
+    for r in bitacora:
+        if str(r.get("sid") or "") == sid:
+            r["revocada"] = True
+            encontrada = True
+    guardar_bitacora_sesiones(bitacora)
+    if sid in SESIONES_VIVAS_MEM:
+        SESIONES_VIVAS_MEM[sid]["revocada"] = True
+    return {"ok": True, "revocada": encontrada}
+
+
+@router_repliegue.post("/sesiones/eliminar")
+async def eliminar_registro_sesion_solo_creadora(
+    request: Request,
+    x_usuario_utee: Optional[str] = Header(default=None),
+    x_clave_utee: Optional[str] = Header(default=None),
+):
+    if not _es_solo_creadora_headers(x_usuario_utee, x_clave_utee):
+        raise HTTPException(status_code=403, detail="Solo la Creadora del sistema puede eliminar registros de la bitácora.")
+    body = await request.json()
+    id_reg = str(body.get("id_registro") or "").strip()
+    sid_b = str(body.get("sid") or "").strip()
+    fh_b = str(body.get("fechaHora") or "").strip()
+
+    bitacora = cargar_bitacora_sesiones()
+    restantes = []
+    eliminados = 0
+    for r in bitacora:
+        rid = _id_historico_sesion(r)
+        coincide = (id_reg and rid == id_reg) or (
+            not id_reg and fh_b and str(r.get("fechaHora") or "") == fh_b and (not sid_b or str(r.get("sid") or "") == sid_b)
+        )
+        if coincide:
+            _CACHE_BORRADOS_SESIONES.add(rid)
+            eliminados += 1
+        else:
+            restantes.append(r)
+
+    guardar_bitacora_sesiones(restantes)
+    return {"ok": True, "eliminados": eliminados, "total": len(restantes)}
