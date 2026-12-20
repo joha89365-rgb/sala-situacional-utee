@@ -4627,6 +4627,98 @@ async def _bucle_mantener_bot_activo_en_nube():
 async def _iniciar_persistencia_vinculacion_nube():
     asyncio.create_task(_bucle_mantener_bot_activo_en_nube())
     
+    # ================= SINCRONIZACIÓN MULTI-EQUIPO DE MODELO CENTRAL (INVENTARIO, REDSALUD, SEN, FAMILIA Y KPIs) =================
+_CACHE_MODELO_CENTRAL_GLOBAL: dict = {"version_ts": 0.0, "modelo": None, "hidratado": False}
+
+
+async def _cargar_modelo_central_desde_nube() -> dict:
+    if not _CACHE_MODELO_CENTRAL_GLOBAL["hidratado"]:
+        remoto = await asyncio.to_thread(_leer_estado_gist_global_sync)
+        if isinstance(remoto, dict) and isinstance(remoto.get("modelo_central"), dict):
+            _CACHE_MODELO_CENTRAL_GLOBAL["modelo"] = remoto["modelo_central"]
+            _CACHE_MODELO_CENTRAL_GLOBAL["version_ts"] = float(remoto.get("modelo_central_ts") or time.time())
+        _CACHE_MODELO_CENTRAL_GLOBAL["hidratado"] = True
+    return _CACHE_MODELO_CENTRAL_GLOBAL
+
+
+@app.get("/api/modelo-central-utee")
+async def api_obtener_modelo_central_utee():
+    estado = await _cargar_modelo_central_desde_nube()
+    return {
+        "ok": True,
+        "version_ts": estado["version_ts"],
+        "modelo": estado["modelo"],
+    }
+
+
+@app.post("/api/modelo-central-utee")
+async def api_guardar_modelo_central_utee(request: Request):
+    user = _verificar_sesion_unificada_utee(request)
+    if not user:
+        return JSONResponse({"ok": False, "error": "Sesión requerida para sincronizar cambios."}, status_code=401)
+
+    rol_u = str(user.get("rol") or "").lower().strip()
+    if rol_u in ("segundo_comandante", "segundo_cmdte", "invitado"):
+        return JSONResponse({"ok": False, "error": "Perfil en modo solo lectura."}, status_code=403)
+
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "JSON inválido."}, status_code=400)
+
+    nuevo_modelo = body.get("modelo")
+    accion = str(body.get("accion") or "actualizar").lower()
+    if not isinstance(nuevo_modelo, dict):
+        return JSONResponse({"ok": False, "error": "Modelo inválido."}, status_code=400)
+
+    # Borrados, ediciones maestras o reinicio de contadores a 0: exclusivo de la Creadora
+    if accion in ("eliminar", "editar_maestro", "reiniciar_kpis") and rol_u not in ROLES_SOLO_CREADORA:
+        return JSONResponse({"ok": False, "error": "⛔ Solo la Creadora puede eliminar, editar o reiniciar registros."}, status_code=403)
+
+    ahora_ts = time.time()
+    _CACHE_MODELO_CENTRAL_GLOBAL["modelo"] = nuevo_modelo
+    _CACHE_MODELO_CENTRAL_GLOBAL["version_ts"] = ahora_ts
+    _CACHE_MODELO_CENTRAL_GLOBAL["hidratado"] = True
+
+    async def _persistir_en_gist():
+        remoto = await asyncio.to_thread(_leer_estado_gist_global_sync)
+        if not isinstance(remoto, dict):
+            remoto = {}
+        remoto["modelo_central"] = nuevo_modelo
+        remoto["modelo_central_ts"] = ahora_ts
+        await asyncio.to_thread(_guardar_estado_gist_global_sync, remoto)
+
+    asyncio.create_task(_persistir_en_gist())
+
+    # Si se emitió un reporte manual nuevo con ubicación, sumarlo también al compendio central
+    inc_lista = nuevo_modelo.get("incidentes")
+    if isinstance(inc_lista, list) and inc_lista:
+        ult = inc_lista[0]
+        if isinstance(ult, dict) and ult.get("id"):
+            coords_txt = str(ult.get("coordenadas") or "")
+            lat_i, lon_i = None, None
+            if "," in coords_txt:
+                partes = coords_txt.split(",")
+                lat_i = _a_float_seguro(partes[0])
+                lon_i = _a_float_seguro(partes[1])
+            _registrar_eventos_compendio_insarag([{
+                "id": str(ult.get("id")),
+                "categoria": str(ult.get("tipo") or "REPORTE").upper(),
+                "nivel": "NARANJA",
+                "titulo": str(ult.get("tipo") or "Reporte en Sala"),
+                "ubicacion": str(ult.get("ubicacion") or "Venezuela"),
+                "ambito": "nacional",
+                "lat": lat_i,
+                "lon": lon_i,
+                "lesionados": int(ult.get("lesionados") or 0),
+                "fallecidos_id": int(ult.get("fallecidos") or 0),
+                "damnificados": int(ult.get("damnificados") or 0),
+                "infraestructura_afectada": int(ult.get("infraestructuras") or 0),
+                "fuente": "Sala Situacional UTEE",
+            }], operador_firma=f"{user.get('grado','')} {user.get('nombre','')}".strip())
+
+    return {"ok": True, "version_ts": ahora_ts}
+    
 if __name__ == "__main__":
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
