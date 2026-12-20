@@ -9141,5 +9141,242 @@ const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
             arrancarRss();
         }
 </script>
+    <script id="uteeModuloRssFinal">
+(function conectarRssUTEE() {
+    if (window._uteeRssConectado) return;
+    window._uteeRssConectado = true;
+
+    const CLAVE_RSS_LEIDOS = "utee_rss_leidos_v1";
+    const FEEDS_RSS_DIRECTOS = [
+        { url: "https://www.who.int/feeds/entity/csr/don/en/rss.xml", fuente: "OMS / WHO" },
+        { url: "https://feeds.feedburner.com/ignites/rss", fuente: "RSS" }
+    ];
+
+    function leerLeidos() {
+        try {
+            const arr = JSON.parse(localStorage.getItem(CLAVE_RSS_LEIDOS) || "[]");
+            return new Set(Array.isArray(arr) ? arr : []);
+        } catch (_) {
+            return new Set();
+        }
+    }
+
+    function claveItem(it) {
+        return String(it?.link || it?.url || `${it?.fuente || ""}|${it?.titulo || ""}`).trim();
+    }
+
+    function marcarLeido(it) {
+        const k = claveItem(it);
+        if (!k) return;
+        const set = leerLeidos();
+        set.add(k);
+        localStorage.setItem(CLAVE_RSS_LEIDOS, JSON.stringify([...set].slice(-250)));
+    }
+
+    function inferirCategoriaRss(it) {
+        const raw = String(it?.categoria || "").toUpperCase();
+        if (raw && raw !== "GENERAL") return raw;
+        const t = `${it?.titulo || ""} ${it?.fuente || ""}`.toLowerCase();
+        if (/ebola|mpox|cholera|dengue|influenza|virus|who|paho|epidemi|outbreak|fever/.test(t)) return "EPIDEMIOLOGÍA";
+        if (/flood|inund|rain|lluvia/.test(t)) return "INUNDACIÓN";
+        if (/quake|sismo|terremoto/.test(t)) return "SISMO";
+        if (/volcan|erupt|ash/.test(t)) return "VOLCÁN";
+        if (/fire|incendio|wildfire/.test(t)) return "INCENDIO";
+        if (/landslide|desliz/.test(t)) return "DESLIZAMIENTO";
+        if (/storm|vaguada|clima|weather/.test(t)) return "ONDAS / VAGUADAS";
+        return "SEGURIDAD";
+    }
+
+    function asegurarPanel() {
+        if (document.getElementById("panelMonitoreoRssUTEE")) return;
+        const ancla = document.querySelector(".cronologia-diaria-stack") || document.getElementById("viewDashboard");
+        if (!ancla) return;
+
+        const panel = document.createElement("section");
+        panel.id = "panelMonitoreoRssUTEE";
+        panel.className = "panel-box";
+        panel.innerHTML =
+            `<div class="panel-header">` +
+                `<span><i class="fas fa-rss text-yellow"></i> MONITOREO RSS</span>` +
+                `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">` +
+                    `<span id="estadoRssUTEE" style="font-size:0.68rem;color:var(--accent-green);">Listo</span>` +
+                    `<button type="button" class="btn-mini" id="btnRefrescarRssUTEE"><i class="fas fa-sync-alt"></i> Actualizar</button>` +
+                `</div>` +
+            `</div>` +
+            `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">` +
+                `<input type="text" id="filtroRssTexto" class="form-control" style="flex:1;min-width:140px;margin-bottom:0;" placeholder="Filtrar país, brote...">` +
+                `<select id="filtroRssCat" class="form-control" style="max-width:210px;margin-bottom:0;">` +
+                    `<option value="TODOS">Todas las categorías</option>` +
+                    `<option value="EPIDEMIOLOGÍA">Epidemiología</option>` +
+                    `<option value="ONDAS / VAGUADAS">Clima / Tormentas</option>` +
+                    `<option value="INUNDACIÓN">Inundaciones</option>` +
+                    `<option value="DESLIZAMIENTO">Deslizamientos</option>` +
+                    `<option value="INCENDIO">Incendios</option>` +
+                    `<option value="SISMO">Sismos</option>` +
+                    `<option value="TERREMOTO">Terremotos</option>` +
+                    `<option value="TSUNAMI">Tsunamis</option>` +
+                    `<option value="VOLCÁN">Volcanes</option>` +
+                    `<option value="SEGURIDAD">Seguridad / Incidentes</option>` +
+                `</select>` +
+            `</div>` +
+            `<div id="listaRssUTEE" class="lista-registros-dia" style="max-height:365px;">Cargando feeds RSS...</div>`;
+
+        ancla.parentElement ? ancla.parentElement.insertBefore(panel, ancla) : ancla.appendChild(panel);
+        document.getElementById("btnRefrescarRssUTEE").onclick = () => cargarRss(true);
+        document.getElementById("filtroRssTexto").oninput = pintarRss;
+        document.getElementById("filtroRssCat").onchange = pintarRss;
+    }
+
+    function acoplarAlMapa() {
+        asegurarPanel();
+        const panel = document.getElementById("panelMonitoreoRssUTEE");
+        const mapSec = document.querySelector(".map-centered-section");
+        if (!panel || !mapSec || !mapSec.parentElement) return;
+
+        let fila = document.getElementById("filaMapaYRssUTEE");
+        if (!fila) {
+            fila = document.createElement("section");
+            fila.id = "filaMapaYRssUTEE";
+            fila.style.cssText = "display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,0.9fr);gap:16px;align-items:stretch;margin-bottom:18px;width:100%;";
+            mapSec.parentElement.insertBefore(fila, mapSec);
+            fila.appendChild(mapSec);
+        }
+        mapSec.style.marginBottom = "0";
+        mapSec.style.minWidth = "0";
+        const wrap = mapSec.querySelector(".map-centered-wrapper");
+        if (wrap) { wrap.style.maxWidth = "100%"; wrap.style.height = "100%"; }
+
+        if (panel.parentElement !== fila) {
+            panel.style.marginTop = "0";
+            panel.style.height = "100%";
+            panel.style.minWidth = "0";
+            fila.appendChild(panel);
+        }
+
+        const ajustar = () => {
+            fila.style.gridTemplateColumns = window.innerWidth <= 950
+                ? "1fr"
+                : "minmax(0,1.55fr) minmax(310px,0.9fr)";
+        };
+        ajustar();
+        window.addEventListener("resize", ajustar, { passive: true });
+    }
+
+    function pintarRss() {
+        const cont = document.getElementById("listaRssUTEE");
+        if (!cont) return;
+        const items = Array.isArray(window._itemsRssUTEE) ? window._itemsRssUTEE : [];
+        const q = (document.getElementById("filtroRssTexto")?.value || "").trim().toLowerCase();
+        const cat = document.getElementById("filtroRssCat")?.value || "TODOS";
+        const leidos = leerLeidos();
+
+        const filtrados = items.filter(it => {
+            const c = inferirCategoriaRss(it);
+            if (cat !== "TODOS" && !c.includes(cat)) return false;
+            if (q && !`${it.titulo || ""} ${it.fuente || ""} ${it.ubicacion || ""}`.toLowerCase().includes(q)) return false;
+            return true;
+        });
+
+        const ordenados = [
+            ...filtrados.filter(it => !leidos.has(claveItem(it))),
+            ...filtrados.filter(it => leidos.has(claveItem(it)))
+        ];
+
+        if (!ordenados.length) {
+            cont.innerHTML = `<div style="color:var(--text-muted);font-size:0.75rem;">Sin boletines RSS para el filtro actual.</div>`;
+            return;
+        }
+
+        cont.innerHTML = ordenados.slice(0, 25).map((it, idx) => {
+            const t = String(it.titulo || "Boletín RSS").replace(/</g, "&lt;");
+            const f = String(it.fuente || "RSS").replace(/</g, "&lt;");
+            const url = String(it.link || it.url || "").trim();
+            const esLeida = leidos.has(claveItem(it));
+            const badge = esLeida
+                ? `<span style="font-size:0.62rem;color:#94a3b8;font-weight:800;margin-left:6px;">LEÍDA</span>`
+                : `<span style="font-size:0.62rem;color:#00e676;font-weight:800;margin-left:6px;">NUEVA</span>`;
+            return `<div class="registro-dia-card" data-rss-idx="${idx}" style="${esLeida ? "opacity:0.55;border-left-color:#64748b;" : "border-left-color:#ffab00;"}cursor:pointer;">` +
+                `<strong style="color:#f8fafc;">${idx + 1}. [${f}] ${t}</strong>${badge}` +
+                `<div style="color:#94a3b8;font-size:0.69rem;margin-top:3px;">${it.fecha || "Reciente"}${url ? " • Abrir canal ↗" : ""}</div>` +
+            `</div>`;
+        }).join("");
+
+        cont.querySelectorAll("[data-rss-idx]").forEach(card => {
+            card.onclick = () => {
+                const it = ordenados[Number(card.dataset.rssIdx)];
+                if (!it) return;
+                const url = String(it.link || it.url || "").trim();
+                marcarLeido(it);
+                if (url) window.open(url, "_blank", "noopener,noreferrer");
+                pintarRss();
+            };
+        });
+    }
+
+    async function cargarRssDirectoXml() {
+        const recolectados = [];
+        for (const ep of FEEDS_RSS_DIRECTOS) {
+            try {
+                const r = await fetch(ep.url, { cache: "no-store" });
+                if (!r.ok) continue;
+                const xml = await r.text();
+                const doc = new DOMParser().parseFromString(xml, "text/xml");
+                Array.from(doc.querySelectorAll("item")).slice(0, 10).forEach(it => {
+                    const titulo = (it.querySelector("title")?.textContent || "").trim();
+                    const link = (it.querySelector("link")?.textContent || "").trim();
+                    const fecha = (it.querySelector("pubDate")?.textContent || "").trim();
+                    if (titulo) recolectados.push({ titulo, link, fecha, fuente: ep.fuente, categoria: "EPIDEMIOLOGÍA" });
+                });
+            } catch (_) {}
+        }
+        return recolectados;
+    }
+
+    async function cargarRss(manual = false) {
+        acoplarAlMapa();
+        const st = document.getElementById("estadoRssUTEE");
+        if (st) st.textContent = manual ? "Actualizando..." : "Sincronizando...";
+
+        if (window.location.protocol !== "file:") {
+            try {
+                const r = await fetch("/api/alertas-rss", { cache: "no-store" });
+                if (r.ok) {
+                    const d = await r.json();
+                    const lista = Array.isArray(d.items) ? d.items : (Array.isArray(d.alertas) ? d.alertas : (Array.isArray(d.entries) ? d.entries : []));
+                    if (lista.length) {
+                        window._itemsRssUTEE = lista;
+                        if (st) st.textContent = `● ${lista.length} feed(s)`;
+                        pintarRss();
+                        return;
+                    }
+                }
+            } catch (_) {}
+        }
+
+        const xmlItems = await cargarRssDirectoXml();
+        if (xmlItems.length) {
+            window._itemsRssUTEE = xmlItems;
+            if (st) st.textContent = `● ${xmlItems.length} RSS`;
+        } else if (st) {
+            st.textContent = "Sin feeds RSS disponibles";
+        }
+        pintarRss();
+    }
+
+    window.cargarRssUTEE = cargarRss;
+
+    const iniciar = () => {
+        acoplarAlMapa();
+        cargarRss(false);
+        setInterval(() => cargarRss(false), 300000);
+    };
+
+    if (document.readyState === "loading") {
+        window.addEventListener("DOMContentLoaded", iniciar, { once: true });
+    } else {
+        iniciar();
+    }
+})();
+</script>
 </body>
 </html>
