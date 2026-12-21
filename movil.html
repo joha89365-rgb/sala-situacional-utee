@@ -2256,6 +2256,1106 @@
   };
 })();
 </script>
+    <!-- ==================== PARCHE ADITIVO INTEGRAL MÓVIL ↔ PC (6 CORRECCIONES UTEE) ==================== -->
+<style id="uteeEstilosParcheMovilPC">
+    /* Badges faltantes en módulos secundarios */
+    .badge-stock { padding: 2px 7px; border-radius: 999px; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.3px; }
+    .badge-optimal { background: rgba(0, 230, 118, 0.16); color: #00e676; border: 1px solid rgba(0, 230, 118, 0.45); }
+    .badge-critical { background: rgba(255, 23, 68, 0.18); color: #ff5252; border: 1px solid rgba(255, 23, 68, 0.48); }
+    .badge-warning { background: rgba(255, 171, 0, 0.18); color: #ffd740; border: 1px solid rgba(255, 171, 0, 0.48); }
+
+    /* 4. Bitácora limitada a <= 5 eventos visibles + barra lateral de botones Subir / Bajar */
+    .utee-bitacora-wrap-movil {
+        display: flex;
+        align-items: stretch;
+        gap: 7px;
+        position: relative;
+    }
+    .utee-bitacora-wrap-movil #listaEventosMovil {
+        flex: 1 1 auto;
+        max-height: 295px; /* Exactamente ~5 filas visibles */
+        overflow-y: auto;
+        scroll-behavior: smooth;
+        padding-right: 3px;
+        -webkit-overflow-scrolling: touch;
+    }
+    .utee-bitacora-wrap-movil #listaEventosMovil::-webkit-scrollbar { width: 5px; }
+    .utee-bitacora-wrap-movil #listaEventosMovil::-webkit-scrollbar-thumb { background: #1e3a5f; border-radius: 6px; }
+
+    .utee-bitacora-controles-lat {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 6px;
+        width: 36px;
+        flex-shrink: 0;
+    }
+    .utee-btn-scroll-bitacora {
+        flex: 1;
+        background: linear-gradient(180deg, #10203b, #0b162a);
+        border: 1px solid rgba(0, 168, 255, 0.45);
+        color: #7dd3fc;
+        border-radius: 8px;
+        font-size: 0.9rem;
+        font-weight: 900;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 48px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+    }
+    .utee-btn-scroll-bitacora:active {
+        background: rgba(0, 168, 255, 0.32);
+        color: #ffffff;
+    }
+    .utee-btn-scroll-bitacora small {
+        font-size: 0.52rem;
+        font-weight: 800;
+        margin-top: 2px;
+        color: #cbd5e1;
+    }
+
+    /* 6. Cuadros Estadísticos del Compendio idénticos a PC */
+    .utee-comp-kpis {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+    .utee-comp-kpi-card {
+        background: #091224;
+        border: 1px solid #1e3a5f;
+        border-radius: 8px;
+        padding: 9px 10px;
+    }
+    .utee-comp-kpi-card span { font-size: 0.64rem; color: #94a3b8; font-weight: 700; display: block; }
+    .utee-comp-kpi-card strong { font-size: 1.18rem; font-weight: 900; color: #f8fafc; }
+
+    .utee-tabla-estadistica {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.7rem;
+        margin-top: 6px;
+    }
+    .utee-tabla-estadistica th {
+        background: #0b172d;
+        color: #7dd3fc;
+        text-align: left;
+        padding: 6px 7px;
+        border-bottom: 1px solid #1e3a5f;
+        font-weight: 800;
+    }
+    .utee-tabla-estadistica td {
+        padding: 6px 7px;
+        border-bottom: 1px solid rgba(30, 45, 74, 0.55);
+        color: #e2e8f0;
+    }
+    .utee-barra-pct-bg {
+        width: 100%;
+        height: 7px;
+        background: #070d19;
+        border-radius: 999px;
+        overflow: hidden;
+        border: 1px solid #1e2d4a;
+    }
+    .utee-barra-pct-fill {
+        height: 100%;
+        border-radius: 999px;
+    }
+</style>
+
+<script id="uteeParcheSincroniaYModulosPCMovil">
+(function activarSincroniaTotalPCMovilUTEE() {
+    if (window._uteeParcheSincroniaPCMovilV1) return;
+    window._uteeParcheSincroniaPCMovilV1 = true;
+
+    const CLAVE_SESION = "utee_sesion_activa_v4";
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const CLAVE_MODELO = "utee_modelo_central_v1";
+    const CLAVE_HUELLAS_ALERTA = "utee_mov_huellas_alerta_v2";
+    const CLAVE_HUELLAS_TG = "utee_mov_huellas_tg_v2";
+    const CLAVE_HUELLAS_VOZ = "utee_mov_huellas_voz_v2";
+
+    // Marca exacta del momento en que abrió esta pestaña/sesión: nada con timestamp previo puede ir a Telegram automáticamente
+    let marcaInicioSesionMs = Date.now();
+    let sincroniaInicialCompletada = false;
+    window._permitirEnvioManualTg = false;
+
+    function leerJSON(clave, def) {
+        try { const v = JSON.parse(localStorage.getItem(clave) || "null"); return v ?? def; }
+        catch (_) { return def; }
+    }
+    function guardarJSON(clave, val) {
+        try { localStorage.setItem(clave, JSON.stringify(val)); } catch (_) {}
+    }
+    function obtenerSesion() {
+        try { return JSON.parse(sessionStorage.getItem(CLAVE_SESION) || "null"); }
+        catch (_) { return null; }
+    }
+
+    // =========================================================================
+    // CORRECCIÓN 2: ESCUDO ANTI-DUPLICIDAD DE TELEGRAM AL INICIAR SESIÓN MÓVIL
+    // =========================================================================
+    const _fetchBase = window.fetch;
+    window.fetch = async function(url, opts = {}) {
+        const urlStr = typeof url === "string" ? url : String(url?.url || "");
+
+        // Capturar token de sesión cuando se hace login (incluyendo perfil Operador USAR)
+        if (urlStr.includes("/api/repliegue/sesiones/login")) {
+            const resp = await _fetchBase.call(this, url, opts);
+            try {
+                const clon = resp.clone();
+                const data = await clon.json();
+                if (data && data.token) {
+                    sessionStorage.setItem("UTEE_SESSION_TOKEN", data.token);
+                }
+            } catch (_) {}
+            return resp;
+        }
+
+        // Bloquear cualquier disparo automático a /api/alerta-telegram de eventos ya existentes al iniciar sesión
+        if (urlStr.includes("/api/alerta-telegram") && !window._permitirEnvioManualTg) {
+            if (!sincroniaInicialCompletada || (Date.now() - marcaInicioSesionMs) < 12000) {
+                console.info("[UTEE Móvil] Bloqueado reenvío a Telegram durante sincronización inicial de sesión.");
+                return new Response(JSON.stringify({ ok: true, telegram_ok: true, omitido_por_sincronia_sesion: true }), {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" }
+                });
+            }
+            // Verificar contra registro global de ids/huellas ya sincronizados
+            try {
+                const bodyObj = opts?.body ? JSON.parse(opts.body) : {};
+                const msgTxt = String(bodyObj.mensaje || "");
+                const setTg = new Set(leerJSON(CLAVE_HUELLAS_TG, []));
+                const firmaMsg = "msg|" + msgTxt.replace(/\s+/g, " ").slice(0, 140);
+                if (setTg.has(firmaMsg)) {
+                    return new Response(JSON.stringify({ ok: true, telegram_ok: true, deduplicado: true }), {
+                        status: 200,
+                        headers: { "Content-Type": "application/json" }
+                    });
+                }
+                setTg.add(firmaMsg);
+                guardarJSON(CLAVE_HUELLAS_TG, Array.from(setTg).slice(-900));
+            } catch (_) {}
+        }
+
+        return _fetchBase.call(this, url, opts);
+    };
+
+    // Exponer función de voz faltante para alertas reales nuevas
+    window.enColarLocucionMovil = function(frase) {
+        if (!sincroniaInicialCompletada || (Date.now() - marcaInicioSesionMs) < 10000) return;
+        if (!obtenerSesion() || !("speechSynthesis" in window) || !frase) return;
+        try {
+            const u = new SpeechSynthesisUtterance(frase);
+            u.lang = "es-ES";
+            window.speechSynthesis.speak(u);
+        } catch (_) {}
+    };
+
+    // =========================================================================
+    // CORRECCIÓN 3: INCLUIR SESIÓN "OPERADOR USAR" EN LOGIN Y EN MÓDULO SESIONES
+    // =========================================================================
+    function inyectarPerfilOperadorUsar() {
+        const selLogin = document.getElementById("loginUteeUsuario");
+        if (selLogin && !selLogin.querySelector('option[value="operador_usar"]')) {
+            const opt = document.createElement("option");
+            opt.value = "operador_usar";
+            opt.textContent = "Operador USAR (Terreno / Búsqueda y Rescate)";
+            // Insertarlo justo después de Sala Situacional
+            const refSala = selLogin.querySelector('option[value="sala_situacional"]');
+            if (refSala && refSala.nextSibling) selLogin.insertBefore(opt, refSala.nextSibling);
+            else selLogin.appendChild(opt);
+        }
+    }
+
+    // Respaldo de autenticación y permisos para Operador USAR
+    const _iniciarSesionOrig = window.iniciarSesionMovil;
+    window.iniciarSesionMovil = async function() {
+        // Al iniciar cualquier sesión, reiniciar marca temporal y sellar eventos existentes para CERO Telegram duplicado
+        marcaInicioSesionMs = Date.now();
+        sincroniaInicialCompletada = false;
+
+        await sincronizarTodosLosEventosConServidor(true);
+
+        const selU = document.getElementById("loginUteeUsuario");
+        const esOperadorUsar = selU && selU.value === "operador_usar";
+
+        if (typeof _iniciarSesionOrig === "function") {
+            await _iniciarSesionOrig.apply(this, arguments);
+        }
+
+        // Si el servidor aún mapea operador_usar como usar_terreno o requiere fallback compatible con backend
+        const errEl = document.getElementById("loginUteeError");
+        if (esOperadorUsar && !obtenerSesion() && errEl && errEl.textContent.includes("Credencial")) {
+            // Reintentar con alias usar_terreno por compatibilidad con app.py / modulo_repliegue.py
+            const password = document.getElementById("loginUteeClave")?.value.trim() || "";
+            const jerarquia = document.getElementById("loginUteeJerarquia")?.value.trim() || "";
+            const cedula = document.getElementById("loginUteeCedula")?.value.trim() || "";
+            const nombres = document.getElementById("loginUteeNombres")?.value.trim() || "";
+            const apellidos = document.getElementById("loginUteeApellidos")?.value.trim() || "";
+            try {
+                const r2 = await fetch("/api/repliegue/sesiones/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        usuario: "usar_terreno",
+                        rol_solicitado: "operador_usar",
+                        password, jerarquia, nombres, apellidos, cedula,
+                        dispositivo_id: localStorage.getItem("utee_id_dispositivo_v1") || "MOV-USAR"
+                    })
+                });
+                const d2 = await r2.json().catch(() => ({}));
+                if (r2.ok && d2.ok) {
+                    const ses = {
+                        usuario: "operador_usar",
+                        rolReal: "usar_terreno",
+                        redi: d2.perfil?.redi || "USAR TERRENO",
+                        etiqueta: "OPERADOR USAR",
+                        jerarquia, nombres, apellidos, cedula
+                    };
+                    sessionStorage.setItem(CLAVE_SESION, JSON.stringify(ses));
+                    errEl.textContent = "";
+                    document.getElementById("pantalla-bloqueo-sesion-utee").style.display = "none";
+                    document.body.classList.remove("utee-login-abierto");
+                }
+            } catch (_) {}
+        }
+
+        aplicarAjustesRolOperadorUsar();
+        await sincronizarTodosLosEventosConServidor(true);
+        setTimeout(() => { sincroniaInicialCompletada = true; }, 3500);
+    };
+
+    function aplicarAjustesRolOperadorUsar() {
+        const ses = obtenerSesion();
+        if (!ses) return;
+        const esUsar = ses.usuario === "operador_usar" || ses.rolReal === "usar_terreno" || ses.rolReal === "operador_usar";
+        if (esUsar) {
+            const badge = document.getElementById("badgeRolUI");
+            const sesTxt = document.getElementById("sesionActivaTxt");
+            if (badge) badge.textContent = "OPERADOR USAR";
+            if (sesTxt) sesTxt.textContent = `${ses.jerarquia || ""} ${ses.nombres || ""}`.trim();
+            // Operador USAR puede ver Dashboard, Mapa operativo de evento, Cargar Reporte en Terreno y Compendio de consulta
+            document.body.classList.remove("utee-sin-mapa-movil");
+            document.getElementById("btnNavInfMapa")?.style.setProperty("display", "flex");
+            ["menuInv", "menuAud", "menuProg"].forEach(id => {
+                const el = document.getElementById(id); if (el) el.style.display = "none";
+            });
+            ["menuRep", "menuSan", "menuFam"].forEach(id => {
+                const el = document.getElementById(id); if (el) el.style.display = "";
+            });
+        }
+    }
+
+    // =========================================================================
+    // CORRECCIÓN 1: SINCRONIZACIÓN TOTAL DE EVENTOS MÓVIL ↔ PC AL INICIAR SESIÓN
+    // =========================================================================
+    function sellarEventosComoYaReportados(listaEventos) {
+        const setAlerta = new Set(leerJSON(CLAVE_HUELLAS_ALERTA, []));
+        const setTg = new Set(leerJSON(CLAVE_HUELLAS_TG, []));
+        const setVoz = new Set(leerJSON(CLAVE_HUELLAS_VOZ, []));
+        const VENTANA = 15 * 60 * 1000;
+
+        (listaEventos || []).forEach(ev => {
+            if (!ev) return;
+            const ts = Number(ev.timestampMs || ev.ts || Date.now());
+            const bloque = Math.floor(ts / VENTANA);
+            const lat = Number(ev.lat || 0), lon = Number(ev.lon || 0);
+            const coords4 = ev.coordenadas || `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+            const coords2 = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+            const cat = String(ev.categoria || "SISMO").toUpperCase();
+
+            const h1 = `${cat}|${coords2}|${bloque}`;
+            const h2 = `${cat}|${coords4}|${bloque}`;
+            const hId = `id|${ev.id || ev.idUnico || ""}`;
+
+            [h1, h2, hId].forEach(h => {
+                setAlerta.add(h);
+                setVoz.add(h);
+                setTg.add(`tg|${h}`);
+            });
+        });
+
+        guardarJSON(CLAVE_HUELLAS_ALERTA, Array.from(setAlerta).slice(-1000));
+        guardarJSON(CLAVE_HUELLAS_TG, Array.from(setTg).slice(-1000));
+        guardarJSON(CLAVE_HUELLAS_VOZ, Array.from(setVoz).slice(-1000));
+    }
+
+    function canonCategoriaSync(raw) {
+        const t = `${raw?.categoria || ""} ${raw?.tipo || ""} ${raw?.titulo || ""}`.toUpperCase();
+        if (t.includes("TERREMOTO")) return "TERREMOTO";
+        if (t.includes("SISMO")) return "SISMO";
+        if (t.includes("TSUNAMI")) return "TSUNAMI";
+        if (t.includes("INUND")) return "INUNDACIÓN";
+        if (t.includes("DESLIZ")) return "DESLIZAMIENTO";
+        if (t.includes("INCEND")) return "INCENDIO";
+        if (t.includes("VOLC")) return "VOLCÁN";
+        if (t.includes("CLIMA") || t.includes("NIÑO")) return "CLIMA / EL NIÑO";
+        return "ONDAS / VAGUADAS";
+    }
+
+    function normalizarEventoUniversal(ev) {
+        if (!ev || typeof ev !== "object") return null;
+        let lat = Number(ev.lat), lon = Number(ev.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) {
+            const m = String(ev.coordenadas || ev.ubicacion || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+            if (m) { lat = Number(m[1]); lon = Number(m[2]); }
+        }
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+            if (/\bvenezuela\b/i.test(String(ev.ubicacion || ev.ambito || ""))) { lat = 7.8000; lon = -66.5000; }
+            else return null;
+        }
+
+        let ts = Number(ev.timestampMs || ev.ts || ev.timeMs || ev.time || 0);
+        if (!Number.isFinite(ts) || ts < 946684800000) {
+            const p = Date.parse(String(ev.fechaISO || ev.fecha || ev.updated || ""));
+            ts = (Number.isFinite(p) && p > 946684800000) ? p : Date.now();
+        }
+
+        const cat = canonCategoriaSync(ev);
+        const ubi = String(ev.ubicacion || "Venezuela").replace(/^📍\s*/, "").trim();
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(ubi) && !/^internacional/i.test(ubi));
+
+        return {
+            id: String(ev.idUnico || ev.id || `${cat}_${ts}_${lat.toFixed(2)}_${lon.toFixed(2)}`),
+            idUnico: String(ev.idUnico || ev.id || `${cat}_${ts}_${lat.toFixed(2)}_${lon.toFixed(2)}`),
+            categoria: cat,
+            ambito: esNac ? "Nacional" : "Internacional",
+            titulo: String(ev.titulo || ev.tipo || cat).trim(),
+            ubicacion: ubi,
+            coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+            lat, lon,
+            magnitud: String(ev.magnitud || "Activo").trim(),
+            profundidad: String(ev.profundidad || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(cat) ? "10.0 km" : "Superficial")).trim(),
+            nivel: String(ev.nivel || "AMARILLA").toUpperCase(),
+            fuente: String(ev.fuente || (esNac ? "FUNVISIS / INAMEH" : "USGS / EONET")).trim(),
+            descripcion: String(ev.descripcion || ev.novedad || "").trim(),
+            lesionados: Number(ev.lesionados || 0),
+            fallecidos: Number(ev.fallecidos || 0),
+            damnificados: Number(ev.damnificados || 0),
+            infraestructuras: Number(ev.infraestructuras || 0),
+            timestampMs: ts,
+            fechaHoraStr: ev.fechaHoraStr || (new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV")
+        };
+    }
+
+    async function sincronizarTodosLosEventosConServidor(sellarSinAlertar = false) {
+        const recolectados = [
+            ...leerJSON(CLAVE_VIGENTES, []),
+            ...leerJSON(CLAVE_COMPENDIO, [])
+        ];
+
+        if (window.location.protocol !== "file:") {
+            // 1. Compendio central compartido con PC
+            try {
+                const rComp = await _fetchBase("/api/repliegue/compendio-eventos", { cache: "no-store" });
+                if (rComp.ok) {
+                    const dComp = await rComp.json().catch(() => ({}));
+                    if (Array.isArray(dComp.eventos)) recolectados.push(...dComp.eventos);
+                    if (Array.isArray(dComp.incidentes_impacto)) {
+                        const mod = leerJSON(CLAVE_MODELO, { incidentes: [], red_salud_sen: [], familia_segura: [] });
+                        const idsLocales = new Set((mod.incidentes || []).map(i => i.id));
+                        dComp.incidentes_impacto.forEach(inc => {
+                            if (inc && !idsLocales.has(inc.id)) mod.incidentes.push(inc);
+                        });
+                        guardarJSON(CLAVE_MODELO, mod);
+                    }
+                }
+            } catch (_) {}
+
+            // 2. Monitoreo nacional / multipeligro compartido con PC
+            try {
+                const rMon = await _fetchBase("/api/monitoreo-nacional", { cache: "no-store" });
+                if (rMon.ok) {
+                    const dMon = await rMon.json().catch(() => ({}));
+                    [
+                        ...(dMon.sismos || []), ...(dMon.sismos_globalquake || []),
+                        ...(dMon.volcanes_discovery || []), ...(dMon.eventos_gdacs || []),
+                        ...(dMon.eventos_eonet || []), ...(dMon.alertas_hidro_ve || []),
+                        ...(dMon.reportes_sala || [])
+                    ].forEach(x => recolectados.push(x));
+                }
+            } catch (_) {}
+        }
+
+        const mapaUnico = new Map();
+        recolectados.map(normalizarEventoUniversal).filter(Boolean).forEach(ev => {
+            const claveDedup = `${ev.categoria}|${ev.lat.toFixed(2)},${ev.lon.toFixed(2)}|${Math.floor(ev.timestampMs / 600000)}`;
+            const existente = mapaUnico.get(ev.id) || mapaUnico.get(claveDedup);
+            if (!existente || ev.timestampMs > existente.timestampMs) {
+                mapaUnico.set(ev.id, ev);
+                mapaUnico.set(claveDedup, ev);
+            }
+        });
+
+        const unicos = Array.from(new Set(mapaUnico.values())).sort((a, b) => b.timestampMs - a.timestampMs).slice(0, 500);
+
+        if (sellarSinAlertar) {
+            sellarEventosComoYaReportados(unicos);
+        }
+
+        guardarJSON(CLAVE_VIGENTES, unicos);
+        guardarJSON(CLAVE_COMPENDIO, unicos);
+
+        const elSync = document.getElementById("syncTimer");
+        if (elSync) elSync.textContent = `SINC PC↔MÓVIL: ${unicos.length} EV.`;
+
+        if (typeof window.renderizarCompendioEstadisticoMovil === "function") {
+            window.renderizarCompendioEstadisticoMovil();
+        }
+        return unicos;
+    }
+
+    // =========================================================================
+    // CORRECCIÓN 4: BITÁCORA DEL DÍA CON <= 5 VISIBLES + DESLIZAR + BOTONES ▲ / ▼
+    // =========================================================================
+    function instalarBitacoraCompactaConBotonesLaterales() {
+        const lista = document.getElementById("listaEventosMovil");
+        if (!lista || lista.parentElement?.classList.contains("utee-bitacora-wrap-movil")) return;
+
+        const wrap = document.createElement("div");
+        wrap.className = "utee-bitacora-wrap-movil";
+
+        const barraLat = document.createElement("div");
+        barraLat.className = "utee-bitacora-controles-lat";
+        barraLat.innerHTML = `
+            <button type="button" class="utee-btn-scroll-bitacora" title="Subir en la bitácora" onclick="window.deslizarBitacoraMovil(-1)">
+                <i class="fas fa-chevron-up"></i>
+                <small>SUBIR</small>
+            </button>
+            <button type="button" class="utee-btn-scroll-bitacora" title="Bajar en la bitácora" onclick="window.deslizarBitacoraMovil(1)">
+                <i class="fas fa-chevron-down"></i>
+                <small>BAJAR</small>
+            </button>
+        `;
+
+        lista.parentNode.insertBefore(wrap, lista);
+        wrap.appendChild(lista);
+        wrap.appendChild(barraLat);
+    }
+
+    window.deslizarBitacoraMovil = function(direccion) {
+        const lista = document.getElementById("listaEventosMovil");
+        if (!lista) return;
+        // Desplaza de 3 en 3 tarjetas (~175px) con animación suave
+        lista.scrollBy({ top: direccion * 175, behavior: "smooth" });
+    };
+
+    // =========================================================================
+    // CORRECCIÓN 5: CARGAR Y EMITIR REPORTE EXACTAMENTE IGUAL A LA VERSIÓN PC
+    // =========================================================================
+    const MUNICIPIOS_VENEZUELA_COMPLETO = {
+        "Amazonas": ["Atures", "Alto Orinoco", "Atabapo", "Autana", "Manapiare", "Maroa", "Río Negro"],
+        "Anzoátegui": ["Simón Bolívar (Barcelona)", "Juan Antonio Sotillo (Puerto La Cruz)", "Diego Bautista Urbaneja (Lechería)", "Guanta", "Simón Rodríguez (El Tigre)", "Anaco", "Freites", "Peñalver", "Píritu"],
+        "Apure": ["San Fernando", "Achaguas", "Biruaca", "Muñoz", "Páez (Guasdualito)", "Pedro Camejo", "Rómulo Gallegos"],
+        "Aragua": ["Girardot (Maracay)", "Libertador (Palo Negro)", "Santiago Mariño (Turmero)", "Francisco Linares Alcántara", "José Félix Ribas (La Victoria)", "Sucre (Cagua)", "Mario Briceño Iragorry", "Zamora (Villa de Cura)", "Tovar", "Costa de Oro"],
+        "Barinas": ["Barinas", "Alberto Arvelo Torrealba", "Antonio José de Sucre", "Bolívar", "Ezequiel Zamora", "Obispos", "Pedraza", "Rojas", "Sosa"],
+        "Bolívar": ["Angostura del Orinoco (Ciudad Bolívar)", "Caroní (Ciudad Guayana)", "Cedeño", "El Callao", "Gran Sabana", "Piar (Upata)", "Roscio", "Sifontes", "Sucre"],
+        "Carabobo": ["Valencia", "Puerto Cabello", "Naguanagua", "San Diego", "Los Guayos", "Guacara", "Libertador (Tocuyito)", "Carlos Arvelo", "Juan José Mora", "Mariara"],
+        "Cojedes": ["Ezequiel Zamora (San Carlos)", "Tinaquillo", "Tinaco", "Anzoátegui", "Girardot", "Lima Blanco", "Pao", "Ricaurte", "Rómulo Gallegos"],
+        "Delta Amacuro": ["Tucupita", "Antonio Díaz", "Casacoima", "Pedernales"],
+        "Distrito Capital": ["Libertador (Caracas)"],
+        "Falcón": ["Miranda (Coro)", "Carirubana (Punto Fijo)", "Los Taques", "Falcón", "Silva (Tucacas)", "Monseñor Iturriza", "Colina", "Zamora", "Mauroa"],
+        "Guárico": ["Juan Germán Roscio (San Juan de los Morros)", "Francisco de Miranda (Calabozo)", "Leonardo Infante (Valle de la Pascua)", "José Tadeo Monagas", "Zaraza", "Camaguán", "El Socorro"],
+        "La Guaira": ["Vargas (La Guaira / Maiquetía / Catia La Mar / Caraballeda / Naiguatá)"],
+        "Lara": ["Iribarren (Barquisimeto)", "Palavecino (Cabudare)", "Torres (Carora)", "Jiménez (Quíbor)", "Morán (El Tocuyo)", "Crespo", "Andrés Eloy Blanco", "Simón Planas", "Urdaneta"],
+        "Mérida": ["Libertador (Mérida)", "Alberto Adriani (El Vigía)", "Campo Elías (Ejido)", "Sucre (Lagunillas)", "Tovar", "Santos Marquina", "Rangel", " Rivas Dávila"],
+        "Miranda": ["Guaicaipuro (Los Teques)", "Sucre (Petare)", "Baruta", "Chacao", "El Hatillo", "Plaza (Guarenas)", "Zamora (Guatire)", "Cristóbal Rojas (Charallave)", "Lander (Ocumare)", "Brión (Higuerote)", "Páez (Río Chico)"],
+        "Monagas": ["Maturín", "Ezequiel Zamora (Punta de Mata)", "Bolívar (Caripito)", "Caripe", "Acosta", "Cedeño", "Libertador", "Piar", "Punceres", "Sotillo"],
+        "Nueva Esparta": ["Mariño (Porlamar)", "Arismendi (La Asunción)", "Maneiro (Pampatar)", "Marcano (Juan Griego)", "Antolín del Campo", "Díaz", "García", "Gómez", "Península de Macanao", "Tubores", "Villalba (Coche)"],
+        "Portuguesa": ["Guanare", "Páez (Acarigua)", "Araure", "Turén", "Esteller", "Sucre", "Ospino", "Agua Blanca", "San Genaro de Boconoíto"],
+        "Sucre": ["Sucre (Cumaná)", "Bermúdez (Carúpano)", "Valdez (Güiria)", "Montes (Cumanacoa)", "Ribero (Cariaco)", "Bolívar (Marigüitar)", "Mejía", "Cruz Salmerón Acosta (Araya)", "Mariño (Irapa)", "Arismendi (Río Caribe)", "Benítez", "Cajigal", "Andrés Eloy Blanco", "Andrés Mata", "Libertador"],
+        "Táchira": ["San Cristóbal", "Cárdenas (Táriba)", "Bolívar (San Antonio)", "Pedro María Ureña", "Junín (Rubio)", "Jáuregui (La Grita)", "García de Hevia (La Fría)", "Ayacucho", "Guásimos", "Torbes"],
+        "Trujillo": ["Trujillo", "Valera", "Boconó", "San Rafael de Carvajal", " Pampán", "Pampanito", "Motatán", "Escuque", "Miranda", "Rafael Rangel"],
+        "Yaracuy": ["San Felipe", "Peña (Yaritagua)", "Bruzual (Chivacoa)", "Independencia", "Nirgua", "Cocorote", "Sucre", "Urachiche", "Veroes"],
+        "Zulia": ["Maracaibo", "San Francisco", "Cabimas", "Lagunillas (Ciudad Ojeda)", "Mara", "Colón", "Machiques de Perijá", "Baralt", "Miranda", "Guajira", "Valmore Rodríguez"],
+        "Dependencias Federales": ["Archipiélago Los Roques", "La Orchila", "La Tortuga", "Isla de Aves", "Los Testigos", "La Blanquilla"]
+    };
+
+    function homologarFormularioReporteConPC() {
+        const vistaRep = document.getElementById("viewReporte");
+        if (!vistaRep || document.getElementById("repNivelAlertaPC")) return;
+        const caja = vistaRep.querySelector(".panel-box");
+        if (!caja) return;
+
+        // Poblar los 25 estados/dependencias completos respetando jurisdicción REDI si aplica
+        const ESTADOS_REDI_MAP = {
+            redi_capital: ["Distrito Capital", "Miranda", "La Guaira"],
+            redi_central: ["Aragua", "Carabobo", "Cojedes", "Yaracuy"],
+            redi_llanos: ["Apure", "Barinas", "Guárico", "Portuguesa"],
+            redi_occidental: ["Falcón", "Lara", "Zulia"],
+            redi_andes: ["Mérida", "Táchira", "Trujillo"],
+            redi_oriental: ["Anzoátegui", "Monagas", "Sucre"],
+            redi_guayana: ["Amazonas", "Bolívar", "Delta Amacuro"],
+            redi_maritima: ["Nueva Esparta", "Dependencias Federales"]
+        };
+
+        window.actualizarEstadosReportePCMovil = function() {
+            const ses = obtenerSesion();
+            const selEst = document.getElementById("repEstado");
+            if (!selEst) return;
+            const permitidos = ESTADOS_REDI_MAP[ses?.usuario] || Object.keys(MUNICIPIOS_VENEZUELA_COMPLETO);
+            const actual = selEst.value;
+            selEst.innerHTML = '<option value="">Seleccione Estado...</option>' +
+                permitidos.map(e => `<option value="${e}">${e}</option>`).join("");
+            if (permitidos.includes(actual)) selEst.value = actual;
+        };
+
+        window.cargarMunicipiosMovil = function() {
+            const est = document.getElementById("repEstado")?.value || "";
+            const selM = document.getElementById("repMunicipio");
+            if (!selM) return;
+            const muns = MUNICIPIOS_VENEZUELA_COMPLETO[est] || [];
+            selM.innerHTML = '<option value="">Seleccione Municipio...</option>' +
+                muns.map(m => `<option value="${m}">${m}</option>`).join("");
+        };
+
+        // Inyectar los campos de PC faltantes antes del botón Emitir Alerta Actual
+        const btnEmitir = caja.querySelector("button.btn-action");
+        if (!btnEmitir) return;
+
+        const bloqueExtraPC = document.createElement("div");
+        bloqueExtraPC.id = "camposHomologadosPCMovil";
+        bloqueExtraPC.innerHTML = `
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div>
+                    <label style="font-size:0.66rem;color:#fde047;font-weight:800;">NIVEL DE ALERTA (PC)</label>
+                    <select id="repNivelAlertaPC" class="form-control">
+                        <option value="AMARILLA">🟡 Alerta Amarilla (Vigilancia)</option>
+                        <option value="NARANJA">🟠 Alerta Naranja (Preparación)</option>
+                        <option value="ROJA">🔴 Alerta Roja (Impacto / Despliegue)</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-size:0.66rem;color:var(--text-muted);font-weight:700;">PROFUNDIDAD / PARÁM.</label>
+                    <input type="text" id="repProfundidadPC" class="form-control" placeholder="Ej. 10.0 km / Superficial">
+                </div>
+            </div>
+
+            <label style="font-size:0.66rem;color:#7dd3fc;font-weight:800;">FUENTE OFICIAL / UNIDAD REPORTANTE</label>
+            <select id="repFuentePC" class="form-control">
+                <option value="Sala Situacional UTEE">Sala Situacional UTEE</option>
+                <option value="Operador USAR en Terreno">Operador USAR en Terreno</option>
+                <option value="FUNVISIS">FUNVISIS</option>
+                <option value="INAMEH">INAMEH</option>
+                <option value="Protección Civil / Bomberos">Protección Civil / Bomberos</option>
+                <option value="REDI / ZODI Operativa">REDI / ZODI Operativa</option>
+                <option value="USGS / GDACS / EONET">USGS / GDACS / EONET</option>
+            </select>
+
+            <label style="font-size:0.66rem;color:var(--text-muted);font-weight:700;">NOVEDAD TÁCTICA / DESCRIPCIÓN INSARAG (IGUAL A PC)</label>
+            <textarea id="repDescripcionPC" rows="3" class="form-control" style="font-size:0.8rem;" placeholder="Detalle afectaciones, unidades en sitio, acciones tomadas o requerimientos USAR..."></textarea>
+
+            <div style="display:flex;align-items:center;gap:8px;margin:4px 0 10px 0;background:rgba(0,168,255,0.08);padding:8px 10px;border-radius:7px;border:1px solid rgba(0,168,255,0.3);">
+                <input type="checkbox" id="repEnviarTelegramPC" checked style="width:18px;height:18px;min-height:18px;margin:0;">
+                <label for="repEnviarTelegramPC" style="font-size:0.72rem;color:#e2e8f0;font-weight:700;cursor:pointer;">
+                    Sincronizar con Compendio PC + Mapa + Difundir reporte nuevo a Telegram
+                </label>
+            </div>
+        `;
+        caja.insertBefore(bloqueExtraPC, btnEmitir);
+
+        // Etiquetas claras encima de los 4 contadores numéricos de impacto (como en PC)
+        const inpLes = document.getElementById("repLesionados");
+        const inpFal = document.getElementById("repFallecidos");
+        const inpDam = document.getElementById("repDamnificados");
+        const inpInf = document.getElementById("repInfra");
+        const ponerLabel = (inp, txt, col) => {
+            if (!inp || inp.previousElementSibling?.tagName === "SMALL") return;
+            const wrapField = document.createElement("div");
+            inp.parentNode.insertBefore(wrapField, inp);
+            const sm = document.createElement("small");
+            sm.style.cssText = `display:block;font-size:0.64rem;font-weight:800;color:${col};margin-bottom:3px;`;
+            sm.textContent = txt;
+            wrapField.appendChild(sm);
+            wrapField.appendChild(inp);
+        };
+        ponerLabel(inpLes, "LESIONADOS", "#ffab00");
+        ponerLabel(inpFal, "FALLECIDOS", "#ff5252");
+        ponerLabel(inpDam, "DAMNIFICADOS", "#38bdf8");
+        ponerLabel(inpInf, "VIVIENDAS / INFRAESTRUCTURAS", "#00e676");
+
+        window.actualizarEstadosReportePCMovil();
+        window.cargarMunicipiosMovil();
+
+        // Sobrescribir emitirReporteMovil para guardar todos los campos PC y sincronizar con Backend + PC + Telegram
+        window.emitirReporteMovil = async function() {
+            const ses = obtenerSesion();
+            const esInt = document.getElementById("repAmbitoMovil")?.value === "Internacional";
+            const est = document.getElementById("repEstado")?.value || "";
+            const mun = document.getElementById("repMunicipio")?.value || "";
+            const pais = document.getElementById("repPaisInt")?.value.trim() || "";
+            const loc = document.getElementById("repLocalidad")?.value.trim() || "";
+            const tipo = document.getElementById("repTipo")?.value || "SISMO";
+            const mag = document.getElementById("repMagnitud")?.value.trim() || "Alerta Operativa";
+            const nivel = document.getElementById("repNivelAlertaPC")?.value || "AMARILLA";
+            const prof = document.getElementById("repProfundidadPC")?.value.trim() || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(tipo) ? "10.0 km" : "Superficial");
+            const fuente = document.getElementById("repFuentePC")?.value || "Sala Situacional UTEE";
+            const desc = document.getElementById("repDescripcionPC")?.value.trim() || "";
+            const enviarTg = document.getElementById("repEnviarTelegramPC")?.checked !== false;
+
+            const lat = Number(document.getElementById("repLat")?.value);
+            const lon = Number(document.getElementById("repLon")?.value);
+            const les = parseInt(document.getElementById("repLesionados")?.value, 10) || 0;
+            const fal = parseInt(document.getElementById("repFallecidos")?.value, 10) || 0;
+            const dam = parseInt(document.getElementById("repDamnificados")?.value, 10) || 0;
+            const inf = parseInt(document.getElementById("repInfra")?.value, 10) || 0;
+
+            if (!esInt && !est) return alert("⚠️ Seleccione el Estado del evento.");
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+                return alert("⚠️ Ingrese Latitud y Longitud o pulse 'Usar Coordenadas GPS Actuales'.");
+            }
+
+            const ubi = esInt
+                ? `Internacional • ${[pais, loc].filter(Boolean).join(" • ") || "Exterior"}`
+                : `Venezuela • ${[est, mun, loc].filter(Boolean).join(" • ")}`;
+
+            const ahoraMs = Date.now();
+            const idEv = `rep_utee_${ahoraMs}`;
+            const fechaStr = new Date(ahoraMs).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV";
+
+            const nuevoEv = {
+                id: idEv,
+                idUnico: idEv,
+                ambito: esInt ? "Internacional" : "Nacional",
+                categoria: tipo,
+                titulo: `${tipo} — ${mag}`,
+                ubicacion: ubi,
+                estado: est,
+                municipio: mun,
+                localidad: loc,
+                coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+                lat, lon,
+                magnitud: mag,
+                profundidad: prof,
+                nivel,
+                fuente,
+                descripcion: desc,
+                lesionados: les,
+                fallecidos: fal,
+                damnificados: dam,
+                infraestructuras: inf,
+                operador: ses ? `${ses.jerarquia || ""} ${ses.nombres || ""} ${ses.apellidos || ""} (${ses.etiqueta || ses.usuario})`.trim() : "Sala Móvil",
+                timestampMs: ahoraMs,
+                fechaHoraStr: fechaStr
+            };
+
+            // 1. Actualizar modelo de impacto (KPIs Lesionados / Fallecidos / Damnificados / Infraestructuras)
+            const mod = leerJSON(CLAVE_MODELO, { incidentes: [], red_salud_sen: [], familia_segura: [] });
+            if (les > 0 || fal > 0 || dam > 0 || inf > 0) {
+                mod.incidentes.unshift({
+                    id: "inc_" + ahoraMs,
+                    tipo, ubicacion: ubi,
+                    lesionados: les, fallecidos: fal, damnificados: dam, infraestructuras: inf,
+                    descripcion: desc,
+                    fecha_hora: fechaStr
+                });
+                guardarJSON(CLAVE_MODELO, mod);
+            }
+
+            // 2. Guardar en almacenamiento local compartido y sellar su huella
+            const listaActual = [nuevoEv, ...leerJSON(CLAVE_VIGENTES, [])];
+            guardarJSON(CLAVE_VIGENTES, listaActual.slice(0, 500));
+            guardarJSON(CLAVE_COMPENDIO, listaActual.slice(0, 500));
+            sellarEventosComoYaReportados([nuevoEv]);
+
+            // 3. Persistir en el servidor para que la PC y los demás móviles lo vean al instante
+            if (window.location.protocol !== "file:") {
+                try {
+                    await _fetchBase("/api/repliegue/compendio-eventos", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ evento: nuevoEv })
+                    });
+                } catch (_) {}
+            }
+
+            // 4. Envío limpio a Telegram (única vez, numerado desde 1, sin encabezados internos de corte)
+            if (enviarTg && window.location.protocol !== "file:") {
+                const impactoLinea = (les || fal || dam || inf)
+                    ? `\nImpacto: Lesionados: ${les} | Fallecidos: ${fal} | Damnificados: ${dam} | Infraestructuras: ${inf}`
+                    : "";
+                const descLinea = desc ? `\nDetalle: ${desc}` : "";
+                const msg = [
+                    `🚨 UTEE SUCRE — REPORTE OPERATIVO (${nuevoEv.ambito.toUpperCase()})`,
+                    `1. [${nuevoEv.nivel}] ${nuevoEv.titulo}`,
+                    `Ubicación: ${nuevoEv.ubicacion}`,
+                    `Coordenadas: ${nuevoEv.coordenadas} | Prof.: ${nuevoEv.profundidad}`,
+                    `Fuente: ${nuevoEv.fuente} | Responsable: ${nuevoEv.operador}${impactoLinea}${descLinea}`,
+                    `Hora: ${nuevoEv.fechaHoraStr}`
+                ].join("\n");
+
+                try {
+                    window._permitirEnvioManualTg = true;
+                    await fetch("/api/alerta-telegram", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ mensaje: msg, mensaje_markdown: msg })
+                    });
+                } catch (_) {} finally {
+                    window._permitirEnvioManualTg = false;
+                }
+            }
+
+            // Limpiar campos del formulario tras emitir
+            ["repLocalidad", "repMagnitud", "repProfundidadPC", "repDescripcionPC"].forEach(id => {
+                const el = document.getElementById(id); if (el) el.value = "";
+            });
+            ["repLesionados", "repFallecidos", "repDamnificados", "repInfra"].forEach(id => {
+                const el = document.getElementById(id); if (el) el.value = "0";
+            });
+
+            await sincronizarTodosLosEventosConServidor(true);
+            if (typeof window.volarAEventoMovil === "function") window.volarAEventoMovil(nuevoEv);
+            else if (typeof window.irBarraMovil === "function") window.irBarraMovil("mapa");
+        };
+    }
+
+    // Formato limpio para reportes/partes a Telegram: numeración desde 1, Nacionales e Internacionales separados por línea en blanco y sin encabezados internos de turno
+    window.generarCorteMovil = function() {
+        const area = document.getElementById("txtCorteMovil");
+        if (!area) return;
+        const eventos = leerJSON(CLAVE_VIGENTES, []).map(normalizarEventoUniversal).filter(Boolean);
+        const nac = eventos.filter(e => e.ambito === "Nacional").slice(0, 10);
+        const intl = eventos.filter(e => e.ambito !== "Nacional").slice(0, 10);
+
+        const bloques = [];
+        bloques.push(`🇻🇪 MONITOREO SITUACIONAL UTEE SUCRE`);
+        bloques.push(`EVENTOS NACIONALES:`);
+        if (nac.length) {
+            nac.forEach((e, idx) => {
+                bloques.push(`${idx + 1}. ${e.titulo} — ${e.ubicacion} (${e.magnitud}) • ${e.fechaHoraStr}`);
+            });
+        } else {
+            bloques.push(`1. Sin novedades nacionales críticas en el período actual.`);
+        }
+
+        bloques.push(``); // Línea en blanco estricta entre Nacionales e Internacionales
+
+        bloques.push(`🌐 EVENTOS INTERNACIONALES:`);
+        if (intl.length) {
+            intl.forEach((e, idx) => {
+                bloques.push(`${idx + 1}. ${e.titulo} — ${e.ubicacion} (${e.magnitud}) • ${e.fechaHoraStr}`);
+            });
+        } else {
+            bloques.push(`1. Sin eventos internacionales relevantes registrados.`);
+        }
+
+        area.value = bloques.join("\n");
+    };
+
+    const _enviarCorteOrig = window.enviarCorteMovilTelegram;
+    window.enviarCorteMovilTelegram = async function() {
+        try {
+            window._permitirEnvioManualTg = true;
+            if (typeof _enviarCorteOrig === "function") return await _enviarCorteOrig.apply(this, arguments);
+        } finally {
+            window._permitirEnvioManualTg = false;
+        }
+    };
+
+    // =========================================================================
+    // CORRECCIÓN 6: COMPENDIO CON CUADROS ESTADÍSTICOS TAL CUAL COMO EN LA PC
+    // =========================================================================
+    const CATEGORIAS_COMPENDIO = [
+        { key: "SISMO", label: "Sismos", color: "#ffab00" },
+        { key: "TERREMOTO", label: "Terremotos", color: "#ff1744" },
+        { key: "TSUNAMI", label: "Tsunamis", color: "#00a8ff" },
+        { key: "ONDAS / VAGUADAS", label: "Ondas / Vaguadas", color: "#38bdf8" },
+        { key: "INUNDACIÓN", label: "Inundaciones", color: "#2563eb" },
+        { key: "DESLIZAMIENTO", label: "Deslizamientos", color: "#f59e0b" },
+        { key: "INCENDIO", label: "Incendios", color: "#ef4444" },
+        { key: "CLIMA / EL NIÑO", label: "Clima / El Niño", color: "#eab308" },
+        { key: "VOLCÁN", label: "Volcanes", color: "#dc2626" }
+    ];
+
+    function instalarEstructuraCompendioPC() {
+        const vistaComp = document.getElementById("viewCompendio");
+        if (!vistaComp || document.getElementById("contenedorEstadisticasCompendioPC")) return;
+        const panel = vistaComp.querySelector(".panel-box");
+        const lista = document.getElementById("listaCompendioMovil");
+        if (!panel || !lista) return;
+
+        const contenedorStats = document.createElement("div");
+        contenedorStats.id = "contenedorEstadisticasCompendioPC";
+        contenedorStats.innerHTML = `
+            <!-- Filtros idénticos a PC -->
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px;">
+                <select id="filtroCompAmbitoPC" class="form-control" style="margin-bottom:0;min-height:36px;font-size:0.75rem;" onchange="window.renderizarCompendioEstadisticoMovil()">
+                    <option value="TODOS">Ámbito: Todos</option>
+                    <option value="Nacional">🇻🇪 Solo Nacionales</option>
+                    <option value="Internacional">🌐 Solo Internacionales</option>
+                </select>
+                <select id="filtroCompPeriodoPC" class="form-control" style="margin-bottom:0;min-height:36px;font-size:0.75rem;" onchange="window.renderizarCompendioEstadisticoMovil()">
+                    <option value="TODOS">Período: Histórico Total</option>
+                    <option value="24H">Últimas 24 Horas</option>
+                    <option value="7D">Últimos 7 Días (Semana)</option>
+                    <option value="30D">Últimos 30 Días (1 Mes)</option>
+                </select>
+            </div>
+            <select id="filtroCompCategoriaPC" class="form-control" style="margin-bottom:10px;min-height:36px;font-size:0.75rem;" onchange="window.renderizarCompendioEstadisticoMovil()">
+                <option value="TODAS">Categoría: Todas las Amenazas</option>
+                ${CATEGORIAS_COMPENDIO.map(c => `<option value="${c.key}">${c.label}</option>`).join("")}
+            </select>
+
+            <!-- 4 Tarjetas Resumen del Compendio -->
+            <div class="utee-comp-kpis">
+                <div class="utee-comp-kpi-card">
+                    <span>TOTAL COMPENDIO</span>
+                    <strong id="compKpiTotal" style="color:#38bdf8;">0</strong>
+                </div>
+                <div class="utee-comp-kpi-card">
+                    <span>NACIONALES (VE)</span>
+                    <strong id="compKpiNac" style="color:#00e676;">0</strong>
+                </div>
+                <div class="utee-comp-kpi-card">
+                    <span>INTERNACIONALES</span>
+                    <strong id="compKpiInt" style="color:#7dd3fc;">0</strong>
+                </div>
+                <div class="utee-comp-kpi-card">
+                    <span>ÚLTIMAS 24 HORAS</span>
+                    <strong id="compKpi24h" style="color:#fde047;">0</strong>
+                </div>
+            </div>
+
+            <!-- Cuadro Estadístico 1: Distribución por Tipo de Evento -->
+            <div style="background:#081020;border:1px solid #1e3a5f;border-radius:9px;padding:10px;margin-bottom:12px;">
+                <div style="font-size:0.74rem;font-weight:800;color:#38bdf8;margin-bottom:4px;">
+                    <i class="fas fa-chart-bar"></i> CUADRO ESTADÍSTICO POR TIPO DE EVENTO
+                </div>
+                <div style="overflow-x:auto;">
+                    <table class="utee-tabla-estadistica">
+                        <thead>
+                            <tr>
+                                <th>Amenaza</th>
+                                <th style="text-align:center;">Nac.</th>
+                                <th style="text-align:center;">Int.</th>
+                                <th style="text-align:center;">Total</th>
+                                <th style="width:75px;">%</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tablaCompendioPorTipoBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Cuadro Estadístico 2: Nivel de Alerta e Impacto Consolidado -->
+            <div style="background:#081020;border:1px solid #1e3a5f;border-radius:9px;padding:10px;margin-bottom:12px;">
+                <div style="font-size:0.74rem;font-weight:800;color:#fde047;margin-bottom:6px;">
+                    <i class="fas fa-shield-alt"></i> CUADRO ESTADÍSTICO DE ALERTAS E IMPACTO INSARAG
+                </div>
+                <table class="utee-tabla-estadistica">
+                    <thead>
+                        <tr>
+                            <th>Indicador Operativo</th>
+                            <th style="text-align:right;">Cantidad</th>
+                            <th style="text-align:right;">Proporción / Estado</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tablaCompendioAlertasImpactoBody"></tbody>
+                </table>
+            </div>
+
+            <div style="font-size:0.74rem;font-weight:800;color:#ffffff;margin-bottom:8px;">
+                <i class="fas fa-list-ol text-blue"></i> REGISTROS DETALLADOS DEL COMPENDIO
+            </div>
+        `;
+
+        panel.insertBefore(contenedorStats, lista);
+    }
+
+    window.renderizarCompendioEstadisticoMovil = function() {
+        instalarEstructuraCompendioPC();
+        const contLista = document.getElementById("listaCompendioMovil");
+        if (!contLista) return;
+
+        const base = leerJSON(CLAVE_COMPENDIO, []).map(normalizarEventoUniversal).filter(Boolean);
+        const q = (document.getElementById("buscarCompendioMovil")?.value || "").trim().toLowerCase();
+        const fAmb = document.getElementById("filtroCompAmbitoPC")?.value || "TODOS";
+        const fPer = document.getElementById("filtroCompPeriodoPC")?.value || "TODOS";
+        const fCat = document.getElementById("filtroCompCategoriaPC")?.value || "TODAS";
+
+        const ahora = Date.now();
+        const filtrados = base.filter(ev => {
+            if (fAmb !== "TODOS" && ev.ambito !== fAmb) return false;
+            if (fCat !== "TODAS" && ev.categoria !== fCat) return false;
+            if (fPer === "24H" && (ahora - ev.timestampMs) > 24 * 3600 * 1000) return false;
+            if (fPer === "7D" && (ahora - ev.timestampMs) > 7 * 24 * 3600 * 1000) return false;
+            if (fPer === "30D" && (ahora - ev.timestampMs) > 30 * 24 * 3600 * 1000) return false;
+            if (q && !`${ev.titulo} ${ev.ubicacion} ${ev.categoria} ${ev.fuente} ${ev.magnitud}`.toLowerCase().includes(q)) return false;
+            return true;
+        });
+
+        // Actualizar KPIs del Compendio
+        const total = filtrados.length;
+        const totNac = filtrados.filter(e => e.ambito === "Nacional").length;
+        const totInt = total - totNac;
+        const tot24 = filtrados.filter(e => (ahora - e.timestampMs) <= 24 * 3600 * 1000).length;
+
+        const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        setTxt("compKpiTotal", total);
+        setTxt("compKpiNac", totNac);
+        setTxt("compKpiInt", totInt);
+        setTxt("compKpi24h", tot24);
+        setTxt("pillCompendio", base.length);
+
+        // Llenar Cuadro Estadístico 1 (Por Tipo de Amenaza)
+        const tbodyTipo = document.getElementById("tablaCompendioPorTipoBody");
+        if (tbodyTipo) {
+            tbodyTipo.innerHTML = CATEGORIAS_COMPENDIO.map(cat => {
+                const sub = filtrados.filter(e => e.categoria === cat.key);
+                const cNac = sub.filter(e => e.ambito === "Nacional").length;
+                const cInt = sub.length - cNac;
+                const pct = total > 0 ? Math.round((sub.length / total) * 100) : 0;
+                return `<tr>
+                    <td style="font-weight:700;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${cat.color};margin-right:5px;"></span>${cat.label}</td>
+                    <td style="text-align:center;color:#00e676;font-weight:700;">${cNac}</td>
+                    <td style="text-align:center;color:#7dd3fc;">${cInt}</td>
+                    <td style="text-align:center;font-weight:800;color:#fff;">${sub.length}</td>
+                    <td>
+                        <div style="display:flex;align-items:center;gap:5px;">
+                            <div class="utee-barra-pct-bg"><div class="utee-barra-pct-fill" style="width:${pct}%;background:${cat.color};"></div></div>
+                            <span style="font-size:0.62rem;color:#cbd5e1;min-width:26px;">${pct}%</span>
+                        </div>
+                    </td>
+                </tr>`;
+            }).join("");
+        }
+
+        // Llenar Cuadro Estadístico 2 (Nivel de Alerta + Impacto Humanitario)
+        const tbodyImp = document.getElementById("tablaCompendioAlertasImpactoBody");
+        if (tbodyImp) {
+            const rojas = filtrados.filter(e => e.nivel === "ROJA").length;
+            const naranjas = filtrados.filter(e => e.nivel === "NARANJA").length;
+            const amarillas = filtrados.length - rojas - naranjas;
+
+            const mod = leerJSON(CLAVE_MODELO, { incidentes: [] });
+            const sumImp = (mod.incidentes || []).reduce((a, x) => {
+                a.les += Number(x.lesionados || 0);
+                a.fal += Number(x.fallecidos || 0);
+                a.dam += Number(x.damnificados || 0);
+                a.inf += Number(x.infraestructuras || 0);
+                return a;
+            }, { les: 0, fal: 0, dam: 0, inf: 0 });
+
+            const pctStr = n => total > 0 ? `${Math.round((n / total) * 100)}%` : "0%";
+            tbodyImp.innerHTML = `
+                <tr><td>🔴 Eventos en Alerta Roja</td><td style="text-align:right;font-weight:800;color:#ff5252;">${rojas}</td><td style="text-align:right;">${pctStr(rojas)}</td></tr>
+                <tr><td>🟠 Eventos en Alerta Naranja</td><td style="text-align:right;font-weight:800;color:#ffab00;">${naranjas}</td><td style="text-align:right;">${pctStr(naranjas)}</td></tr>
+                <tr><td>🟡 Eventos en Alerta Amarilla</td><td style="text-align:right;font-weight:800;color:#fde047;">${amarillas}</td><td style="text-align:right;">${pctStr(amarillas)}</td></tr>
+                <tr><td>🚑 Total Lesionados Registrados</td><td style="text-align:right;font-weight:800;">${sumImp.les}</td><td style="text-align:right;color:#94a3b8;">Consolidado Sala</td></tr>
+                <tr><td>⚫ Total Fallecidos Registrados</td><td style="text-align:right;font-weight:800;">${sumImp.fal}</td><td style="text-align:right;color:#94a3b8;">Consolidado Sala</td></tr>
+                <tr><td>🏠 Damnificados / Infraestructuras</td><td style="text-align:right;font-weight:800;">${sumImp.dam} / ${sumImp.inf}</td><td style="text-align:right;color:#94a3b8;">Consolidado Sala</td></tr>
+            `;
+        }
+
+        // Renderizar lista detallada del Compendio
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+        contLista.innerHTML = filtrados.slice(0, 120).map((ev, i) => {
+            const col = ev.ambito === "Nacional" ? "#00e676" : "#38bdf8";
+            return `<div class="utee-ev-row" style="border-left:3px solid ${col};" onclick='window.volarAEventoMovil && window.volarAEventoMovil(${JSON.stringify(ev).replace(/'/g, "&#39;")})'>` +
+                `<div style="display:flex;justify-content:space-between;gap:6px;font-size:0.74rem;font-weight:700;color:#fff;">` +
+                    `<span><b>${i + 1}.</b> [${esc(ev.categoria)}] ${esc(ev.titulo)}</span>` +
+                    `<span class="badge-stock ${ev.nivel === "ROJA" ? "badge-critical" : (ev.nivel === "NARANJA" ? "badge-warning" : "badge-optimal")}">${esc(ev.nivel)}</span>` +
+                `</div>` +
+                `<div style="font-size:0.68rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(ev.ubicacion)} • <span style="color:#fde047;">${esc(ev.magnitud)}</span></div>` +
+                `<div style="font-size:0.64rem;color:#7dd3fc;margin-top:2px;">Fuente: ${esc(ev.fuente)} • ${esc(ev.fechaHoraStr)}</div>` +
+            `</div>`;
+        }).join("") || `<div style="color:#94a3b8;font-size:0.76rem;text-align:center;padding:12px;">No hay eventos para los filtros seleccionados.</div>`;
+    };
+
+    // Enlazar buscador existente del compendio al nuevo motor estadístico
+    window.renderizarCompendioMovil = window.renderizarCompendioEstadisticoMovil;
+
+    // =========================================================================
+    // MÓDULO DE SESIONES Y REDI (INCLUYENDO PERFIL OPERADOR USAR)
+    // =========================================================================
+    window.renderizarSesionesYRediMovil = async function() {
+        const cont = document.getElementById("contenidoSesionesMovil");
+        if (!cont) return;
+        let sesionesServidor = [];
+        if (window.location.protocol !== "file:") {
+            try {
+                const r = await _fetchBase("/api/repliegue/sesiones", { cache: "no-store" });
+                if (r.ok) {
+                    const d = await r.json().catch(() => ({}));
+                    sesionesServidor = Array.isArray(d.sesiones) ? d.sesiones : (Array.isArray(d) ? d : []);
+                }
+            } catch (_) {}
+        }
+
+        const perfilesSistema = [
+            "Creadora del Sistema", "Comandante", "Segundo Comandante",
+            "Sala Situacional", "Operador USAR (Terreno)",
+            "REDI Capital", "REDI Central", "REDI Los Llanos", "REDI Occidental",
+            "REDI Los Andes", "REDI Oriental", "REDI Guayana", "REDI Marítima e Insular"
+        ];
+
+        const sesActual = obtenerSesion();
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+
+        cont.innerHTML = `
+            <div style="background:#081224;border:1px solid #1e3a5f;border-radius:8px;padding:10px;margin-bottom:10px;">
+                <div style="font-size:0.73rem;font-weight:800;color:#00e676;margin-bottom:4px;">● SESIÓN ACTIVA EN ESTE EQUIPO</div>
+                <div style="font-size:0.74rem;color:#fff;font-weight:700;">${sesActual ? esc(`${sesActual.etiqueta || sesActual.usuario} — ${sesActual.jerarquia || ""} ${sesActual.nombres || ""} ${sesActual.apellidos || ""}`) : "Sin sesión"}</div>
+            </div>
+            <div style="font-size:0.72rem;font-weight:800;color:#7dd3fc;margin-bottom:6px;">PERFILES HABILITADOS EN SISTEMA (INCLUYE OPERADOR USAR)</div>
+            <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:12px;">
+                ${perfilesSistema.map(p => `<span class="badge-stock ${p.includes("USAR") ? "badge-warning" : "badge-optimal"}">${esc(p)}</span>`).join("")}
+            </div>
+            <div style="font-size:0.72rem;font-weight:800;color:#fff;margin-bottom:6px;">BITÁCORA RECIENTE DE ACCESOS (${sesionesServidor.length})</div>
+            ${sesionesServidor.length ? sesionesServidor.slice(0, 25).map(s => `
+                <div class="utee-ev-row" style="border-left:3px solid #00a8ff;">
+                    <div style="font-size:0.73rem;font-weight:800;color:#fff;">${esc(s.etiqueta || s.usuario || s.rol || "Operador")} — ${esc(s.jerarquia || "")} ${esc(s.nombres || "")} ${esc(s.apellidos || "")}</div>
+                    <div style="font-size:0.67rem;color:#94a3b8;margin-top:2px;">Disp.: ${esc(s.dispositivo_id || "Web/Móvil")} • ${esc(s.fecha_hora || s.timestamp || "")}</div>
+                </div>
+            `).join("") : `<div style="font-size:0.73rem;color:#94a3b8;">Auditoría sincronizada con servidor central.</div>`}
+        `;
+    };
+
+    // Enganchar navegación de vistas para refrescar Compendio, Reporte y Sesiones al abrirlos
+    const _cambiarVistaPrev = window.cambiarVista;
+    window.cambiarVista = function(vista) {
+        const out = typeof _cambiarVistaPrev === "function" ? _cambiarVistaPrev.apply(this, arguments) : undefined;
+        if (vista === "compendio") window.renderizarCompendioEstadisticoMovil();
+        if (vista === "reporte") {
+            homologarFormularioReporteConPC();
+            if (typeof window.actualizarEstadosReportePCMovil === "function") window.actualizarEstadosReportePCMovil();
+        }
+        if (vista === "sesiones") window.renderizarSesionesYRediMovil();
+        return out;
+    };
+
+    // Inicialización automática al cargar el DOM
+    async function iniciarParcheMovilPC() {
+        inyectarPerfilOperadorUsar();
+        instalarBitacoraCompactaConBotonesLaterales();
+        homologarFormularioReporteConPC();
+        instalarEstructuraCompendioPC();
+        aplicarAjustesRolOperadorUsar();
+
+        // Sincronizar con servidor sellando eventos previos para no duplicar en Telegram
+        await sincronizarTodosLosEventosConServidor(true);
+        setTimeout(() => { sincroniaInicialCompletada = true; }, 4000);
+
+        // Ciclo periódico de sincronía silenciosa Móvil ↔ PC cada 30s
+        setInterval(() => {
+            sincronizarTodosLosEventosConServidor(false);
+        }, 30000);
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", iniciarParcheMovilPC);
+    } else {
+        iniciarParcheMovilPC();
+    }
+})();
+</script>
+<!-- ==================== FIN PARCHE ADITIVO INTEGRAL MÓVIL ↔ PC ==================== -->
 </body>
 </html>
 
