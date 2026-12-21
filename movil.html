@@ -3474,7 +3474,7 @@
     }, 25000);
 })();
 </script>
-    <!-- ==================== MÓDULO ÚNICO CONSOLIDADO UTEE MÓVIL (SIN DUPLICIDAD: HALO LUMINOSO DE PANTALLA, MODO CONFERENCIA, ANTI-HIBERNACIÓN, MAPA PC E INSARAG DEC) ==================== -->
+   <!-- ==================== MÓDULO ÚNICO CONSOLIDADO UTEE MÓVIL (SIN DUPLICIDAD: HALO LUMINOSO DE PANTALLA, MODO CONFERENCIA, ANTI-HIBERNACIÓN, MAPA PC E INSARAG DEC) ==================== -->
 <style id="uteeEstilosUnicosMovilFinal">
     /* 1. Mapa compacto ajustado a pantalla móvil */
     #map {
@@ -3754,6 +3754,1076 @@
     }
 
     // Reemplazar gancho global sin duplicar
-    window.enColarLocucionMovil = function(frase, es
+    window.enColarLocucionMovil = function(frase, esManual = false) {
+        if (!esManual && (Date.now() - lineaTiempoSesionMs) < 10000) return;
+        narrarSoloSiVozActiva(frase);
+    };
+
+    // =========================================================================
+    // 2. ILUMINACIÓN DE PANTALLA POR COLOR + BANNER VISUAL + ANTI-HIBERNACIÓN
+    // =========================================================================
+    let timerHalo = null;
+    let timerBanner = null;
+    let eventoEnBanner = null;
+    let wakeLock = null;
+    let vigiliaActiva = true; // Por defecto evita que el teléfono hiberne solo mientras la Sala está abierta
+
+    async function activarWakeLockAntiHibernacion() {
+        if (!("wakeLock" in navigator) || !vigiliaActiva || document.visibilityState !== "visible") return;
+        try {
+            if (wakeLock) return;
+            wakeLock = await navigator.wakeLock.request("screen");
+            wakeLock.addEventListener("release", () => {
+                wakeLock = null;
+                actualizarUIControlesOperativos();
+            });
+        } catch (_) {
+            wakeLock = null;
+        }
+        actualizarUIControlesOperativos();
+    }
+
+    function crearCapasIluminacionYBanner() {
+        if (!document.getElementById("uteeHaloPantallaCompleta")) {
+            const halo = document.createElement("div");
+            halo.id = "uteeHaloPantallaCompleta";
+            document.body.appendChild(halo);
+        }
+        if (!document.getElementById("uteeBannerAlertaVisual")) {
+            const ban = document.createElement("div");
+            ban.id = "uteeBannerAlertaVisual";
+            ban.innerHTML = `
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                    <span id="uteeBanNivelTxt" style="font-size:0.72rem;font-weight:900;color:#fde047;">🚨 ALERTA ENTRANTE</span>
+                    <div style="display:flex;gap:6px;align-items:center;">
+                        <span id="uteeBanHoraTxt" style="font-size:0.64rem;color:#cbd5e1;font-weight:700;"></span>
+                        <button type="button" onclick="window.apagarIluminacionAlertaMovil()" style="background:#1e293b;color:#fff;border:none;border-radius:5px;padding:3px 9px;font-weight:900;cursor:pointer;">✕</button>
+                    </div>
+                </div>
+                <div id="uteeBanTituloTxt" style="font-size:0.82rem;font-weight:800;color:#ffffff;line-height:1.25;"></div>
+                <div id="uteeBanUbicTxt" style="font-size:0.72rem;color:#e2e8f0;"></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-top:3px;">
+                    <span id="uteeBanEstadoAudioTxt" style="font-size:0.63rem;color:#7dd3fc;font-weight:700;"></span>
+                    <button type="button" id="uteeBanIrMapaBtn" class="btn-mini" style="padding:5px 11px;font-size:0.69rem;background:#0284c7;color:#fff;border-color:#e0f2fe;font-weight:800;">
+                        <i class="fas fa-location-arrow"></i> Ver en Mapa
+                    </button>
+                </div>
+            `;
+            document.body.appendChild(ban);
+            document.getElementById("uteeBanIrMapaBtn")?.addEventListener("click", () => {
+                window.apagarIluminacionAlertaMovil();
+                if (eventoEnBanner && typeof window.volarAEventoMovil === "function") {
+                    window.volarAEventoMovil(eventoEnBanner);
+                }
+            });
+        }
+    }
+
+    window.apagarIluminacionAlertaMovil = function() {
+        const halo = document.getElementById("uteeHaloPantallaCompleta");
+        const ban = document.getElementById("uteeBannerAlertaVisual");
+        if (halo) halo.className = "";
+        if (ban) ban.classList.remove("visible");
+        if (timerHalo) clearTimeout(timerHalo);
+        if (timerBanner) clearTimeout(timerBanner);
+    };
+
+    async function enviarNotificacionNativaDespertar(ev) {
+        if (!("Notification" in window) || Notification.permission !== "granted") return;
+        const tit = `🚨 UTEE (${String(ev.ambito || "").toUpperCase()}) • ALERTA ${ev.nivel || "AMARILLA"}`;
+        const cue = `${ev.titulo}\n📍 ${ev.ubicacion} (${ev.magnitud || "Activo"})`;
+        try {
+            if ("serviceWorker" in navigator) {
+                const reg = await navigator.serviceWorker.getRegistration();
+                if (reg && typeof reg.showNotification === "function") {
+                    await reg.showNotification(tit, {
+                        body: cue,
+                        icon: "/api/repliegue/pwa-icon/192.png",
+                        badge: "/api/repliegue/pwa-icon/192.png",
+                        vibrate: [240, 100, 240, 100, 320],
+                        tag: ev.id || "utee-alerta-movil",
+                        renotify: true,
+                        requireInteraction: true
+                    });
+                    return;
+                }
+            }
+            new Notification(tit, { body: cue, icon: "/api/repliegue/pwa-icon/192.png" });
+        } catch (_) {}
+    }
+
+    window.dispararAlertaLuminosaYVisualMovil = function(ev, permitirVoz = true) {
+        if (!ev || !obtenerSesion()) return;
+        crearCapasIluminacionYBanner();
+        activarWakeLockAntiHibernacion();
+        eventoEnBanner = ev;
+
+        const niv = String(ev.nivel || "AMARILLA").toUpperCase();
+        const sufijoColor = niv === "ROJA" ? "roja" : (niv === "NARANJA" ? "naranja" : "amarilla");
+
+        // 1. Iluminar toda la pantalla con el color de la alerta (Roja, Naranja o Amarilla)
+        const halo = document.getElementById("uteeHaloPantallaCompleta");
+        if (halo) {
+            halo.className = `activo-${sufijoColor}`;
+            if (timerHalo) clearTimeout(timerHalo);
+            timerHalo = setTimeout(() => { halo.className = ""; }, 18000);
+        }
+
+        // 2. Mostrar Banner Superior con el mismo color
+        const ban = document.getElementById("uteeBannerAlertaVisual");
+        if (ban) {
+            ban.className = `visible color-${sufijoColor}`;
+            document.getElementById("uteeBanNivelTxt").textContent = `🚨 ALERTA ${niv} • ${String(ev.ambito || "EVENTO").toUpperCase()}`;
+            document.getElementById("uteeBanHoraTxt").textContent = (ev.fechaHoraStr || "").split(", ").pop();
+            document.getElementById("uteeBanTituloTxt").textContent = `${ev.titulo} (${ev.magnitud || "Activo"})`;
+            document.getElementById("uteeBanUbicTxt").textContent = `📍 ${ev.ubicacion} • Fuente: ${ev.fuente || "Oficial"}`;
+            document.getElementById("uteeBanEstadoAudioTxt").textContent = (vozActiva && permitirVoz)
+                ? "🔊 Pantalla iluminada + Voz"
+                : "🔇 Pantalla iluminada (Modo Conferencia)";
+            if (timerBanner) clearTimeout(timerBanner);
+            timerBanner = setTimeout(() => ban.classList.remove("visible"), 25000);
+        }
+
+        // 3. Vibración táctica + Notificación del sistema para despertar pantalla si estaba en reposo/segundo plano
+        try { if (navigator.vibrate) navigator.vibrate([220, 100, 220, 100, 280]); } catch (_) {}
+        if (document.visibilityState === "hidden" || !vozActiva) {
+            enviarNotificacionNativaDespertar(ev);
+        }
+
+        // 4. Locución SOLO si el botón Voz está en ON
+        if (vozActiva && permitirVoz) {
+            narrarSoloSiVozActiva(`Alerta actual ${ev.ambito}: ${ev.titulo} en ${ev.ubicacion}. Segundos para actuar, vidas para salvar.`);
+        } else {
+            const mt = document.getElementById("mottoVozMovil");
+            if (mt) mt.textContent = `🔔 [${niv}] ${ev.titulo} — ${ev.ubicacion}`;
+        }
+    };
+
+    window.alternarVozMovil = function() {
+        vozActiva = !vozActiva;
+        localStorage.setItem(CLAVE_VOZ_PREF, vozActiva ? "1" : "0");
+        lineaTiempoSesionMs = Date.now(); // Reinicia corte para jamás hablar nada anterior a este clic
+        if (!vozActiva) {
+            try { window.speechSynthesis?.cancel(); } catch (_) {}
+        } else {
+            narrarSoloSiVozActiva("Voz de alertas activada para nuevos eventos.");
+        }
+        actualizarUIControlesOperativos();
+    };
+
+    window.alternarAntiHibernacionMovil = async function() {
+        vigiliaActiva = !vigiliaActiva;
+        if (vigiliaActiva) {
+            await activarWakeLockAntiHibernacion();
+        } else if (wakeLock) {
+            try { await wakeLock.release(); } catch (_) {}
+            wakeLock = null;
+        }
+        actualizarUIControlesOperativos();
+    };
+
+    window.habilitarAvisosDespertarMovil = async function() {
+        if (!("Notification" in window)) return alert("Navegador sin soporte de notificaciones de sistema.");
+        const p = await Notification.requestPermission();
+        actualizarUIControlesOperativos();
+        if (p === "granted") {
+            // Demostración inmediata del halo luminoso + aviso de 2° plano
+            window.dispararAlertaLuminosaYVisualMovil({
+                id: "test-halo",
+                ambito: "SALA UTEE",
+                nivel: "AMARILLA",
+                titulo: "Iluminación de Alerta y Avisos 2° Plano Activos",
+                ubicacion: "La pantalla se iluminará según el color de cada alerta nueva",
+                magnitud: "OK",
+                fuente: "UTEE Móvil",
+                fechaHoraStr: new Date().toLocaleTimeString("es-VE", { hour12: false }) + " HLV"
+            }, false);
+        }
+    };
+
+    function actualizarUIControlesOperativos() {
+        const st = document.getElementById("estadoVozMovil");
+        if (st) {
+            st.textContent = vozActiva ? "🔊 VOZ ACTIVA" : "🔇 CONFERENCIA";
+            st.style.color = vozActiva ? "var(--accent-green)" : "#fda4af";
+        }
+        const bVoz = document.getElementById("btnCtrlVozUnico");
+        if (bVoz) {
+            bVoz.className = "utee-btn-ctrl-op " + (vozActiva ? "on-verde" : "on-rojo");
+            bVoz.innerHTML = vozActiva ? '<i class="fas fa-volume-up"></i> Voz: ON' : '<i class="fas fa-volume-mute"></i> Voz: OFF';
+        }
+        const bVig = document.getElementById("btnCtrlVigiliaUnico");
+        if (bVig) {
+            const on = Boolean(vigiliaActiva && (wakeLock || !("wakeLock" in navigator)));
+            bVig.className = "utee-btn-ctrl-op " + (on ? "on-azul" : "");
+            bVig.innerHTML = on ? '<i class="fas fa-sun"></i> Sin Hibernar' : '<i class="fas fa-moon"></i> Hibernar Normal';
+        }
+        const bNot = document.getElementById("btnCtrlNotifUnico");
+        if (bNot) {
+            const ok = ("Notification" in window) && Notification.permission === "granted";
+            bNot.className = "utee-btn-ctrl-op " + (ok ? "on-verde" : "");
+            bNot.innerHTML = ok ? '<i class="fas fa-lightbulb"></i> Luz + 2° Plano' : '<i class="fas fa-bell"></i> Activar Luz/2°P';
+        }
+    }
+
+    function montarBarraControlesOperativos() {
+        const motto = document.getElementById("mottoVozMovil");
+        if (!motto || document.getElementById("barraControlesOperativosUnica")) return;
+        const div = document.createElement("div");
+        div.id = "barraControlesOperativosUnica";
+        div.className = "utee-controles-conferencia";
+        div.innerHTML = `
+            <button type="button" id="btnCtrlVozUnico" class="utee-btn-ctrl-op" onclick="window.alternarVozMovil()"></button>
+            <button type="button" id="btnCtrlVigiliaUnico" class="utee-btn-ctrl-op" onclick="window.alternarAntiHibernacionMovil()"></button>
+            <button type="button" id="btnCtrlNotifUnico" class="utee-btn-ctrl-op" onclick="window.habilitarAvisosDespertarMovil()"></button>
+        `;
+        motto.parentNode.appendChild(div);
+        actualizarUIControlesOperativos();
+    }
+
+    // Al despertar de reposo/hibernación: reactivar pantalla sin hibernar y sincronizar mostrando halo visual si llegó algo nuevo (sin ráfaga de voz)
+    let alertaPendienteAlDespertar = null;
+    document.addEventListener("visibilitychange", async () => {
+        if (document.visibilityState === "visible") {
+            await activarWakeLockAntiHibernacion();
+            if (alertaPendienteAlDespertar) {
+                const evPend = alertaPendienteAlDespertar;
+                alertaPendienteAlDespertar = null;
+                window.dispararAlertaLuminosaYVisualMovil(evPend, false);
+            }
+            await sincronizarConServidorPC(true);
+        }
+    });
+    document.addEventListener("touchstart", () => { if (vigiliaActiva && !wakeLock) activarWakeLockAntiHibernacion(); }, { passive: true });
+
+    // =========================================================================
+    // 3. MAPA COMPACTO + MISMA AUTOLIMPIEZA Y EVENTOS QUE LA PC
+    // =========================================================================
+    let mapaUnico = null;
+    let capaPinesUnica = null;
+    let pinFocoUnico = null;
+
+    function obtenerMapaSincronizado() {
+        const divMap = document.getElementById("map");
+        if (!divMap || typeof L === "undefined") return null;
+        if (mapaUnico) return mapaUnico;
+
+        if (divMap._leaflet_id) {
+            try {
+                const limpio = divMap.cloneNode(false);
+                divMap.parentNode.replaceChild(limpio, divMap);
+            } catch (_) {}
+        }
+        if (!document.getElementById("map")) return null;
+
+        mapaUnico = L.map("map", { center: [7.6, -66.2], zoom: 5, minZoom: 2, maxZoom: 18 });
+        L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 18 }).addTo(mapaUnico);
+        L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 18, opacity: 0.92 }).addTo(mapaUnico);
+        capaPinesUnica = L.layerGroup().addTo(mapaUnico);
+        setTimeout(() => mapaUnico?.invalidateSize(), 200);
+        return mapaUnico;
+    }
+
+    function tsMsDeEvento(ev) {
+        for (const c of [ev?.timestampMs, ev?.timestamp ? Number(ev.timestamp) * 1000 : 0, ev?.ts, ev?.timeMs, ev?.time]) {
+            const n = Number(c);
+            if (Number.isFinite(n) && n > 946684800000) return n > 1e11 ? n : n * 1000;
+        }
+        const fIso = String(ev?.fechaISO || "").trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(fIso)) {
+            const h = /^\d{2}:\d{2}/.test(String(ev?.hora || "")) ? String(ev.hora).slice(0, 5) : "12:00";
+            const p = Date.parse(`${fIso}T${h}:00-04:00`);
+            if (Number.isFinite(p)) return p;
+        }
+        const fh = String(ev?.fecha_hlv || ev?.hora_hlv || ev?.fechaHoraStr || "").trim();
+        const m = fh.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})[,\s]+(\d{1,2}:\d{2})/);
+        if (m) {
+            const p = Date.parse(`${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T${m[4].padStart(5, "0")}:00-04:00`);
+            if (Number.isFinite(p)) return p;
+        }
+        return 0;
+    }
+
+    function coordsDeEvento(ev) {
+        const la = Number(ev?.lat), lo = Number(ev?.lon);
+        if (Number.isFinite(la) && Number.isFinite(lo) && (la !== 0 || lo !== 0) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) return [la, lo];
+        const m = String(ev?.coordenadas || ev?.ubicacion || "").match(/(-?\d{1,2}\.\d{1,6})\s*,\s*(-?\d{1,3}\.\d{1,6})/);
+        return m ? [Number(m[1]), Number(m[2])] : null;
+    }
+
+    function catDeEvento(ev) {
+        const t = `${ev?.categoria || ""} ${ev?.titulo || ""}`.toUpperCase();
+        if (t.includes("TERREMOTO")) return "TERREMOTO";
+        if (t.includes("SISMO")) return "SISMO";
+        if (t.includes("TSUNAMI")) return "TSUNAMI";
+        if (t.includes("EPIDEM") || t.includes("BROTE") || t.includes("OMS")) return "EPIDEMIOLOGÍA";
+        if (t.includes("INUND")) return "INUNDACIÓN";
+        if (t.includes("DESLIZ")) return "DESLIZAMIENTO";
+        if (t.includes("INCEND")) return "INCENDIO";
+        if (t.includes("VOLC")) return "VOLCÁN";
+        if (t.includes("CLIMA") || t.includes("NIÑO")) return "CLIMA / EL NIÑO";
+        return "ONDAS / VAGUADAS";
+    }
+
+    function iconoPin(cat, esNac) {
+        const cfg = ICONOS_CATEGORIA[cat] || ICONOS_CATEGORIA["SISMO"];
+        return L.divIcon({
+            className: "utee-pin-fa-movil",
+            html: `<div style="width:26px;height:26px;border-radius:50%;background:${cfg.bg};border:2px solid ${esNac ? "#00e676" : "#38bdf8"};color:${cfg.color};display:flex;align-items:center;justify-content:center;box-shadow:0 0 9px ${cfg.color};">` +
+                      `<i class="fas ${cfg.fa}" style="font-size:11px;color:${cfg.color};"></i>` +
+                  `</div>`,
+            iconSize: [26, 26], iconAnchor: [13, 13], popupAnchor: [0, -13]
+        });
+    }
+
+    function popupPin(ev) {
+        const cfg = ICONOS_CATEGORIA[ev.categoria] || ICONOS_CATEGORIA["SISMO"];
+        const esNac = /^nac/i.test(String(ev.ambito || ""));
+        const esc = s => String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        return `<div style="min-width:205px;max-width:255px;background:#0a1222;color:#e2e8f0;font-size:0.67rem;padding:3px;line-height:1.35;">` +
+            `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e3a5f;padding-bottom:4px;margin-bottom:4px;">` +
+                `<span style="font-weight:900;color:${esNac ? "#00e676" : "#38bdf8"};"><i class="fas ${cfg.fa}" style="color:${cfg.color};margin-right:4px;"></i>(${esNac ? "NACIONAL" : "INTERNACIONAL"})</span>` +
+                `<span style="font-weight:800;color:#fde047;font-size:0.61rem;">ALERTA ${esc(ev.nivel || "AMARILLA")}</span>` +
+            `</div>` +
+            `<div style="font-weight:800;color:#fff;font-size:0.73rem;margin-bottom:4px;">${esc(ev.titulo)}</div>` +
+            `<div><b style="color:#7dd3fc;">Mag./Parám.:</b> ${esc(ev.magnitud || "Activo")}</div>` +
+            `<div><b style="color:#7dd3fc;">Ubicación:</b> ${esc(ev.ubicacion)}</div>` +
+            `<div><b style="color:#7dd3fc;">Coords:</b> <span style="font-family:monospace;">${esc(ev.coordenadas)}</span></div>` +
+            `<div><b style="color:#7dd3fc;">Fuente:</b> <span style="color:#fde047;">${esc(ev.fuente)}</span></div>` +
+            `<div><b style="color:#7dd3fc;">Hora:</b> ${esc(ev.fechaHoraStr)}</div>` +
+        `</div>`;
+    }
+
+    window.pintarMapaConAutolimpiezaPC = function() {
+        const mapa = obtenerMapaSincronizado();
+        if (!mapa || !capaPinesUnica) return;
+
+        const ahoraMs = Date.now();
+        const crudos = [...leerArr(CLAVE_VIGENTES), ...leerArr(CLAVE_COMPENDIO)];
+        const vistos = new Set();
+        const vigentes = [];
+
+        for (const r of crudos) {
+            if (!r || typeof r !== "object") continue;
+            const par = coordsDeEvento(r);
+            const tsMs = tsMsDeEvento(r);
+            if (!par || !tsMs) continue;
+
+            const nivel = String(r.nivel || "AMARILLA").toUpperCase();
+            const maxH = TTL_MAPA_HORAS[nivel] || 12;
+            const edadH = (ahoraMs - tsMs) / 3600000;
+            if (edadH > maxH || edadH < -1) continue;
+
+            const cat = catDeEvento(r);
+            const kPos = `${cat}|${par[0].toFixed(2)},${par[1].toFixed(2)}`;
+            if (vistos.has(kPos)) continue;
+            vistos.add(kPos);
+
+            const ubi = String(r.ubicacion || "Venezuela").replace(/^📍\s*/, "").trim();
+            const esNac = /^nac/i.test(String(r.ambito || "")) || (/\bvenezuela\b/i.test(ubi) && !/^internacional/i.test(ubi));
+
+            vigentes.push({
+                id: String(r.id || r.idUnico || kPos),
+                categoria: cat, nivel,
+                ambito: esNac ? "Nacional" : "Internacional",
+                titulo: String(r.titulo || cat).trim(),
+                ubicacion: ubi,
+                magnitud: String(r.magnitud || "Activo").trim(),
+                fuente: String(r.fuente || (esNac ? "FUNVISIS / INAMEH" : "USGS / GDACS")).trim(),
+                lat: par[0], lon: par[1],
+                coordenadas: `${par[0].toFixed(4)}, ${par[1].toFixed(4)}`,
+                timestampMs: tsMs,
+                fechaHoraStr: r.fechaHoraStr || r.fecha_hlv || (new Date(tsMs).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV")
+            });
+        }
+
+        vigentes.sort((a, b) => b.timestampMs - a.timestampMs);
+        capaPinesUnica.clearLayers();
+        vigentes.slice(0, 30).forEach(ev => {
+            L.marker([ev.lat, ev.lon], { icon: iconoPin(ev.categoria, ev.ambito === "Nacional") })
+                .addTo(capaPinesUnica)
+                .bindPopup(popupPin(ev), { maxWidth: 265 });
+        });
+    };
+
+    window.volarAEventoMovil = function(ev) {
+        if (typeof window.irBarraMovil === "function") window.irBarraMovil("mapa");
+        const mapa = obtenerMapaSincronizado();
+        const par = coordsDeEvento(ev);
+        if (!mapa || !par) return;
+        const cat = catDeEvento(ev);
+        const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
+        const evN = { ...ev, categoria: cat, ambito: esNac ? "Nacional" : "Internacional", coordenadas: `${par[0].toFixed(4)}, ${par[1].toFixed(4)}` };
+        if (pinFocoUnico) { try { mapa.removeLayer(pinFocoUnico); } catch (_) {} }
+        pinFocoUnico = L.marker(par, { icon: iconoPin(cat, esNac) }).addTo(mapa).bindPopup(popupPin(evN), { maxWidth: 265 });
+        setTimeout(() => {
+            mapa.invalidateSize();
+            mapa.flyTo(par, esNac ? 8 : 5, { duration: 0.75 });
+            setTimeout(() => { try { pinFocoUnico?.openPopup(); } catch (_) {} }, 800);
+        }, 120);
+    };
+
+    window.centrarMapaVenezuela = function() {
+        document.body.classList.remove("utee-modo-repliegue-movil");
+        const st = document.getElementById("mapStatus");
+        if (st) { st.textContent = "● VENEZUELA"; st.style.color = "var(--accent-green)"; }
+        const mapa = obtenerMapaSincronizado();
+        if (mapa) { mapa.invalidateSize(); mapa.setView([7.6, -66.2], 5, { animate: true }); }
+    };
+
+    window.verInternacionalesEnMapa = function() {
+        document.body.classList.remove("utee-modo-repliegue-movil");
+        const st = document.getElementById("mapStatus");
+        if (st) { st.textContent = "● INTERNACIONAL"; st.style.color = "#38bdf8"; }
+        const mapa = obtenerMapaSincronizado();
+        if (mapa) { mapa.invalidateSize(); mapa.setView([15.0, -25.0], 2, { animate: true }); }
+    };
+
+    let catalogoSellado = false;
+
+    async function sincronizarConServidorPC(vinoDeDespertar = false) {
+        if (window.location.protocol === "file:") return;
+        try {
+            const r = await fetch("/api/estado-sincronizado-utee", { cache: "no-store" });
+            if (r.ok) {
+                const d = await r.json().catch(() => ({}));
+                const borrados = new Set(Array.isArray(d.eventos_eliminados) ? d.eventos_eliminados : []);
+                const srvEventos = Array.isArray(d.eventos_compendio) ? d.eventos_compendio : [];
+                const locales = leerArr(CLAVE_VIGENTES);
+                const mapaEv = new Map();
+                let nuevoDetectado = null;
+
+                [...srvEventos, ...locales].forEach(e => {
+                    if (!e || typeof e !== "object") return;
+                    const idE = String(e.id || e.idUnico || "").trim();
+                    if (borrados.has(`id:${idE.toLowerCase()}`)) return;
+                    const parLow = `par:${String(e.titulo || "").trim().toLowerCase()}|${String(e.ubicacion || "").trim().toLowerCase()}`;
+                    if (borrados.has(parLow)) return;
+
+                    const par = coordsDeEvento(e);
+                    const tsMs = tsMsDeEvento(e);
+                    if (!par || !tsMs) return;
+
+                    const cat = catDeEvento(e);
+                    const ubi = String(e.ubicacion || "Venezuela").replace(/^📍\s*/, "").trim();
+                    const esNac = /^nac/i.test(String(e.ambito || "")) || (/\bvenezuela\b/i.test(ubi) && !/^internacional/i.test(ubi));
+
+                    const norm = {
+                        id: idE || `${cat}_${tsMs}`,
+                        idUnico: idE || `${cat}_${tsMs}`,
+                        categoria: cat,
+                        nivel: String(e.nivel || "AMARILLA").toUpperCase(),
+                        ambito: esNac ? "Nacional" : "Internacional",
+                        titulo: String(e.titulo || cat).trim(),
+                        ubicacion: ubi,
+                        coordenadas: `${par[0].toFixed(4)}, ${par[1].toFixed(4)}`,
+                        lat: par[0], lon: par[1],
+                        magnitud: String(e.magnitud || "Activo").trim(),
+                        profundidad: String(e.profundidad || "10.0 km").trim(),
+                        fuente: String(e.fuente || (esNac ? "FUNVISIS / INAMEH" : "USGS / GDACS")).trim(),
+                        timestampMs: tsMs,
+                        fechaHoraStr: e.fechaHoraStr || e.fecha_hlv || (new Date(tsMs).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV")
+                    };
+
+                    const huella = `${norm.categoria}|${norm.lat.toFixed(2)},${norm.lon.toFixed(2)}|${Math.floor(norm.timestampMs / 600000)}`;
+                    if (!mapaEv.has(huella)) mapaEv.set(huella, norm);
+
+                    if (!catalogoSellado) {
+                        huellasVistas.add(huella);
+                    } else if (!huellasVistas.has(huella)) {
+                        huellasVistas.add(huella);
+                        const edadMs = Date.now() - norm.timestampMs;
+                        if (norm.timestampMs >= (lineaTiempoSesionMs - 60000) && edadMs <= 15 * 60 * 1000) {
+                            if (!nuevoDetectado || norm.timestampMs > nuevoDetectado.timestampMs) {
+                                nuevoDetectado = norm;
+                            }
+                        }
+                    }
+                });
+
+                catalogoSellado = true;
+                guardarHuellasVistas();
+
+                const consolidados = Array.from(mapaEv.values()).sort((a, b) => b.timestampMs - a.timestampMs).slice(0, 500);
+                localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(consolidados));
+                localStorage.setItem(CLAVE_COMPENDIO, JSON.stringify(consolidados));
+
+                if (nuevoDetectado) {
+                    if (document.visibilityState === "hidden") {
+                        alertaPendienteAlDespertar = nuevoDetectado;
+                        enviarNotificacionNativaDespertar(nuevoDetectado);
+                    } else {
+                        window.dispararAlertaLuminosaYVisualMovil(nuevoDetectado, !vinoDeDespertar);
+                    }
+                }
+            }
+        } catch (_) {}
+
+        window.pintarMapaConAutolimpiezaPC();
+    }
+
+    // =========================================================================
+    // 4. CORTES A TELEGRAM IDÉNTICOS A LA VERSIÓN PC
+    // =========================================================================
+    window.generarCorteMovil = async function() {
+        const area = document.getElementById("txtCorteMovil");
+        if (!area) return;
+
+        let guardiaTxt = "";
+        const ses = obtenerSesion();
+        if (window.location.protocol !== "file:") {
+            try {
+                const rG = await fetch("/api/guardia-sala-actual", { cache: "no-store" });
+                if (rG.ok) {
+                    const dG = await rG.json().catch(() => ({}));
+                    if (dG && dG.guardia) guardiaTxt = dG.guardia;
+                }
+            } catch (_) {}
+        }
+        if (!guardiaTxt && ses) guardiaTxt = `${ses.jerarquia || "Guardia"} • ${ses.nombres || ""} ${ses.apellidos || ""}`.trim();
+
+        const ahoraStr = new Date().toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV";
+        const ahoraMs = Date.now();
+        const todos = leerArr(CLAVE_VIGENTES).filter(e => {
+            const ts = tsMsDeEvento(e);
+            const niv = String(e?.nivel || "AMARILLA").toUpperCase();
+            return ts > 0 && ((ahoraMs - ts) / 3600000) <= Math.max(24, TTL_MAPA_HORAS[niv] || 24);
+        });
+
+        const nac = todos.filter(e => /^nac/i.test(String(e.ambito || "")) || (/\bvenezuela\b/i.test(String(e.ubicacion || "")) && !/^internacional/i.test(String(e.ubicacion || "")))).slice(0, 10);
+        const intl = todos.filter(e => !nac.includes(e)).slice(0, 10);
+
+        const lineas = [
+            `🚨 SALA SITUACIONAL UTEE SUCRE — REPORTE SITUACIONAL`,
+            `👮 Guardia: ${guardiaTxt || "Sala Situacional UTEE"}`,
+            `🕒 Fecha/Hora: ${ahoraStr}`,
+            ``,
+            `🇻🇪 ÁMBITO NACIONAL (VENEZUELA):`
+        ];
+        if (nac.length) {
+            nac.forEach((ev, idx) => {
+                const c = ev.coordenadas ? ` | Coords: ${ev.coordenadas}` : "";
+                lineas.push(`${idx + 1}. [${ev.nivel || "AMARILLA"}] ${ev.titulo} — 📍 ${ev.ubicacion} (${ev.magnitud || "Activo"})${c} • Fuente: ${ev.fuente || "FUNVISIS / INAMEH"} • ${ev.fechaHoraStr || ""}`);
+            });
+        } else {
+            lineas.push(`1. Sin novedades nacionales críticas reportadas en el período.`);
+        }
+
+        lineas.push(``); // Separación en blanco obligatoria Nacional / Internacional
+
+        lineas.push(`🌐 ÁMBITO INTERNACIONAL:`);
+        if (intl.length) {
+            intl.forEach((ev, idx) => {
+                const c = ev.coordenadas ? ` | Coords: ${ev.coordenadas}` : "";
+                lineas.push(`${idx + 1}. [${ev.nivel || "AMARILLA"}] ${ev.titulo} — 📍 ${ev.ubicacion} (${ev.magnitud || "Activo"})${c} • Fuente: ${ev.fuente || "USGS / GDACS"} • ${ev.fechaHoraStr || ""}`);
+            });
+        } else {
+            lineas.push(`1. Sin eventos internacionales relevantes en el período.`);
+        }
+        lineas.push(``);
+        lineas.push(`"Segundos para actuar... Vidas para salvar."`);
+        area.value = lineas.join("\n");
+    };
+
+    // =========================================================================
+    // 5. LOGIN INSTANTÁNEO (< 1s) + ACTIVACIÓN AUTOMÁTICA ANTI-HIBERNACIÓN
+    // =========================================================================
+    const REDI_BBOX = {
+        redi_capital:    { nombre: "REDI Capital",             bbox: { minLat: 9.85, maxLat: 10.75, minLon: -67.35, maxLon: -65.40 } },
+        redi_central:    { nombre: "REDI Central",             bbox: { minLat: 8.70, maxLat: 10.85, minLon: -69.25, maxLon: -66.95 } },
+        redi_llanos:     { nombre: "REDI Los Llanos",          bbox: { minLat: 6.05, maxLat: 10.05, minLon: -71.35, maxLon: -64.75 } },
+        redi_occidental: { nombre: "REDI Occidental",          bbox: { minLat: 8.35, maxLat: 12.30, minLon: -73.40, maxLon: -68.20 } },
+        redi_andes:      { nombre: "REDI Los Andes",           bbox: { minLat: 7.00, maxLat: 9.85,  minLon: -72.60, maxLon: -70.00 } },
+        redi_oriental:   { nombre: "REDI Oriental",            bbox: { minLat: 7.65, maxLat: 10.85, minLon: -65.75, maxLon: -61.75 } },
+        redi_guayana:    { nombre: "REDI Guayana",             bbox: { minLat: 0.60, maxLat: 10.05, minLon: -68.00, maxLon: -59.50 } },
+        redi_maritima:   { nombre: "REDI Marítima e Insular", bbox: { minLat: 10.65,maxLat: 12.50, minLon: -68.00, maxLon: -61.80 } }
+    };
+
+    window.iniciarSesionMovil = async function() {
+        lineaTiempoSesionMs = Date.now();
+        catalogoSellado = false;
+        try { window.speechSynthesis?.cancel(); } catch (_) {}
+
+        const err = document.getElementById("loginUteeError");
+        const btn = document.getElementById("btnIngresarSalaUTEE");
+        const usuario = document.getElementById("loginUteeUsuario")?.value || "";
+        const password = document.getElementById("loginUteeClave")?.value.trim() || "";
+        const jerarquia = document.getElementById("loginUteeJerarquia")?.value.trim() || "";
+        const cedula = document.getElementById("loginUteeCedula")?.value.trim() || "";
+        const nombres = document.getElementById("loginUteeNombres")?.value.trim() || "";
+        const apellidos = document.getElementById("loginUteeApellidos")?.value.trim() || "";
+
+        if (!password || !jerarquia || !cedula || !nombres || !apellidos) {
+            if (err) { err.style.color = "#ff6b6b"; err.textContent = "⚠️ Complete clave, grado, cédula, nombres y apellidos."; }
+            return;
+        }
+
+        const txtBtn = btn ? btn.innerHTML : "";
+        if (err) { err.style.color = "#38bdf8"; err.textContent = "⏳ Validando credencial..."; }
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Ingresando...'; }
+
+        let gps = null;
+        if (REDI_BBOX[usuario]) {
+            gps = await new Promise(res => navigator.geolocation
+                ? navigator.geolocation.getCurrentPosition(
+                    p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+                    () => res(null),
+                    { enableHighAccuracy: false, maximumAge: 60000, timeout: 6000 }
+                  )
+                : res(null));
+            if (!gps || !Number.isFinite(gps.lat) || !Number.isFinite(gps.lng)) {
+                if (err) { err.style.color = "#ff6b6b"; err.textContent = "⛔ GPS obligatorio para ingresar a una REDI."; }
+                if (btn) { btn.disabled = false; btn.innerHTML = txtBtn; }
+                return;
+            }
+            const b = REDI_BBOX[usuario].bbox;
+            if (!(gps.lat >= b.minLat && gps.lat <= b.maxLat && gps.lng >= b.minLon && gps.lng <= b.maxLon)) {
+                if (err) { err.style.color = "#ff6b6b"; err.textContent = `⛔ Bloqueo Anti-Sabotaje: GPS fuera de ${REDI_BBOX[usuario].nombre}.`; }
+                if (btn) { btn.disabled = false; btn.innerHTML = txtBtn; }
+                return;
+            }
+        }
+
+        try {
+            const dispId = localStorage.getItem(CLAVE_DISP) || ("MOV-" + Math.random().toString(36).substring(2, 8).toUpperCase());
+            localStorage.setItem(CLAVE_DISP, dispId);
+
+            const r = await fetch("/api/repliegue/sesiones/login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    usuario, password, jerarquia, nombres, apellidos, cedula,
+                    dispositivo_id: dispId,
+                    lat: gps ? gps.lat : null, lng: gps ? gps.lng : null, precision_gps_m: gps ? gps.acc : null
+                })
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.ok) {
+                if (err) { err.style.color = "#ff6b6b"; err.textContent = "⛔ " + (d.detail || "Credencial incorrecta."); }
+                return;
+            }
+
+            if (d.token) sessionStorage.setItem("UTEE_SESSION_TOKEN", d.token);
+            const ses = {
+                sid: d.sid || d.perfil?.sid || "",
+                usuario: usuario === "operador_usar" ? "operador_usar" : d.perfil.usuario,
+                rolReal: d.perfil.rol,
+                redi: d.perfil.redi,
+                etiqueta: usuario === "operador_usar" ? "OPERADOR USAR" : d.perfil.etiqueta,
+                jerarquia: d.perfil.jerarquia,
+                nombres: d.perfil.nombres,
+                apellidos: d.perfil.apellidos,
+                cedula: d.perfil.cedula || cedula
+            };
+            sessionStorage.setItem(CLAVE_SESION, JSON.stringify(ses));
+
+            document.getElementById("loginUteeClave").value = "";
+            if (err) err.textContent = "";
+            document.getElementById("pantalla-bloqueo-sesion-utee").style.display = "none";
+            document.body.classList.remove("utee-login-abierto");
+
+            const badge = document.getElementById("badgeRolUI");
+            const sesTxt = document.getElementById("sesionActivaTxt");
+            if (badge) badge.textContent = ses.etiqueta || ses.usuario.toUpperCase();
+            if (sesTxt) sesTxt.textContent = `${ses.jerarquia} ${ses.nombres}`;
+
+            const rol = ses.rolReal;
+            const esCreador = rol === "creador" || rol === "creadora";
+            const esCmdte = rol === "comandante";
+            const esSegundo = rol === "segundo_comandante";
+            const esSala = rol === "sala_situacional";
+            const esUsar = rol === "usar_terreno" || ses.usuario === "operador_usar";
+            const esRedi = rol === "redi";
+
+            const mostrar = (id, cond) => { const el = document.getElementById(id); if (el) el.style.display = cond ? "" : "none"; };
+            mostrar("menuInv", esCreador || esCmdte || esSegundo);
+            mostrar("menuProg", esCreador || esCmdte || esSegundo || esSala);
+            mostrar("menuAud", esCreador || esCmdte);
+            mostrar("btnRelevoGuardiaManualMovil", esSala);
+            mostrar("btnModoRepliegueMovil", esCreador || esCmdte || esSegundo || esSala);
+
+            const veMapa = !esRedi && (esCreador || esCmdte || esSegundo || esSala || esUsar);
+            document.body.classList.toggle("utee-sin-mapa-movil", !veMapa);
+            document.getElementById("btnNavInfMapa")?.style.setProperty("display", veMapa ? "flex" : "none");
+
+            vigiliaActiva = true;
+            activarWakeLockAntiHibernacion();
+            actualizarUIControlesOperativos();
+            if (typeof window.actualizarEstadosReportePCMovil === "function") window.actualizarEstadosReportePCMovil();
+            if (typeof window.irBarraMovil === "function") window.irBarraMovil("dashboard");
+
+            sincronizarConServidorPC(false);
+        } catch (_) {
+            if (err) { err.style.color = "#ff6b6b"; err.textContent = "⚠️ Sin conexión con el servidor."; }
+        } finally {
+            if (btn) { btn.disabled = false; btn.innerHTML = txtBtn; }
+        }
+    };
+
+    // =========================================================================
+    // 6. PROCEDIMIENTO INSARAG DE FALLECIDOS (ID vs NN + CUSTODIA FORENSE)
+    // =========================================================================
+    let numFichaDec = 0;
+
+    function montarCamposFallecidosInsarag() {
+        const inpFalTotal = document.getElementById("repFallecidos");
+        const bloqueHomologado = document.getElementById("camposHomologadosPCMovil");
+        if (!inpFalTotal || document.getElementById("bloqueProtocoloFallecidosInsarag")) return;
+
+        inpFalTotal.readOnly = true;
+        inpFalTotal.style.backgroundColor = "#1a0b12";
+        inpFalTotal.style.borderColor = "#ff1744";
+        const lblPrev = inpFalTotal.previousElementSibling;
+        if (lblPrev && lblPrev.tagName === "SMALL") lblPrev.textContent = "FALLECIDOS TOTAL (ID + NN)";
+
+        const panel = document.createElement("div");
+        panel.id = "bloqueProtocoloFallecidosInsarag";
+        panel.innerHTML = `
+            <div class="insarag-grid-2" style="margin-top:4px;">
+                <div>
+                    <label style="font-size:0.64rem;color:#38bdf8;font-weight:800;">WORKSITE ID (SITIO USAR)</label>
+                    <input type="text" id="repWorksiteInsarag" class="form-control" placeholder="Ej. WS-01 / SEC-A1" value="SEC-A1" oninput="window.recalcularCodigosDecInsarag()">
+                </div>
+                <div>
+                    <label style="font-size:0.64rem;color:#38bdf8;font-weight:800;">NIVEL ASR INSARAG</label>
+                    <select id="repAsrNivelInsarag" class="form-control">
+                        <option value="ASR-1">ASR-1 (Eval. Preliminar)</option>
+                        <option value="ASR-2">ASR-2 (Eval. Sectorial)</option>
+                        <option value="ASR-3">ASR-3 (Búsqueda Rápida)</option>
+                        <option value="ASR-4">ASR-4 (Rescate Total)</option>
+                        <option value="ASR-5">ASR-5 (Recuperación / Cierre)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="insarag-grid-2">
+                <div>
+                    <label style="font-size:0.63rem;color:#fca5a5;font-weight:800;">⚫ FALLECIDOS IDENTIFICADOS (ID)</label>
+                    <input type="number" id="repFallecidosID" class="form-control" value="0" min="0" oninput="window.sincronizarFallecidosInsarag()">
+                </div>
+                <div>
+                    <label style="font-size:0.63rem;color:#fda4af;font-weight:800;">⚫ FALLECIDOS NO IDENTIF. (NN)</label>
+                    <input type="number" id="repFallecidosNN" class="form-control" value="0" min="0" oninput="window.sincronizarFallecidosInsarag()">
+                </div>
+            </div>
+            <div id="cajaCustodiaFallecidosInsarag" class="insarag-box-fallecidos">
+                <div style="margin-bottom:6px;">
+                    <strong style="font-size:0.74rem;color:#ff5252;"><i class="fas fa-clipboard-check"></i> PROTOCOLO INSARAG — EXTRACCIÓN Y CUSTODIA FORENSE (DEC)</strong>
+                </div>
+                <div class="insarag-aviso-legal">
+                    🛡️ <b>Norma INSARAG:</b> La identidad nominal de personas fallecidas <b>NO</b> se difunde en Telegram público. Queda resguardada en el Registro Oficial VIC/DEC y Cadena Forense.
+                </div>
+                <label style="font-size:0.64rem;color:#fca5a5;font-weight:800;">AUTORIDAD RECEPTORA / CUSTODIA FORENSE *</label>
+                <select id="repAutoridadForenseInsarag" class="form-control">
+                    <option value="">Seleccione organismo receptor...</option>
+                    <option value="SENAMECF / Medicatura Forense">SENAMECF / Medicatura Forense</option>
+                    <option value="CICPC (Criminalística / Levantamiento)">CICPC (Criminalística / Levantamiento)</option>
+                    <option value="Ministerio Público / Fiscalía en Sitio">Ministerio Público / Fiscalía en Sitio</option>
+                    <option value="Puesto de Comando OSOCC / Morgue Temporal">Puesto de Comando OSOCC / Morgue Temporal</option>
+                </select>
+                <div class="insarag-grid-2">
+                    <div>
+                        <label style="font-size:0.63rem;color:var(--text-muted);font-weight:700;">FUNCIONARIO / ACTA *</label>
+                        <input type="text" id="repActaReceptorForense" class="form-control" placeholder="Ej. Insp. Pérez / Acta #04">
+                    </div>
+                    <div>
+                        <label style="font-size:0.63rem;color:var(--text-muted);font-weight:700;">DESTINO / MORGUE *</label>
+                        <input type="text" id="repSitioForenseDestino" class="form-control" placeholder="Ej. Morgue Hosp. Central">
+                    </div>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0 8px 0;">
+                    <span style="font-size:0.67rem;font-weight:800;color:#e2e8f0;">FICHAS INDIVIDUALES (DEC)</span>
+                    <button type="button" class="btn-mini" style="border-color:#ff5252;color:#fecdd3;background:rgba(255,23,68,0.18);" onclick="window.agregarFichaDecInsarag('FALLECIDO_ID')">+ Ficha DEC</button>
+                </div>
+                <div id="contenedorFichasDecInsarag"></div>
+            </div>
+        `;
+        const refGrid = document.getElementById("repInfra")?.closest("div[style*='grid']") || bloqueHomologado;
+        if (refGrid && refGrid.parentNode) refGrid.parentNode.insertBefore(panel, refGrid.nextSibling);
+    }
+
+    window.crearHtmlFichaDec = function(indice, condIni) {
+        const ws = (document.getElementById("repWorksiteInsarag")?.value.trim() || "SEC-A1").toUpperCase();
+        const cod = `${ws}-DEC-${String(indice).padStart(3, "0")}`;
+        const esNN = condIni === "FALLECIDO_NN";
+        return `
+            <div class="insarag-ficha-card">
+                <div class="insarag-ficha-header">
+                    <span class="etq-cod-dec">🏷️ CÓDIGO INSARAG: ${cod}</span>
+                    <button type="button" onclick="this.closest('.insarag-ficha-card').remove()" style="background:transparent;border:none;color:#94a3b8;font-weight:900;cursor:pointer;">✕</button>
+                </div>
+                <div class="insarag-grid-2">
+                    <div>
+                        <label style="font-size:0.61rem;color:#fca5a5;font-weight:800;">CLASIFICACIÓN</label>
+                        <select class="form-control dec-condicion" onchange="window.ajustarCamposFichaDec(this)" style="margin-bottom:7px;min-height:36px;font-size:0.74rem;">
+                            <option value="FALLECIDO_ID" ${!esNN ? "selected" : ""}>Identificado (ID)</option>
+                            <option value="FALLECIDO_NN" ${esNN ? "selected" : ""}>No Identificado (NN)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size:0.61rem;color:var(--text-muted);font-weight:700;">SEXO / EDAD</label>
+                        <div style="display:flex;gap:4px;">
+                            <select class="form-control dec-sexo" style="margin-bottom:7px;min-height:36px;font-size:0.73rem;width:55%;">
+                                <option value="M">Masc.</option>
+                                <option value="F">Fem.</option>
+                                <option value="INDETERMINADO">Indet.</option>
+                            </select>
+                            <input type="text" class="form-control dec-edad" placeholder="Edad" style="margin-bottom:7px;min-height:36px;font-size:0.73rem;width:45%;">
+                        </div>
+                    </div>
+                </div>
+                <div class="bloque-datos-id" style="display:${esNN ? "none" : "block"};">
+                    <div class="insarag-grid-2">
+                        <input type="text" class="form-control dec-nombres" placeholder="Nombres *" style="margin-bottom:7px;min-height:36px;font-size:0.74rem;">
+                        <input type="text" class="form-control dec-apellidos" placeholder="Apellidos *" style="margin-bottom:7px;min-height:36px;font-size:0.74rem;">
+                    </div>
+                    <input type="text" class="form-control dec-cedula" placeholder="Cédula / Documento" style="margin-bottom:7px;min-height:36px;font-size:0.74rem;">
+                </div>
+                <input type="text" class="form-control dec-ubicacion-hallazgo" placeholder="Punto exacto de hallazgo / marcaje USAR *" style="margin-bottom:7px;min-height:36px;font-size:0.74rem;">
+                <input type="text" class="form-control dec-rasgos-vestimenta" placeholder="${esNN ? "OBLIGATORIO NN: Rasgos físicos, vestimenta y pertenencias *" : "Vestimenta / pertenencias / observaciones"}" style="margin-bottom:0;min-height:36px;font-size:0.74rem;">
+            </div>
+        `;
+    };
+
+    window.ajustarCamposFichaDec = function(sel) {
+        const card = sel.closest(".insarag-ficha-card");
+        if (!card) return;
+        const esNN = sel.value === "FALLECIDO_NN";
+        const bId = card.querySelector(".bloque-datos-id");
+        const inpR = card.querySelector(".dec-rasgos-vestimenta");
+        if (bId) bId.style.display = esNN ? "none" : "block";
+        if (inpR) inpR.placeholder = esNN ? "OBLIGATORIO NN: Rasgos físicos, vestimenta y pertenencias *" : "Vestimenta / pertenencias / observaciones";
+    };
+
+    window.recalcularCodigosDecInsarag = function() {
+        const ws = (document.getElementById("repWorksiteInsarag")?.value.trim() || "SEC-A1").toUpperCase();
+        document.querySelectorAll("#contenedorFichasDecInsarag .insarag-ficha-card").forEach((c, idx) => {
+            const sp = c.querySelector(".etq-cod-dec");
+            if (sp) sp.textContent = `🏷️ CÓDIGO INSARAG: ${ws}-DEC-${String(idx + 1).padStart(3, "0")}`;
+        });
+    };
+
+    window.agregarFichaDecInsarag = function(cond = "FALLECIDO_ID") {
+        const cont = document.getElementById("contenedorFichasDecInsarag");
+        if (!cont) return;
+        numFichaDec += 1;
+        cont.insertAdjacentHTML("beforeend", window.crearHtmlFichaDec(numFichaDec, cond));
+        window.recalcularCodigosDecInsarag();
+    };
+
+    window.sincronizarFallecidosInsarag = function() {
+        const nId = Math.max(0, parseInt(document.getElementById("repFallecidosID")?.value, 10) || 0);
+        const nNn = Math.max(0, parseInt(document.getElementById("repFallecidosNN")?.value, 10) || 0);
+        const total = nId + nNn;
+        const inpT = document.getElementById("repFallecidos");
+        if (inpT) inpT.value = String(total);
+
+        const caja = document.getElementById("cajaCustodiaFallecidosInsarag");
+        const cont = document.getElementById("contenedorFichasDecInsarag");
+        if (!caja || !cont) return;
+
+        if (total > 0) {
+            caja.classList.add("activo");
+            const selNiv = document.getElementById("repNivelAlertaPC");
+            if (selNiv && selNiv.value === "AMARILLA") selNiv.value = "ROJA";
+            const act = cont.querySelectorAll(".insarag-ficha-card").length;
+            for (let k = act; k < Math.min(total, 10); k++) {
+                window.agregarFichaDecInsarag(k < nId ? "FALLECIDO_ID" : "FALLECIDO_NN");
+            }
+        } else {
+            caja.classList.remove("activo");
+            cont.innerHTML = "";
+            numFichaDec = 0;
+        }
+    };
+
+    function conectarEmisionReporteInsarag() {
+        window.emitirReporteMovil = async function() {
+            montarCamposFallecidosInsarag();
+            const ses = obtenerSesion();
+            const esInt = document.getElementById("repAmbitoMovil")?.value === "Internacional";
+            const est = document.getElementById("repEstado")?.value || "";
+            const mun = document.getElementById("repMunicipio")?.value || "";
+            const pais = document.getElementById("repPaisInt")?.value.trim() || "";
+            const loc = document.getElementById("repLocalidad")?.value.trim() || "";
+            const tipo = document.getElementById("repTipo")?.value || "SISMO";
+            const mag = document.getElementById("repMagnitud")?.value.trim() || "Alerta Operativa";
+            const nivel = document.getElementById("repNivelAlertaPC")?.value || "AMARILLA";
+            const prof = document.getElementById("repProfundidadPC")?.value.trim() || (/^(SISMO|TERREMOTO|TSUNAMI)$/.test(tipo) ? "10.0 km" : "Superficial");
+            const fuente = document.getElementById("repFuentePC")?.value || "Sala Situacional UTEE";
+            const desc = document.getElementById("repDescripcionPC")?.value.trim() || "";
+            const enviarTg = document.getElementById("repEnviarTelegramPC")?.checked !== false;
+
+            const worksiteId = (document.getElementById("repWorksiteInsarag")?.value.trim() || "N/A").toUpperCase();
+            const asrNivel = document.getElementById("repAsrNivelInsarag")?.value || "ASR-1";
+
+            const lat = Number(document.getElementById("repLat")?.value);
+            const lon = Number(document.getElementById("repLon")?.value);
+            const les = parseInt(document.getElementById("repLesionados")?.value, 10) || 0;
+            const falId = parseInt(document.getElementById("repFallecidosID")?.value, 10) || 0;
+            const falNn = parseInt(document.getElementById("repFallecidosNN")?.value, 10) || 0;
+            const falTotal = falId + falNn;
+            const dam = parseInt(document.getElementById("repDamnificados")?.value, 10) || 0;
+            const inf = parseInt(document.getElementById("repInfra")?.value, 10) || 0;
+
+            if (!esInt && !est) return alert("⚠️ Seleccione el Estado del evento.");
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return alert("⚠️ Ingrese Latitud y Longitud GPS.");
+
+            const fichasVictimas = [];
+            let autForense = "", actaForense = "", sitioForense = "";
+
+            if (falTotal > 0) {
+                if (!worksiteId || worksiteId === "N/A") return alert("⛔ Protocolo INSARAG: Indique el Worksite ID (ej. SEC-A1).");
+                autForense = document.getElementById("repAutoridadForenseInsarag")?.value || "";
+                actaForense = document.getElementById("repActaReceptorForense")?.value.trim() || "";
+                sitioForense = document.getElementById("repSitioForenseDestino")?.value.trim() || "";
+                if (!autForense || !actaForense || !sitioForense) {
+                    return alert("⛔ Protocolo INSARAG: Complete Autoridad Forense, Funcionario/Acta y Destino/Morgue.");
+                }
+                const cards = Array.from(document.querySelectorAll("#contenedorFichasDecInsarag .insarag-ficha-card"));
+                if (!cards.length) return alert("⛔ Protocolo INSARAG: Agregue al menos una ficha DEC.");
+                for (let i = 0; i < cards.length; i++) {
+                    const c = cards[i];
+                    const cond = c.querySelector(".dec-condicion")?.value || "FALLECIDO_ID";
+                    const nom = c.querySelector(".dec-nombres")?.value.trim() || "";
+                    const ape = c.querySelector(".dec-apellidos")?.value.trim() || "";
+                    const ced = c.querySelector(".dec-cedula")?.value.trim() || "SIN DOCUMENTO";
+                    const hall = c.querySelector(".dec-ubicacion-hallazgo")?.value.trim() || "";
+                    const rasg = c.querySelector(".dec-rasgos-vestimenta")?.value.trim() || "";
+                    const codDec = `${worksiteId}-DEC-${String(i + 1).padStart(3, "0")}`;
+                    if (!hall) return alert(`⛔ Ficha ${codDec}: Indique punto de hallazgo USAR.`);
+                    if (cond === "FALLECIDO_ID" && (!nom || !ape)) return alert(`⛔ Ficha ${codDec}: Ingrese Nombres y Apellidos o márquelo como NN.`);
+                    if (cond === "FALLECIDO_NN" && rasg.length < 6) return alert(`⛔ Ficha ${codDec} (NN): Describa rasgos físicos y vestimenta.`);
+                    fichasVictimas.push({
+                        codigo_insarag: codDec, worksite_id: worksiteId, condicion: cond,
+                        nombres: cond === "FALLECIDO_NN" ? "NO IDENTIFICADO (NN)" : nom,
+                        apellidos: cond === "FALLECIDO_NN" ? "" : ape,
+                        cedula: cond === "FALLECIDO_NN" ? "SIN DOCUMENTO (NN)" : ced,
+                        edad_estimada: c.querySelector(".dec-edad")?.value.trim() || "",
+                        sexo: c.querySelector(".dec-sexo")?.value || "INDETERMINADO",
+                        diagnostico_rasgos: `Hallazgo: ${hall} (${lat.toFixed(4)}, ${lon.toFixed(4)}) | ${rasg}`,
+                        vestimenta_pertenencias: rasg,
+                        tipo_destino: "CUSTODIA_FORENSE",
+                        sitio_destino: `${autForense} — ${sitioForense} (${actaForense})`
+                    });
+                }
+            }
+
+            const ubi = esInt
+                ? `Internacional • ${[pais, loc].filter(Boolean).join(" • ") || "Exterior"}`
+                : `Venezuela • ${[est, mun, loc].filter(Boolean).join(" • ")}`;
+            const ahoraMs = Date.now();
+            const idEv = `rep_insarag_${ahoraMs}`;
+            const fechaStr = new Date(ahoraMs).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV";
+            const operadorTxt = ses ? `${ses.jerarquia || ""} ${ses.nombres || ""} ${ses.apellidos || ""} (${ses.etiqueta || ses.usuario})`.trim() : "Sala Móvil";
+
+            const nuevoEv = {
+                id: idEv, idUnico: idEv,
+                ambito: esInt ? "Internacional" : "Nacional",
+                categoria: tipo, titulo: `${tipo} — ${mag}`, ubicacion: ubi,
+                coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}`, lat, lon,
+                magnitud: mag, profundidad: prof,
+                nivel: falTotal > 0 ? "ROJA" : nivel,
+                fuente, worksite_id: worksiteId, asr_nivel: asrNivel, descripcion: desc,
+                lesionados: les, fallecidos: falTotal, fallecidos_id: falId, fallecidos_nn: falNn,
+                damnificados: dam, infraestructuras: inf,
+                operador: operadorTxt, timestampMs: ahoraMs, fechaHoraStr: fechaStr
+            };
+
+            for (const f of fichasVictimas) {
+                try { await fetch("/api/victimas-insarag", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(f) }); } catch (_) {}
+            }
+            try {
+                await fetch("/api/reporte-manual-insarag", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        categoria: tipo, nivel: nuevoEv.nivel, titulo: nuevoEv.titulo, ubicacion: ubi,
+                        lat, lon, magnitud: mag, worksite_id: worksiteId, asr_nivel: asrNivel,
+                        lesionados: les, fallecidos_id: falId, fallecidos_nn: falNn,
+                        damnificados: dam, infraestructura_afectada: inf
+                    })
+                });
+            } catch (_) {}
+            try {
+                await fetch("/api/repliegue/compendio-eventos", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ evento: nuevoEv })
+                });
+            } catch (_) {}
+
+            const arrV = [nuevoEv, ...leerArr(CLAVE_VIGENTES)].slice(0, 500);
+            localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(arrV));
+            localStorage.setItem(CLAVE_COMPENDIO, JSON.stringify(arrV));
+
+            // Iluminar pantalla según color del nivel de alerta + banner + voz solo si Voz: ON
+            window.dispararAlertaLuminosaYVisualMovil(nuevoEv, true);
+
+            if (enviarTg && window.location.protocol !== "file:") {
+                const lineasTg = [
+                    `🚨 UTEE SUCRE — REPORTE OPERATIVO INSARAG (${nuevoEv.ambito.toUpperCase()})`,
+                    `1. [${nuevoEv.nivel}] ${nuevoEv.titulo}`,
+                    `Ubicación: ${nuevoEv.ubicacion}`,
+                    `Coordenadas: ${nuevoEv.coordenadas} | Worksite: ${worksiteId} (${asrNivel})`
+                ];
+                if (les || falTotal || dam || inf) {
+                    lineasTg.push(`Balance Humanitario: Lesionados: ${les} | Fallecidos: ${falTotal} (ID: ${falId} / NN: ${falNn}) | Damnificados: ${dam} | Infraestructuras: ${inf}`);
+                }
+                if (falTotal > 0) {
+                    lineasTg.push(`Custodia Forense INSARAG: ${autForense} • Destino: ${sitioForense} (Identidades resguardadas en registro oficial VIC/DEC)`);
+                }
+                if (desc) lineasTg.push(`Novedad Táctica: ${desc}`);
+                lineasTg.push(`Fuente: ${nuevoEv.fuente} | Responsable: ${operadorTxt}`);
+                lineasTg.push(`Hora: ${fechaStr}`);
+
+                try {
+                    window._permitirEnvioManualTg = true;
+                    await fetch("/api/alerta-telegram", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ mensaje: lineasTg.join("\n"), mensaje_markdown: lineasTg.join("\n") })
+                    });
+                } catch (_) {} finally {
+                    window._permitirEnvioManualTg = false;
+                }
+            }
+
+            ["repLocalidad", "repMagnitud", "repProfundidadPC", "repDescripcionPC", "repActaReceptorForense", "repSitioForenseDestino"].forEach(id => {
+                const el = document.getElementById(id); if (el) el.value = "";
+            });
+            ["repLesionados", "repFallecidos", "repFallecidosID", "repFallecidosNN", "repDamnificados", "repInfra"].forEach(id => {
+                const el = document.getElementById(id); if (el) el.value = "0";
+            });
+            window.sincronizarFallecidosInsarag();
+            window.pintarMapaConAutolimpiezaPC();
+            window.volarAEventoMovil(nuevoEv);
+        };
+    }
+
+    // Arranque único limpio
+    setTimeout(() => {
+        crearCapasIluminacionYBanner();
+        montarBarraControlesOperativos();
+        montarCamposFallecidosInsarag();
+        conectarEmisionReporteInsarag();
+        obtenerMapaSincronizado();
+        if (obtenerSesion()) activarWakeLockAntiHibernacion();
+        sincronizarConServidorPC(false);
+    }, 750);
+
+    setInterval(() => sincronizarConServidorPC(false), 25000);
+    setInterval(() => window.pintarMapaConAutolimpiezaPC(), 60000);
+
+    const _cvPrev = window.cambiarVista;
+    window.cambiarVista = function(vista) {
+        const res = typeof _cvPrev === "function" ? _cvPrev.apply(this, arguments) : undefined;
+        if (vista === "dashboard") setTimeout(() => { mapaUnico?.invalidateSize(); window.pintarMapaConAutolimpiezaPC(); }, 120);
+        if (vista === "reporte") setTimeout(() => { montarCamposFallecidosInsarag(); conectarEmisionReporteInsarag(); }, 80);
+        if (vista === "programados") setTimeout(() => window.generarCorteMovil(), 80);
+        return res;
+    };
+})();
+</script>
+<!-- ==================== FIN MÓDULO ÚNICO CONSOLIDADO UTEE MÓVIL ==================== -->
 </body>
 </html>
