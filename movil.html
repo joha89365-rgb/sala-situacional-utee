@@ -7406,5 +7406,857 @@
 })();
 </script>
 <!-- ==================== FIN MÓDULO COMANDO DE REPLIEGUE TÁCTICO EN MÓVIL ==================== -->
+ <!-- ==================== MÓDULO ADITIVO: NÓMINA Y AUDITORÍA GPS DE REPLIEGUE (EXCLUSIVO CREADORA) + BOTÓN ORDENAR REPLIEGUE (COMANDANTE Y CREADORA) ==================== -->
+<style id="uteeEstilosNominaYRepliegueMovil">
+    #panelComandoRepliegueMovil {
+        display: none;
+        background: linear-gradient(145deg, #1a1005 0%, #0b1324 100%);
+        border: 1.5px solid #ffab00;
+        border-left: 5px solid #ff1744;
+        border-radius: 10px;
+        padding: 11px 12px;
+        margin-bottom: 12px;
+        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.65);
+    }
+    #panelComandoRepliegueMovil.visible { display: block; }
+
+    .utee-btn-ordenar-repliegue {
+        width: 100%;
+        min-height: 44px;
+        background: linear-gradient(135deg, #b91c1c, #ff1744);
+        color: #ffffff;
+        border: 1px solid #fca5a5;
+        border-radius: 8px;
+        font-size: 0.82rem;
+        font-weight: 900;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        box-shadow: 0 4px 15px rgba(255, 23, 68, 0.4);
+    }
+    .utee-btn-finalizar-repliegue {
+        width: 100%;
+        min-height: 40px;
+        background: rgba(0, 230, 118, 0.16);
+        color: #00e676;
+        border: 1px solid #00e676;
+        border-radius: 8px;
+        font-size: 0.78rem;
+        font-weight: 800;
+        cursor: pointer;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        margin-top: 7px;
+    }
+    .utee-btn-ir-nomina-creadora {
+        width: 100%;
+        min-height: 40px;
+        margin-top: 7px;
+        background: linear-gradient(135deg, #1e3a8a, #0284c7);
+        color: #ffffff;
+        border: 1px solid #7dd3fc;
+        border-radius: 8px;
+        font-size: 0.77rem;
+        font-weight: 800;
+        cursor: pointer;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+    }
+    .utee-repliegue-coords-bar {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 6px;
+        margin: 8px 0;
+        align-items: center;
+    }
+    .utee-repliegue-coords-bar input {
+        min-height: 36px !important;
+        margin-bottom: 0 !important;
+        font-size: 0.76rem !important;
+        padding: 5px 8px !important;
+        background: #060b16 !important;
+        border: 1px solid #334155 !important;
+        font-family: monospace;
+    }
+    .utee-nomina-kpis {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 7px;
+        margin-bottom: 10px;
+    }
+    .utee-nomina-kpi {
+        background: #081121;
+        border: 1px solid #1e3a5f;
+        border-radius: 8px;
+        padding: 8px 9px;
+        cursor: pointer;
+    }
+    .utee-nomina-kpi span { font-size: 0.62rem; color: #94a3b8; font-weight: 800; display: block; }
+    .utee-nomina-kpi strong { font-size: 1.12rem; font-weight: 900; }
+    .utee-card-efectivo-nomina {
+        background: #091224;
+        border: 1px solid #1e2d4a;
+        border-radius: 8px;
+        padding: 9px 10px;
+        margin-bottom: 7px;
+    }
+</style>
+
+<script id="uteeMotorNominaCreadoraYRepliegueMovil">
+(function activarNominaCreadoraYOrdenRepliegueMovil() {
+    if (window._uteeNominaYRepliegueMovilListo) return;
+    window._uteeNominaYRepliegueMovilListo = true;
+
+    const CLAVE_SESION_SS = "utee_sesion_activa_v4";
+    const CLAVE_SESION_LS = "utee_sesion_persistente_movil_v4";
+    const CLAVE_CREDS_MANDO_SS = "utee_mando_hdr_v2";
+
+    let estadoRepliegue = { activo: false, punto_encuentro: null, posiciones: {}, entregas_orden: {}, inicio_ts: null };
+    let nominaCache = [];
+    let vinculacionAbierta = false;
+    let filtroAuditoriaNomina = "TODOS";
+    let capaRepliegueMapa = null;
+    let pinPreviaPE = null;
+    let eligiendoPuntoMapa = false;
+    let precisionPE = 15.0;
+
+    function obtenerSesion() {
+        try {
+            return JSON.parse(sessionStorage.getItem(CLAVE_SESION_SS) || localStorage.getItem(CLAVE_SESION_LS) || "null");
+        } catch (_) { return null; }
+    }
+
+    function esSoloCreadora(ses) {
+        if (!ses) return false;
+        const u = String(ses.usuario || "").toLowerCase();
+        const r = String(ses.rolReal || "").toLowerCase();
+        return u === "creadora" || u === "creador" || r === "creador" || r === "creadora";
+    }
+
+    function esComandanteOCreadora(ses) {
+        if (!ses) return false;
+        const u = String(ses.usuario || "").toLowerCase();
+        const r = String(ses.rolReal || "").toLowerCase();
+        return esSoloCreadora(ses) || u === "comandante" || r === "comandante";
+    }
+
+    function puedeVerRepliegue(ses) {
+        if (!ses) return false;
+        const r = String(ses.rolReal || "").toLowerCase();
+        const u = String(ses.usuario || "").toLowerCase();
+        return esComandanteOCreadora(ses) || r === "segundo_comandante" || r === "sala_situacional" || u === "sala_situacional";
+    }
+
+    // Guardar credencial de Mando en memoria de sesión al hacer login para no volver a pedirla
+    function engancharLoginParaCredencialMando() {
+        const btnLogin = document.getElementById("btnIngresarSalaUTEE");
+        if (btnLogin && !btnLogin._hookMandoV2) {
+            btnLogin._hookMandoV2 = true;
+            btnLogin.addEventListener("click", () => {
+                const u = document.getElementById("loginUteeUsuario")?.value || "";
+                const p = document.getElementById("loginUteeClave")?.value.trim() || "";
+                if (p && ["creadora", "creador", "comandante"].includes(u.toLowerCase())) {
+                    try { localStorage.setItem(CLAVE_CREDS_MANDO_SS, btoa(unescape(encodeURIComponent(JSON.stringify({ u, p }))))); }
+                    catch (_) {}
+                }
+            }, { capture: true });
+        }
+        const btnSalir = document.getElementById("btnCambiarUsuarioMovil");
+        if (btnSalir && !btnSalir._hookLimpiarMandoV2) {
+            btnSalir._hookLimpiarMandoV2 = true;
+            btnSalir.addEventListener("click", () => {
+                try { localStorage.removeItem(CLAVE_CREDS_MANDO_SS); } catch (_) {}
+            }, { capture: true });
+        }
+    }
+
+    function obtenerHeadersAutenticadosMando(pedirClaveSiFalta = true) {
+        const ses = obtenerSesion();
+        let usr = ses?.usuario || "creadora";
+        let clv = "";
+        try {
+            const guardado = localStorage.getItem(CLAVE_CREDS_MANDO_SS);
+            if (guardado) {
+                const dec = JSON.parse(decodeURIComponent(escape(atob(guardado))));
+                if (dec?.p && String(dec.u || "").toLowerCase() === String(usr).toLowerCase()) {
+                    clv = dec.p;
+                }
+            }
+        } catch (_) {}
+
+        if (!clv && pedirClaveSiFalta) {
+            const resp = prompt(`🔐 Seguridad UTEE (${usr.toUpperCase()}): Confirme su clave por única vez para habilitar Nómina / Orden de Repliegue:`);
+            if (!resp) return null;
+            clv = resp.trim();
+            try { localStorage.setItem(CLAVE_CREDS_MANDO_SS, btoa(unescape(encodeURIComponent(JSON.stringify({ u: usr, p: clv }))))); }
+            catch (_) {}
+        }
+        if (!clv) return null;
+        return {
+            "Content-Type": "application/json",
+            "X-Usuario-Utee": usr,
+            "X-Clave-Utee": clv
+        };
+    }
+
+    // Descubrir instancia Leaflet activa en #map
+    if (typeof L !== "undefined") {
+        const _Lmap = L.map;
+        L.map = function() {
+            const m = _Lmap.apply(this, arguments);
+            window._mapaRepliegueRef = m;
+            conectarToqueMapaPE(m);
+            return m;
+        };
+        const _Linv = L.Map.prototype.invalidateSize;
+        L.Map.prototype.invalidateSize = function() {
+            if (!window._mapaRepliegueRef && this._container?.id === "map") {
+                window._mapaRepliegueRef = this;
+                conectarToqueMapaPE(this);
+            }
+            return _Linv.apply(this, arguments);
+        };
+    }
+
+    function conectarToqueMapaPE(mapa) {
+        if (!mapa || mapa._hookToquePE) return;
+        mapa._hookToquePE = true;
+        mapa.on("click", (e) => {
+            if (!eligiendoPuntoMapa) return;
+            const lat = Number(e.latlng.lat.toFixed(5));
+            const lng = Number(e.latlng.lng.toFixed(5));
+            const iLa = document.getElementById("repCmdLatPE");
+            const iLo = document.getElementById("repCmdLngPE");
+            if (iLa) iLa.value = lat.toFixed(5);
+            if (iLo) iLo.value = lng.toFixed(5);
+            eligiendoPuntoMapa = false;
+            const msg = document.getElementById("txtAyudaPuntoRepliegue");
+            if (msg) msg.textContent = `📍 Punto de Encuentro seleccionado (${lat.toFixed(5)}, ${lng.toFixed(5)}).`;
+            if (pinPreviaPE) { try { mapa.removeLayer(pinPreviaPE); } catch (_) {} }
+            pinPreviaPE = L.marker([lat, lng]).addTo(mapa).bindPopup(`🏁 Punto de Encuentro<br>${lat.toFixed(5)}, ${lng.toFixed(5)}`).openPopup();
+        });
+    }
+
+    // =========================================================================
+    // 1. INYECTAR BOTÓN Y VISTA DE "NÓMINA DE REPLIEGUE" (SOLO CREADORA)
+    // =========================================================================
+    function inyectarMenuYVistaNominaCreadora() {
+        // A) Opción en el menú lateral (#sidebarMovil)
+        const navUl = document.querySelector("#sidebarMovil .nav-menu");
+        if (navUl && !document.getElementById("menuNominaCreadora")) {
+            const li = document.createElement("li");
+            li.id = "menuNominaCreadora";
+            li.style.display = "none";
+            li.innerHTML = `
+                <a onclick="cambiarVista('nomina')" class="nav-item" id="navNomina">
+                    <span class="nav-item-left"><i class="fas fa-clipboard-list" style="color:#fde047;"></i> Nómina y Auditoría GPS</span>
+                    <span class="nav-pill" id="pillNominaTotal">0</span>
+                </a>
+            `;
+            const refSes = document.getElementById("menuAud");
+            if (refSes) navUl.insertBefore(li, refSes);
+            else navUl.appendChild(li);
+        }
+
+        // B) Sección de vista completa (#viewNomina)
+        const mainEl = document.getElementById("mainMovil");
+        if (mainEl && !document.getElementById("viewNomina")) {
+            const sec = document.createElement("div");
+            sec.id = "viewNomina";
+            sec.className = "view-section";
+            sec.innerHTML = `
+                <div class="panel-box">
+                    <div class="panel-header">
+                        <span><i class="fas fa-user-check text-yellow"></i> NÓMINA Y AUDITORÍA DE REPLIEGUE (CREADORA)</span>
+                        <button type="button" class="btn-mini" onclick="window.cargarNominaYAuditoriaCreadora(true)">
+                            <i class="fas fa-sync-alt"></i> Actualizar
+                        </button>
+                    </div>
+
+                    <!-- Control de Vinculación del Bot /vincular -->
+                    <div style="background:#081224;border:1px solid #1e3a5f;border-radius:8px;padding:10px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <div>
+                            <div style="font-size:0.72rem;font-weight:800;color:#fff;">CANAL DE VINCULACIÓN TELEGRAM (<code>/vincular</code>)</div>
+                            <div id="txtEstadoVinculacionBot" style="font-size:0.67rem;color:#94a3b8;">Consultando estado del bot...</div>
+                        </div>
+                        <button type="button" id="btnToggleVinculacionNomina" class="btn-mini" onclick="window.alternarVinculacionBotCreadora()">
+                            Cambiar Estado
+                        </button>
+                    </div>
+
+                    <!-- Tablero de Auditoría: Quién recibió la orden vs Quién envió o NO envió GPS -->
+                    <div style="font-size:0.71rem;font-weight:800;color:#7dd3fc;margin-bottom:6px;">
+                        AUDITORÍA EN TIEMPO REAL DE ORDEN DE REPLIEGUE (TOQUE PARA FILTRAR)
+                    </div>
+                    <div class="utee-nomina-kpis">
+                        <div class="utee-nomina-kpi" onclick="window.filtrarListaNominaCreadora('TODOS')">
+                            <span>TOTAL NÓMINA / VINCULADOS</span>
+                            <strong id="nomKpiTotalVinc" style="color:#f8fafc;">0 / 0</strong>
+                        </div>
+                        <div class="utee-nomina-kpi" style="border-color:rgba(0,230,118,0.45);" onclick="window.filtrarListaNominaCreadora('ENVIARON_GPS')">
+                            <span>✅ ACEPTARON Y ENVIARON GPS</span>
+                            <strong id="nomKpiEnviaronGps" style="color:#00e676;">0</strong>
+                        </div>
+                        <div class="utee-nomina-kpi" style="border-color:rgba(255,23,68,0.55);" onclick="window.filtrarListaNominaCreadora('NO_ENVIARON_GPS')">
+                            <span>⚠️ RECIBIÓ ORDEN • NO ENVIÓ GPS</span>
+                            <strong id="nomKpiNoEnviaronGps" style="color:#ff5252;">0</strong>
+                        </div>
+                        <div class="utee-nomina-kpi" style="border-color:rgba(255,171,0,0.45);" onclick="window.filtrarListaNominaCreadora('SIN_VINCULAR_O_BLOQ')">
+                            <span>🚫 SIN VINCULAR / BOT BLOQUEADO</span>
+                            <strong id="nomKpiSinVincular" style="color:#fde047;">0</strong>
+                        </div>
+                    </div>
+
+                    <!-- Agregar nuevo efectivo a la Nómina Oficial -->
+                    <details style="background:#070f1e;border:1px solid #1e3a5f;border-radius:8px;padding:9px;margin-bottom:10px;">
+                        <summary style="font-size:0.73rem;font-weight:800;color:#38bdf8;cursor:pointer;">
+                            ➕ Agregar / Actualizar Efectivo en Nómina Oficial
+                        </summary>
+                        <div style="margin-top:9px;">
+                            <div style="display:grid;grid-template-columns:0.6fr 1.4fr;gap:7px;">
+                                <input type="number" id="nomNuevoNumero" class="form-control" placeholder="N° Lista" min="1">
+                                <input type="text" id="nomNuevaCedula" class="form-control" placeholder="Cédula (solo números)">
+                            </div>
+                            <div style="display:grid;grid-template-columns:0.8fr 1.2fr;gap:7px;">
+                                <input type="text" id="nomNuevoGrado" class="form-control" placeholder="Grado / Jerarquía">
+                                <input type="text" id="nomNuevoCuadrilla" class="form-control" placeholder="Grupo / REDI / USAR" value="Operativo">
+                            </div>
+                            <input type="text" id="nomNuevoNombre" class="form-control" placeholder="Nombres y Apellidos completos...">
+                            <button type="button" class="btn-action" onclick="window.agregarEfectivoANominaCreadora()">
+                                <i class="fas fa-save"></i> Guardar en Nómina Oficial
+                            </button>
+                        </div>
+                    </details>
+
+                    <input type="text" id="nomBuscarEfectivo" class="form-control" placeholder="Buscar por nombre, cédula, N° o estado GPS..." oninput="window.renderizarTarjetasNominaCreadora()">
+                    <div id="contenedorListaNominaCreadora"></div>
+                </div>
+            `;
+            mainEl.appendChild(sec);
+        }
+    }
+
+    // =========================================================================
+    // 2. PANEL DE ORDENAR REPLIEGUE (COMANDANTE Y CREADORA) + BOTÓN DIRECTO A NÓMINA
+    // =========================================================================
+    function inyectarPanelComandoRepliegue() {
+        const secMapa = document.getElementById("seccionMapaMovil");
+        if (!secMapa || document.getElementById("panelComandoRepliegueMovil")) return;
+
+        const panel = document.createElement("div");
+        panel.id = "panelComandoRepliegueMovil";
+        panel.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                <span style="font-size:0.75rem;font-weight:900;color:#fde047;">
+                    <i class="fas fa-bullhorn" style="color:#ff5252;"></i> MANDO TÁCTICO • REPLIEGUE UTEE
+                </span>
+                <span id="badgeEstadoRepliegueCmd" class="badge-stock badge-optimal">EN REPOSO</span>
+            </div>
+
+            <div id="txtAyudaPuntoRepliegue" style="font-size:0.68rem;color:#cbd5e1;margin-bottom:6px;">
+                Fije el Punto de Encuentro con <b>GPS</b> o tocando el <b>Mapa</b>, y pulse Ordenar Repliegue.
+            </div>
+
+            <div class="utee-repliegue-coords-bar">
+                <input type="text" id="repCmdLatPE" placeholder="Latitud" value="10.17500">
+                <input type="text" id="repCmdLngPE" placeholder="Longitud" value="-67.55200">
+                <div style="display:flex;gap:4px;">
+                    <button type="button" class="btn-mini" style="padding:7px 8px;" onclick="window.usarMiGpsPuntoRepliegueCmd()">
+                        <i class="fas fa-location-crosshairs"></i> GPS
+                    </button>
+                    <button type="button" class="btn-mini" style="padding:7px 8px;border-color:#fde047;color:#fde047;" onclick="window.activarToqueMapaRepliegueCmd()">
+                        <i class="fas fa-hand-pointer"></i> Mapa
+                    </button>
+                </div>
+            </div>
+
+            <button type="button" id="btnEjecutarOrdenRepliegueMovil" class="utee-btn-ordenar-repliegue" onclick="window.ordenarRepliegueDesdeMovilCmd()">
+                <i class="fas fa-satellite-dish"></i> ORDENAR REPLIEGUE INMEDIATO
+            </button>
+
+            <button type="button" id="btnFinalizarRepliegueMovil" class="utee-btn-finalizar-repliegue" onclick="window.finalizarRepliegueDesdeMovilCmd()">
+                <i class="fas fa-check-circle"></i> FINALIZAR OPERACIÓN DE REPLIEGUE
+            </button>
+
+            <!-- Botón directo a Nómina visible SOLO para la Creadora -->
+            <button type="button" id="btnAccesoDirectoNominaCreadora" class="utee-btn-ir-nomina-creadora" onclick="cambiarVista('nomina')">
+                <i class="fas fa-clipboard-list"></i> NÓMINA Y AUDITORÍA GPS (¿QUIÉN ENVIÓ UBICACIÓN?)
+            </button>
+        `;
+        secMapa.parentNode.insertBefore(panel, secMapa);
+    }
+
+    function actualizarPermisosVisualesCreadoraYComandante() {
+        inyectarMenuYVistaNominaCreadora();
+        inyectarPanelComandoRepliegue();
+
+        const ses = obtenerSesion();
+        const creadora = esSoloCreadora(ses);
+        const mandoRepliegue = esComandanteOCreadora(ses);
+
+        const liNom = document.getElementById("menuNominaCreadora");
+        if (liNom) liNom.style.display = creadora ? "" : "none";
+
+        const btnDirNom = document.getElementById("btnAccesoDirectoNominaCreadora");
+        if (btnDirNom) btnDirNom.style.display = creadora ? "flex" : "none";
+
+        const panelCmd = document.getElementById("panelComandoRepliegueMovil");
+        if (panelCmd) panelCmd.classList.toggle("visible", mandoRepliegue);
+
+        // También añadir botón rápido "📋 Nómina" en la barra superior de sesión cuando sea Creadora
+        const authBar = document.getElementById("authBarMovil");
+        if (authBar && creadora && !document.getElementById("btnTopNominaCreadora")) {
+            const contenedorBtns = authBar.querySelector("div");
+            if (contenedorBtns) {
+                const b = document.createElement("button");
+                b.type = "button";
+                b.id = "btnTopNominaCreadora";
+                b.style.cssText = "background:rgba(250,204,21,0.16);color:#fde047;border:1px solid rgba(250,204,21,0.6);";
+                b.innerHTML = '<i class="fas fa-clipboard-list"></i> Nómina';
+                b.onclick = () => window.cambiarVista("nomina");
+                contenedorBtns.insertBefore(b, contenedorBtns.firstChild);
+            }
+        } else if (!creadora) {
+            const bTop = document.getElementById("btnTopNominaCreadora");
+            if (bTop) bTop.remove();
+        }
+    }
+
+    // =========================================================================
+    // 3. LÓGICA DE NÓMINA Y AUDITORÍA EXACTA (RECIBIÓ ORDEN vs ENVIÓ / NO ENVIÓ GPS)
+    // =========================================================================
+    function clasificarEstadoAuditoriaEfectivo(p) {
+        const numStr = String(p.numero);
+        const vinculado = Boolean(p.chat_id);
+        const pos = (estadoRepliegue.posiciones || {})[numStr] || null;
+        const entrega = (estadoRepliegue.entregas_orden || {})[numStr] || null;
+        const repliegueActivo = Boolean(estadoRepliegue.activo);
+
+        if (pos && Number.isFinite(Number(pos.lat))) {
+            const mins = pos.ts ? Math.max(0, Math.floor((Date.now() / 1000 - Number(pos.ts)) / 60)) : 0;
+            const hace = mins === 0 ? "ahora mismo" : `hace ${mins} min`;
+            if (pos.estado === "seguro") {
+                return {
+                    grupo: "ENVIARON_GPS",
+                    color: "#00e676",
+                    badgeClass: "badge-optimal",
+                    etiqueta: "🟢 EN PUNTO SEGURO",
+                    detalle: `Aceptó y envió GPS (${pos.modo || "GPS"}) • Distancia: ${pos.distancia_m} m (${hace})`,
+                    coords: `${Number(pos.lat).toFixed(5)}, ${Number(pos.lng).toFixed(5)}`,
+                    lat: Number(pos.lat), lng: Number(pos.lng)
+                };
+            }
+            return {
+                grupo: "ENVIARON_GPS",
+                color: "#38bdf8",
+                badgeClass: "badge-optimal",
+                etiqueta: "📡 ENVIÓ UBICACIÓN (EN RUTA)",
+                detalle: `Aceptó enviar GPS (${pos.modo || "Pulso"}) • A ${pos.distancia_m} m del P.E. (${hace})`,
+                coords: `${Number(pos.lat).toFixed(5)}, ${Number(pos.lng).toFixed(5)}`,
+                lat: Number(pos.lat), lng: Number(pos.lng)
+            };
+        }
+
+        if (!vinculado) {
+            return {
+                grupo: "SIN_VINCULAR_O_BLOQ",
+                color: "#94a3b8",
+                badgeClass: "badge-warning",
+                etiqueta: "⚪ NO VINCULADO AL BOT",
+                detalle: "Aún no ha enviado /vincular con su número y cédula."
+            };
+        }
+
+        if (entrega && entrega.estado_entrega === "BOT_BLOQUEADO") {
+            return {
+                grupo: "SIN_VINCULAR_O_BLOQ",
+                color: "#ff1744",
+                badgeClass: "badge-critical",
+                etiqueta: "🚫 BOT BLOQUEADO POR EFECTIVO",
+                detalle: "No recibió la orden porque detuvo o bloqueó el bot en su Telegram."
+            };
+        }
+
+        if (repliegueActivo) {
+            const tsOrd = Number(entrega?.ts || estadoRepliegue.inicio_ts || 0);
+            const minsEspera = tsOrd ? Math.max(0, Math.floor((Date.now() / 1000 - tsOrd) / 60)) : 0;
+            const confirmadaEntrega = entrega ? Boolean(entrega.entregado) : true;
+            if (confirmadaEntrega) {
+                return {
+                    grupo: "NO_ENVIARON_GPS",
+                    color: "#ff5252",
+                    badgeClass: "badge-critical",
+                    etiqueta: "⚠️ RECIBIÓ ORDEN • NO HA ENVIADO GPS",
+                    detalle: `Orden entregada en su Telegram (${minsEspera} min sin pulsar 'Confirmar Repliegue' / compartir GPS).`
+                };
+            }
+        }
+
+        return {
+            grupo: "VINCULADO_EN_REPOSO",
+            color: "#00e676",
+            badgeClass: "badge-optimal",
+            etiqueta: "✅ VINCULADO (LISTO)",
+            detalle: `Telegram ID vinculado (${p.chat_id}) • En espera de orden de repliegue.`
+        };
+    }
+
+    window.filtrarListaNominaCreadora = function(f) {
+        filtroAuditoriaNomina = f;
+        window.renderizarTarjetasNominaCreadora();
+    };
+
+    window.cargarNominaYAuditoriaCreadora = async function(pedirClave = false) {
+        const ses = obtenerSesion();
+        if (!esSoloCreadora(ses) || window.location.protocol === "file:") return;
+
+        const hdrs = obtenerHeadersAutenticadosMando(pedirClave);
+        if (!hdrs) return;
+
+        try {
+            const [rNom, rEst] = await Promise.all([
+                fetch("/api/repliegue/nomina", { headers: hdrs, cache: "no-store" }),
+                fetch("/api/repliegue/estado", { cache: "no-store" })
+            ]);
+
+            if (rNom.status === 403) {
+                localStorage.removeItem(CLAVE_CREDS_MANDO_SS);
+                if (pedirClave) alert("⛔ Clave de Creadora no coincide.");
+                return;
+            }
+            if (rNom.ok) {
+                const dNom = await rNom.json().catch(() => ({}));
+                nominaCache = Array.isArray(dNom.nomina) ? dNom.nomina : [];
+                vinculacionAbierta = Boolean(dNom.vinculacion_abierta);
+            }
+            if (rEst.ok) {
+                estadoRepliegue = await rEst.json().catch(() => estadoRepliegue);
+            }
+
+            const pill = document.getElementById("pillNominaTotal");
+            if (pill) pill.textContent = String(nominaCache.length);
+
+            const txtV = document.getElementById("txtEstadoVinculacionBot");
+            const btnV = document.getElementById("btnToggleVinculacionNomina");
+            if (txtV) {
+                txtV.innerHTML = vinculacionAbierta
+                    ? `<b style="color:#00e676;">🟢 ABIERTA:</b> El personal puede enviar <code>/vincular N° CÉDULA</code> al bot.`
+                    : `<b style="color:#fde047;">🔒 CERRADA (HERMÉTICA):</b> Nadie externo puede registrarse en el bot.`;
+            }
+            if (btnV) {
+                btnV.textContent = vinculacionAbierta ? "🔒 Cerrar Vinculación" : "🔓 Abrir Vinculación";
+                btnV.style.borderColor = vinculacionAbierta ? "#ffab00" : "#00e676";
+                btnV.style.color = vinculacionAbierta ? "#fde047" : "#00e676";
+            }
+
+            window.renderizarTarjetasNominaCreadora();
+        } catch (_) {}
+    };
+
+    window.renderizarTarjetasNominaCreadora = function() {
+        const cont = document.getElementById("contenedorListaNominaCreadora");
+        if (!cont) return;
+
+        let cntVinc = 0, cntEnvGps = 0, cntNoEnvGps = 0, cntSinOBloq = 0;
+        const enriquecidos = nominaCache.map(p => {
+            if (p.chat_id) cntVinc++;
+            const aud = clasificarEstadoAuditoriaEfectivo(p);
+            if (aud.grupo === "ENVIARON_GPS") cntEnvGps++;
+            else if (aud.grupo === "NO_ENVIARON_GPS") cntNoEnvGps++;
+            else if (aud.grupo === "SIN_VINCULAR_O_BLOQ") cntSinOBloq++;
+            return { ...p, _aud: aud };
+        });
+
+        const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        setT("nomKpiTotalVinc", `${nominaCache.length} / ${cntVinc}`);
+        setT("nomKpiEnviaronGps", cntEnvGps);
+        setT("nomKpiNoEnviaronGps", cntNoEnvGps);
+        setT("nomKpiSinVincular", cntSinOBloq);
+
+        const q = (document.getElementById("nomBuscarEfectivo")?.value || "").trim().toLowerCase();
+        const filtrados = enriquecidos.filter(item => {
+            if (filtroAuditoriaNomina !== "TODOS" && item._aud.grupo !== filtroAuditoriaNomina) return false;
+            if (q && !`#${item.numero} ${item.nombre} ${item.cedula} ${item.grado || ""} ${item.cuadrilla || ""} ${item._aud.etiqueta}`.toLowerCase().includes(q)) return false;
+            return true;
+        });
+
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+        cont.innerHTML = filtrados.length ? filtrados.map(item => {
+            const a = item._aud;
+            const btnVerMapa = (a.lat && a.lng)
+                ? `<button type="button" class="btn-mini" style="padding:3px 8px;font-size:0.63rem;" onclick="window.verEfectivoRepliegueEnMapa(${a.lat}, ${a.lng}, '#${item.numero} ${esc(item.nombre).replace(/'/g, "")}')"><i class="fas fa-map-marker-alt"></i> Ver GPS</button>`
+                : "";
+            const btnDesvincular = item.chat_id
+                ? `<button type="button" class="btn-mini" style="padding:3px 7px;font-size:0.62rem;border-color:#ffab00;color:#fde047;" onclick="window.reiniciarVinculoEfectivoCreadora(${item.numero})">Reiniciar Telegram</button>`
+                : "";
+
+            return `
+                <div class="utee-card-efectivo-nomina" style="border-left:4px solid ${a.color};">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap;">
+                        <div style="font-size:0.75rem;font-weight:800;color:#fff;">
+                            #${item.numero} • ${esc(item.grado ? item.grado + " " : "")}${esc(item.nombre)}
+                        </div>
+                        <span class="badge-stock ${a.badgeClass}">${a.etiqueta}</span>
+                    </div>
+                    <div style="font-size:0.68rem;color:#94a3b8;margin-top:2px;">
+                        C.I.: <b style="color:#cbd5e1;">${esc(item.cedula)}</b> • Unidad: <b>${esc(item.cuadrilla || item.redi || "Operativo")}</b>
+                    </div>
+                    <div style="font-size:0.68rem;color:${a.color};margin-top:4px;font-weight:700;">
+                        ${esc(a.detalle)}
+                    </div>
+                    <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+                        ${btnVerMapa}
+                        ${btnDesvincular}
+                    </div>
+                </div>
+            `;
+        }).join("") : `<div style="padding:14px;text-align:center;color:#94a3b8;font-size:0.75rem;">No hay efectivos en este filtro (${filtroAuditoriaNomina}).</div>`;
+    };
+
+    window.verEfectivoRepliegueEnMapa = function(lat, lng, titulo) {
+        window.cambiarVista("dashboard");
+        setTimeout(() => {
+            const m = window._mapaRepliegueRef;
+            document.getElementById("seccionMapaMovil")?.scrollIntoView({ behavior: "smooth", block: "center" });
+            if (m) {
+                m.invalidateSize();
+                m.flyTo([lat, lng], 16, { duration: 0.8 });
+                L.popup().setLatLng([lat, lng]).setContent(`<b>${titulo}</b><br>${lat.toFixed(5)}, ${lng.toFixed(5)}`).openOn(m);
+            }
+        }, 180);
+    };
+
+    window.alternarVinculacionBotCreadora = async function() {
+        const hdrs = obtenerHeadersAutenticadosMando(true);
+        if (!hdrs) return;
+        const nuevo = vinculacionAbierta ? 0 : 1;
+        try {
+            const r = await fetch(`/api/repliegue/nomina/vinculacion/${nuevo}`, { method: "POST", headers: hdrs });
+            if (r.ok) await window.cargarNominaYAuditoriaCreadora(false);
+            else alert("⛔ No se pudo cambiar el estado de vinculación.");
+        } catch (_) {}
+    };
+
+    window.agregarEfectivoANominaCreadora = async function() {
+        const hdrs = obtenerHeadersAutenticadosMando(true);
+        if (!hdrs) return;
+        const numero = parseInt(document.getElementById("nomNuevoNumero")?.value, 10) || (nominaCache.length + 1);
+        const cedula = (document.getElementById("nomNuevaCedula")?.value || "").replace(/\D/g, "");
+        const grado = (document.getElementById("nomNuevoGrado")?.value || "").trim();
+        const cuadrilla = (document.getElementById("nomNuevoCuadrilla")?.value || "Operativo").trim();
+        const nombre = (document.getElementById("nomNuevoNombre")?.value || "").trim();
+
+        if (!cedula || !nombre) return alert("⚠️ Ingrese Cédula y Nombre completo del efectivo.");
+
+        const copia = [...nominaCache];
+        const idx = copia.findIndex(x => Number(x.numero) === numero || String(x.cedula).replace(/\D/g, "") === cedula);
+        if (idx >= 0) {
+            copia[idx] = { ...copia[idx], numero, cedula, grado, cuadrilla, nombre };
+        } else {
+            copia.push({ numero, cedula, grado, cuadrilla, nombre, chat_id: null, activo: true });
+        }
+
+        const r = await fetch("/api/repliegue/nomina", {
+            method: "POST",
+            headers: hdrs,
+            body: JSON.stringify({ nomina: copia, vinculacion_abierta: vinculacionAbierta })
+        });
+        if (r.ok) {
+            ["nomNuevoNumero", "nomNuevaCedula", "nomNuevoGrado", "nomNuevoNombre"].forEach(id => {
+                const el = document.getElementById(id); if (el) el.value = "";
+            });
+            await window.cargarNominaYAuditoriaCreadora(false);
+            alert("✅ Nómina oficial actualizada y respaldada en la nube.");
+        } else {
+            alert("⛔ Error al guardar nómina.");
+        }
+    };
+
+    window.reiniciarVinculoEfectivoCreadora = async function(numLista) {
+        if (!confirm(`¿Reiniciar el vínculo de Telegram del efectivo #${numLista} para que pueda vincular un teléfono nuevo?`)) return;
+        const hdrs = obtenerHeadersAutenticadosMando(true);
+        if (!hdrs) return;
+        const copia = nominaCache.map(p => Number(p.numero) === Number(numLista) ? { ...p, chat_id: null } : p);
+        const r = await fetch("/api/repliegue/nomina", {
+            method: "POST",
+            headers: hdrs,
+            body: JSON.stringify({ nomina: copia, vinculacion_abierta: vinculacionAbierta })
+        });
+        if (r.ok) await window.cargarNominaYAuditoriaCreadora(false);
+    };
+
+    // =========================================================================
+    // 4. ACCIONES DE ORDENAR Y FINALIZAR REPLIEGUE (COMANDANTE Y CREADORA)
+    // =========================================================================
+    window.usarMiGpsPuntoRepliegueCmd = function() {
+        if (!navigator.geolocation) return alert("⚠️ GPS no disponible.");
+        navigator.geolocation.getCurrentPosition(pos => {
+            const lat = Number(pos.coords.latitude.toFixed(5));
+            const lng = Number(pos.coords.longitude.toFixed(5));
+            precisionPE = Number((pos.coords.accuracy || 15).toFixed(1));
+            const iLa = document.getElementById("repCmdLatPE");
+            const iLo = document.getElementById("repCmdLngPE");
+            if (iLa) iLa.value = lat.toFixed(5);
+            if (iLo) iLo.value = lng.toFixed(5);
+            const msg = document.getElementById("txtAyudaPuntoRepliegue");
+            if (msg) msg.textContent = `✅ GPS fijado (${lat.toFixed(5)}, ${lng.toFixed(5)}).`;
+            const m = window._mapaRepliegueRef;
+            if (m) {
+                if (pinPreviaPE) { try { m.removeLayer(pinPreviaPE); } catch (_) {} }
+                pinPreviaPE = L.marker([lat, lng]).addTo(m).bindPopup("🏁 Punto de Encuentro").openPopup();
+                m.panTo([lat, lng]);
+            }
+        }, () => alert("⚠️ Active la ubicación GPS del teléfono."), { enableHighAccuracy: true, timeout: 8000 });
+    };
+
+    window.activarToqueMapaRepliegueCmd = function() {
+        eligiendoPuntoMapa = true;
+        const msg = document.getElementById("txtAyudaPuntoRepliegue");
+        if (msg) msg.innerHTML = `<b style="color:#fde047;">👆 Toque ahora en el mapa</b> donde estará el Punto de Encuentro.`;
+        document.getElementById("seccionMapaMovil")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+
+    window.ordenarRepliegueDesdeMovilCmd = async function() {
+        const ses = obtenerSesion();
+        if (!esComandanteOCreadora(ses)) return alert("⛔ Reservado a Comandante y Creadora.");
+        const lat = Number(document.getElementById("repCmdLatPE")?.value);
+        const lng = Number(document.getElementById("repCmdLngPE")?.value);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return alert("⚠️ Coordenadas inválidas.");
+        if (!confirm(`🚨 ¿EMITIR ORDEN DE REPLIEGUE INMEDIATO?\nPunto de Encuentro: ${lat.toFixed(5)}, ${lng.toFixed(5)}`)) return;
+
+        const hdrs = obtenerHeadersAutenticadosMando(true);
+        if (!hdrs) return;
+
+        const btn = document.getElementById("btnEjecutarOrdenRepliegueMovil");
+        const txtOrig = btn ? btn.innerHTML : "";
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Enviando orden...'; }
+
+        try {
+            const r = await fetch("/api/repliegue/ordenar", {
+                method: "POST",
+                headers: hdrs,
+                body: JSON.stringify({ lat, lng, precision_m: precisionPE })
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.ok) {
+                if (r.status === 403) localStorage.removeItem(CLAVE_CREDS_MANDO_SS);
+                return alert("⛔ " + (d.detail || "No autorizado."));
+            }
+            document.body.classList.add("utee-modo-repliegue-movil");
+            await sincronizarEstadoRepliegueMapa();
+            if (esSoloCreadora(ses)) await window.cargarNominaYAuditoriaCreadora(false);
+            alert(`✅ ORDEN DE REPLIEGUE EMITIDA.\n📩 Entregada en Telegram a: ${d.notificados ?? 0} efectivo(s).`);
+        } finally {
+            if (btn) { btn.disabled = false; btn.innerHTML = txtOrig; }
+        }
+    };
+
+    window.finalizarRepliegueDesdeMovilCmd = async function() {
+        if (!confirm("✅ ¿Finalizar operación de repliegue activo?")) return;
+        const hdrs = obtenerHeadersAutenticadosMando(true);
+        if (!hdrs) return;
+        const r = await fetch("/api/repliegue/finalizar", { method: "POST", headers: hdrs });
+        if (r.ok) {
+            document.body.classList.remove("utee-modo-repliegue-movil");
+            await sincronizarEstadoRepliegueMapa();
+            alert("✅ Operación de repliegue finalizada.");
+        }
+    };
+
+    async function sincronizarEstadoRepliegueMapa() {
+        const ses = obtenerSesion();
+        if (!puedeVerRepliegue(ses) || window.location.protocol === "file:") return;
+        try {
+            const r = await fetch("/api/repliegue/estado", { cache: "no-store" });
+            if (!r.ok) return;
+            const d = await r.json().catch(() => ({}));
+            estadoRepliegue = d;
+
+            const activo = Boolean(d.activo && d.punto_encuentro);
+            const badge = document.getElementById("badgeEstadoRepliegueCmd");
+            const btnFin = document.getElementById("btnFinalizarRepliegueMovil");
+            if (badge) {
+                badge.textContent = activo ? "🚨 REPLIEGUE ACTIVO" : "EN REPOSO";
+                badge.className = "badge-stock " + (activo ? "badge-critical" : "badge-optimal");
+            }
+            if (btnFin) btnFin.style.display = activo ? "flex" : "none";
+
+            if (document.getElementById("viewNomina")?.classList.contains("active-view") && nominaCache.length) {
+                window.renderizarTarjetasNominaCreadora();
+            }
+
+            const mapa = window._mapaRepliegueRef;
+            if (!mapa || typeof L === "undefined") return;
+            if (!capaRepliegueMapa) capaRepliegueMapa = L.layerGroup().addTo(mapa);
+            capaRepliegueMapa.clearLayers();
+            if (!activo) return;
+
+            const pe = d.punto_encuentro;
+            L.circle([pe.lat, pe.lng], { radius: 25, color: "#00e676", fillColor: "#00e676", fillOpacity: 0.22, weight: 2 }).addTo(capaRepliegueMapa);
+            L.marker([pe.lat, pe.lng], {
+                icon: L.divIcon({
+                    className: "utee-pe-pin",
+                    html: `<div style="width:30px;height:30px;border-radius:50%;background:#059669;border:2px solid #fff;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px #00e676;"><i class="fas fa-shield-alt"></i></div>`,
+                    iconSize: [30, 30], iconAnchor: [15, 15]
+                })
+            }).addTo(capaRepliegueMapa).bindPopup(`<b>🛡️ PUNTO DE ENCUENTRO</b><br>${pe.lat.toFixed(5)}, ${pe.lng.toFixed(5)}`);
+
+            Object.values(d.posiciones || {}).forEach(ef => {
+                if (!Number.isFinite(Number(ef.lat)) || !Number.isFinite(Number(ef.lng))) return;
+                const ok = ef.estado === "seguro";
+                const col = ok ? "#00e676" : "#ffab00";
+                if (Array.isArray(ef.ruta) && ef.ruta.length > 1) {
+                    L.polyline(ef.ruta, { color: col, weight: 2.5, dashArray: ok ? null : "5,5" }).addTo(capaRepliegueMapa);
+                }
+                L.marker([Number(ef.lat), Number(ef.lng)], {
+                    icon: L.divIcon({
+                        className: "utee-ef-pin",
+                        html: `<div style="padding:2px 6px;border-radius:999px;background:#091224;border:2px solid ${col};color:#fff;font-size:10px;font-weight:900;">#${ef.numero}</div>`,
+                        iconSize: [34, 20], iconAnchor: [17, 10]
+                    })
+                }).addTo(capaRepliegueMapa).bindPopup(`<b>#${ef.numero} • ${ef.nombre}</b><br>${ok ? "🟢 En Punto" : "🟡 En Ruta"} (${ef.distancia_m} m)`);
+            });
+        } catch (_) {}
+    }
+
+    // Enganchar cambiarVista('nomina')
+    const _cvBase = window.cambiarVista;
+    window.cambiarVista = function(vista) {
+        if (vista === "nomina") {
+            if (!esSoloCreadora(obtenerSesion())) {
+                return alert("⛔ La Nómina de Repliegue está reservada exclusivamente a la Creadora del sistema.");
+            }
+            document.querySelectorAll(".view-section").forEach(s => s.classList.remove("active-view"));
+            document.getElementById("viewNomina")?.classList.add("active-view");
+            document.getElementById("sidebarMovil")?.classList.remove("abierto");
+            window.cargarNominaYAuditoriaCreadora(true);
+            return;
+        }
+        return typeof _cvBase === "function" ? _cvBase.apply(this, arguments) : undefined;
+    };
+
+    setTimeout(() => {
+        engancharLoginParaCredencialMando();
+        actualizarPermisosVisualesCreadoraYComandante();
+        window.pintarMapaConAutolimpiezaPC?.();
+        sincronizarEstadoRepliegueMapa();
+        if (esSoloCreadora(obtenerSesion())) window.cargarNominaYAuditoriaCreadora(false);
+    }, 1100);
+
+    setInterval(() => {
+        engancharLoginParaCredencialMando();
+        actualizarPermisosVisualesCreadoraYComandante();
+    }, 3000);
+
+    setInterval(sincronizarEstadoRepliegueMapa, 6000);
+})();
+</script>
+<!-- ==================== FIN NÓMINA CREADORA Y ORDEN DE REPLIEGUE MÓVIL ==================== -->   
 </body>
 </html>
