@@ -4959,7 +4959,133 @@ def _huella_alerta_estable_cruzada_pc_movil(texto: str) -> tuple[str, int]:
     return _huella_alerta_estable_prev(sin_guardia)
 
 
-_huella_alerta_estable = _huella_alerta_estable_cruzada_pc_movil
+_huella_alerta_estable = _huella_alerta_estable_cruzada_pc_movi
+
+# ================= ESPEJO MAESTRO EN TIEMPO REAL PC <-> MÓVIL (CONTEOS Y EVENTOS 100% IDÉNTICOS) =================
+_CACHE_ESPEJO_EVENTOS_VIVOS: dict = {
+    "version_ts": 0.0,
+    "eventos": [],
+    "contadores_pc": {},
+    "hidratado": False,
+}
+_LOCK_ESPEJO_VIVO = asyncio.Lock()
+
+
+async def _hidratar_espejo_vivo_desde_disco_y_gist() -> list[dict]:
+    if _CACHE_ESPEJO_EVENTOS_VIVOS["hidratado"] and _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"]:
+        return _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"]
+
+    remoto = await asyncio.to_thread(_leer_estado_gist_global_sync)
+    if isinstance(remoto, dict):
+        evs_gist = remoto.get("espejo_eventos_pc", [])
+        if isinstance(remoto.get("contadores_etiquetas_pc"), dict):
+            _CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"] = remoto["contadores_etiquetas_pc"]
+    else:
+        evs_gist = []
+
+    base_comp = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
+    evs_comp = base_comp.get("eventos", []) if isinstance(base_comp, dict) else base_comp
+
+    mapa: dict[str, dict] = {}
+    for lote in (evs_gist if isinstance(evs_gist, list) else [], evs_comp if isinstance(evs_comp, list) else []):
+        for e in lote:
+            if not isinstance(e, dict):
+                continue
+            k = str(e.get("idUnico") or e.get("id") or f"{e.get('categoria','')}|{e.get('titulo','')}|{e.get('ubicacion','')}|{e.get('timestampMs') or ''}")
+            if not k or f"id:{k.lower()}" in _SET_EVENTOS_ELIMINADOS_GLOBAL:
+                continue
+            if k not in mapa:
+                mapa[k] = e
+
+    lista = sorted(
+        mapa.values(),
+        key=lambda x: float(x.get("timestampMs") or (float(x.get("timestamp") or 0) * 1000)),
+        reverse=True,
+    )[:1500]
+    _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"] = lista
+    _CACHE_ESPEJO_EVENTOS_VIVOS["version_ts"] = time.time()
+    _CACHE_ESPEJO_EVENTOS_VIVOS["hidratado"] = True
+    return lista
+
+
+@app.get("/api/espejo-vivo-pc-movil")
+async def api_obtener_espejo_vivo_pc_movil():
+    await _hidratar_espejo_vivo_desde_disco_y_gist()
+    return {
+        "ok": True,
+        "version_ts": _CACHE_ESPEJO_EVENTOS_VIVOS["version_ts"],
+        "total": len(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"]),
+        "contadores_pc": _CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"],
+        "eventos_eliminados": sorted(_SET_EVENTOS_ELIMINADOS_GLOBAL),
+        "eventos": _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"],
+    }
+
+
+@app.post("/api/espejo-vivo-pc-movil")
+async def api_publicar_espejo_vivo_desde_pc(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "JSON inválido"}, status_code=400)
+
+    entrantes = body.get("eventos")
+    contadores_in = body.get("contadores_pc")
+    es_autoridad_pc = bool(body.get("es_autoridad_pc"))
+
+    async with _LOCK_ESPEJO_VIVO:
+        await _hidratar_espejo_vivo_desde_disco_y_gist()
+
+        if isinstance(contadores_in, dict) and contadores_in:
+            _CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"] = contadores_in
+
+        if isinstance(entrantes, list):
+            if es_autoridad_pc and len(entrantes) > 0:
+                # Si viene directo de la PC maestra, clonar exactamente su lista sin alterar conteos
+                limpios = []
+                for e in entrantes[:1500]:
+                    if not isinstance(e, dict):
+                        continue
+                    eid = str(e.get("idUnico") or e.get("id") or "").strip()
+                    tit = str(e.get("titulo") or "").strip().lower()
+                    ubi = str(e.get("ubicacion") or "").strip().lower()
+                    if eid and f"id:{eid.lower()}" in _SET_EVENTOS_ELIMINADOS_GLOBAL:
+                        continue
+                    if f"par:{tit}|{ubi}" in _SET_EVENTOS_ELIMINADOS_GLOBAL:
+                        continue
+                    limpios.append(e)
+                _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"] = limpios
+            else:
+                # Reporte nuevo individual emitido desde un móvil USAR / REDI: sumarlo arriba
+                mapa = {str(x.get("idUnico") or x.get("id") or i): x for i, x in enumerate(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"])}
+                for e in entrantes:
+                    if isinstance(e, dict):
+                        k = str(e.get("idUnico") or e.get("id") or f"mov_{time.time()}")
+                        mapa[k] = e
+                _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"] = sorted(
+                    mapa.values(),
+                    key=lambda x: float(x.get("timestampMs") or 0),
+                    reverse=True,
+                )[:1500]
+
+        _CACHE_ESPEJO_EVENTOS_VIVOS["version_ts"] = time.time()
+
+        ultimo_save = float(_CACHE_ESPEJO_EVENTOS_VIVOS.get("ultimo_gist_ts") or 0)
+        if (time.time() - ultimo_save) > 60:
+            _CACHE_ESPEJO_EVENTOS_VIVOS["ultimo_gist_ts"] = time.time()
+            evs_copy = list(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"][:900])
+            cnt_copy = dict(_CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"])
+
+            async def _persistir():
+                rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
+                if not isinstance(rem, dict):
+                    rem = {}
+                rem["espejo_eventos_pc"] = evs_copy
+                rem["contadores_etiquetas_pc"] = cnt_copy
+                await asyncio.to_thread(_guardar_estado_gist_global_sync, rem)
+
+            asyncio.create_task(_persistir())
+
+    return {"ok": True, "total": len(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"])}
 
 if __name__ == "__main__":
     import uvicorn
