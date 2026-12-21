@@ -5736,116 +5736,91 @@
     window.forzarEspejoExactoDesdeServidorPC = async function() {
         if (window.location.protocol === "file:") return;
         try {
-            const [rEst, rMon, rComp] = await Promise.all([
-                enviarPeticionDirectaConToken("/api/estado-sincronizado-utee", { cache: "no-store" }).catch(() => null),
-                enviarPeticionDirectaConToken("/api/monitoreo-nacional", { cache: "no-store" }).catch(() => null),
-                enviarPeticionDirectaConToken("/api/repliegue/compendio-eventos", { cache: "no-store" }).catch(() => null)
-            ]);
+            const UN_MES_MS = 30 * 24 * 60 * 60 * 1000;
+            const canonIgualAPC = (cat = "", tit = "") => {
+                const c = `${cat} ${tit}`.toUpperCase();
+                if (c.includes("TERREMOTO")) return "TERREMOTO";
+                if (c.includes("SISMO")) return "SISMO";
+                if (c.includes("TSUNAMI") || c.includes("MAREMOTO")) return "TSUNAMI";
+                if (c.includes("INUND")) return "INUNDACIÓN";
+                if (c.includes("DESLIZ")) return "DESLIZAMIENTO";
+                if (c.includes("INCEND")) return "INCENDIO";
+                if (c.includes("VOLC")) return "VOLCÁN";
+                if (c.includes("EL NIÑO") || c.includes("CLIMA") || c.includes("TEMPERATURA")) return "CLIMA / EL NIÑO";
+                if (/(EPIDEM|BROTE|OUTBREAK|OMS|OPS|WHO|PAHO|EBOLA|ÉBOLA|MARBURG|COLERA|CÓLERA|CHOLERA|MPOX|DENGUE|SARAMPION|SARAMPIÓN|MEASLES|INFLUENZA|H5N1|FIEBRE AMARILLA|YELLOW FEVER|OROPOUCHE|ZIKA|CHIKUNGUNYA)/.test(c)) return "EPIDEMIOLOGÍA";
+                return "ONDAS / VAGUADAS";
+            };
 
-            const dEst  = (rEst && rEst.ok)  ? await rEst.json().catch(() => ({}))  : {};
-            const dMon  = (rMon && rMon.ok)  ? await rMon.json().catch(() => ({}))  : {};
-            const dComp = (rComp && rComp.ok)? await rComp.json().catch(() => ({})) : {};
+            const r = await enviarPeticionDirectaConToken("/api/espejo-vivo-pc-movil", { cache: "no-store" }).catch(() => null);
+            const d = (r && r.ok) ? await r.json().catch(() => null) : null;
+            let listaServidor = Array.isArray(d?.eventos) ? d.eventos : [];
 
-            const borrados = new Set(Array.isArray(dEst.eventos_eliminados) ? dEst.eventos_eliminados : []);
+            // Si el espejo aún no ha recibido el primer push de la PC, tomar respaldo de monitoreo-nacional
+            if (!listaServidor.length) {
+                const rMon = await enviarPeticionDirectaConToken("/api/monitoreo-nacional", { cache: "no-store" }).catch(() => null);
+                const dm = (rMon && rMon.ok) ? await rMon.json().catch(() => ({})) : {};
+                listaServidor = [
+                    ...(dm.sismos || []), ...(dm.sismos_globalquake || []),
+                    ...(dm.volcanes_discovery || []), ...(dm.eventos_gdacs || []),
+                    ...(dm.eventos_eonet || []), ...(dm.eventos_epidemiologicos || []),
+                    ...(dm.eventos_nhc || []), ...(dm.alertas_hidro_ve || [])
+                ];
+            }
+            if (!listaServidor.length) return;
 
-            // Mismo universo exacto que construye la PC: monitoreo en vivo + compendio central del servidor
-            const fuentesPC = [
-                ...(dMon.sismos || []),
-                ...(dMon.sismos_globalquake || []),
-                ...(dMon.volcanes_discovery || []),
-                ...(dMon.eventos_gdacs || []),
-                ...(dMon.eventos_eonet || []),
-                ...(dMon.eventos_epidemiologicos || []),
-                ...(dMon.eventos_nhc || []),
-                ...(dMon.alertas_hidro_ve || []),
-                ...(dEst.eventos_compendio || []),
-                ...(dComp.eventos || [])
-            ];
-
-            if (!fuentesPC.length) return;
-
-            const mapaMaestro = new Map();
-
-            fuentesPC.forEach(raw => {
-                if (!raw || typeof raw !== "object") return;
-                const idRaw = String(raw.id || raw.idUnico || "").trim();
-                const titRaw = String(raw.titulo || raw.categoria || "").trim();
-                const ubiRaw = String(raw.ubicacion || "").replace(/^📍\s*/, "").trim();
-                if (!titRaw || !ubiRaw) return;
-
-                if (idRaw && borrados.has(`id:${idRaw.toLowerCase()}`)) return;
-                if (borrados.has(`par:${titRaw.toLowerCase()}|${ubiRaw.toLowerCase()}`)) return;
-
-                const par = obtenerCoordsExactasPC(raw);
-                if (!par) return;
-
-                const ts = obtenerTsExactoPC(raw);
-                const cat = canonCategoriaExactaPC(raw);
-                const ambStr = String(raw.ambito || "").toUpperCase();
-                const esNac = ambStr.includes("NACIONAL") || (/\bvenezuela\b/i.test(ubiRaw) && !/^internacional/i.test(ubiRaw));
-
-                const norm = {
-                    id: idRaw || `${cat}_${ts}_${par[0].toFixed(2)}`,
-                    idUnico: idRaw || `${cat}_${ts}_${par[0].toFixed(2)}`,
+            const espejoExacto = listaServidor.map(ev => {
+                const ts = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : Date.now()));
+                const cat = canonIgualAPC(ev.categoria || ev.categoriaCanon, ev.titulo);
+                const ubi = String(ev.ubicacion || "Monitoreo").replace(/^📍\s*/, "").trim();
+                const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(ubi) && !/^internacional/i.test(ubi));
+                const par = obtenerCoordsExactasPC(ev);
+                return {
+                    ...ev,
+                    id: String(ev.id || ev.idUnico || `${cat}_${ts}`),
+                    idUnico: String(ev.idUnico || ev.id || `${cat}_${ts}`),
                     categoria: cat,
-                    nivel: String(raw.nivel || "AMARILLA").toUpperCase(),
+                    categoriaCanon: cat,
+                    nivel: String(ev.nivel || "AMARILLA").toUpperCase(),
                     ambito: esNac ? "Nacional" : "Internacional",
-                    titulo: titRaw,
-                    ubicacion: ubiRaw,
-                    coordenadas: `${par[0].toFixed(4)}, ${par[1].toFixed(4)}`,
-                    lat: par[0],
-                    lon: par[1],
-                    magnitud: String(raw.magnitud || "Activo").trim(),
-                    profundidad: String(raw.profundidad || "10.0 km").trim(),
-                    fuente: String(raw.fuente || (esNac ? "FUNVISIS / INAMEH" : "USGS / GDACS")).trim(),
-                    lesionados: Number(raw.lesionados || 0),
-                    fallecidos: Number(raw.fallecidos || raw.fallecidos_id || 0) + Number(raw.fallecidos_nn || 0),
-                    damnificados: Number(raw.damnificados || 0),
-                    infraestructuras: Number(raw.infraestructuras || raw.infraestructura_afectada || 0),
+                    ubicacion: ubi,
+                    lat: par ? par[0] : ev.lat,
+                    lon: par ? par[1] : ev.lon,
+                    coordenadas: par ? `${par[0].toFixed(4)}, ${par[1].toFixed(4)}` : (ev.coordenadas || ""),
                     timestampMs: ts,
-                    fechaHoraStr: raw.fechaHoraStr || raw.fecha_hlv || raw.hora_hlv || (new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV")
+                    fechaHoraStr: ev.fechaHoraStr || ev.fecha_hlv || (new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV")
                 };
+            }).sort((a, b) => b.timestampMs - a.timestampMs);
 
-                // Deduplicación física idéntica a PC (categoría + coordenada redondeada + bloque de 10 min)
-                const llaveFisica = `${norm.categoria}|${norm.lat.toFixed(1)},${norm.lon.toFixed(1)}|${Math.floor(norm.timestampMs / 600000)}`;
-                const prev = mapaMaestro.get(llaveFisica);
-                if (!prev || norm.timestampMs > prev.timestampMs) {
-                    mapaMaestro.set(llaveFisica, norm);
-                }
-            });
-
-            const espejoExacto = Array.from(mapaMaestro.values())
-                .sort((a, b) => b.timestampMs - a.timestampMs)
-                .slice(0, 600);
-
-            // Sobrescribir completamente localStorage para que NO quede ningún evento fantasma diferente a la PC
             localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(espejoExacto));
             localStorage.setItem(CLAVE_COMPENDIO, JSON.stringify(espejoExacto));
 
-            // Actualizar contadores de tarjetas (1M) del Dashboard con esta lista exacta
-            const hace30d = Date.now() - 30 * 24 * 3600 * 1000;
-            const mes = espejoExacto.filter(e => e.timestampMs >= hace30d);
-            const contar = c => mes.filter(e => e.categoria === c).length;
+            // Calcular exactamente los mismos números (1M) que muestra la PC
+            const ahoraMs = Date.now();
+            const conteo = {};
+            espejoExacto.forEach(e => {
+                if ((ahoraMs - e.timestampMs) <= UN_MES_MS) {
+                    conteo[e.categoria] = (conteo[e.categoria] || 0) + 1;
+                }
+            });
             const ponerCat = (id, n) => {
                 const el = document.getElementById(id);
                 if (el) el.textContent = `${n} ${n === 1 ? "REGISTRO (1M)" : "REGISTROS (1M)"}`;
             };
-            ponerCat("statusSismo", contar("SISMO"));
-            ponerCat("statusTerremoto", contar("TERREMOTO"));
-            ponerCat("statusTsunami", contar("TSUNAMI"));
-            ponerCat("statusOndas", contar("ONDAS / VAGUADAS"));
-            ponerCat("statusInundacion", contar("INUNDACIÓN"));
-            ponerCat("statusDeslizamiento", contar("DESLIZAMIENTO"));
-            ponerCat("statusIncendio", contar("INCENDIO"));
-            ponerCat("statusVolcan", contar("VOLCÁN"));
-            ponerCat("statusEpidemiologia", contar("EPIDEMIOLOGÍA"));
+            ponerCat("statusSismo", conteo["SISMO"] || 0);
+            ponerCat("statusTerremoto", conteo["TERREMOTO"] || 0);
+            ponerCat("statusTsunami", conteo["TSUNAMI"] || 0);
+            ponerCat("statusOndas", conteo["ONDAS / VAGUADAS"] || 0);
+            ponerCat("statusInundacion", conteo["INUNDACIÓN"] || 0);
+            ponerCat("statusDeslizamiento", conteo["DESLIZAMIENTO"] || 0);
+            ponerCat("statusIncendio", conteo["INCENDIO"] || 0);
+            ponerCat("statusVolcan", conteo["VOLCÁN"] || 0);
+            ponerCat("statusEpidemiologia", conteo["EPIDEMIOLOGÍA"] || 0);
 
             const pill = document.getElementById("pillCompendio");
             if (pill) pill.textContent = String(espejoExacto.length);
             const syncEl = document.getElementById("syncTimer");
-            if (syncEl) syncEl.textContent = `ESPEJO PC=MÓVIL: ${espejoExacto.length} EV.`;
+            if (syncEl) syncEl.textContent = `EN VIVO PC=MÓVIL: ${espejoExacto.length}`;
 
-            // Repintar Mapa con la misma autolimpieza escalonada de la PC y repintar Compendio
             window.pintarMapaConAutolimpiezaPC?.();
             window.renderizarCompendioEstadisticoMovil?.();
             revisarEventosNuevosParaBannerYVoz();
