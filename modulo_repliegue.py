@@ -2710,3 +2710,118 @@ async def obtener_estado_sincronia_pc_movil():
         "incidentes_impacto": _cargar_json_seguro(ARCHIVO_IMPACTO_SALA, []),
         "huellas_telegram": _cargar_json_seguro(ARCHIVO_HUELLAS_TG_SYNC, []),
     }
+# ==============================================================================
+# AUDITORÍA EXACTA DE ENTREGA DE ORDEN DE REPLIEGUE vs RESPUESTA DE UBICACIÓN GPS
+# ==============================================================================
+router_repliegue.routes = [
+    r for r in router_repliegue.routes
+    if getattr(r, "path", "") not in {"/api/repliegue/ordenar", "/ordenar"}
+]
+
+
+@router_repliegue.post("/ordenar")
+async def ordenar_repliegue_con_auditoria_entrega(
+    orden: OrdenRepliegue,
+    x_usuario_utee: Optional[str] = Header(default=None),
+    x_clave_utee: Optional[str] = Header(default=None),
+):
+    sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
+    if not sesion or sesion["rol"] not in ("comandante", "creador"):
+        raise HTTPException(
+            status_code=403,
+            detail="Orden de repliegue reservada exclusivamente al Comandante y Creadora."
+        )
+
+    tz_ve = timezone(timedelta(hours=-4))
+    hora_orden_hlv = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M:%S HLV")
+    ahora_ts = int(time.time())
+
+    estado = cargar_estado()
+    estado["activo"] = True
+    estado["inicio_ts"] = ahora_ts
+    estado["hora_orden_hlv"] = hora_orden_hlv
+    estado["punto_encuentro"] = {
+        "lat": float(orden.lat),
+        "lng": float(orden.lng),
+        "precision_m": float(orden.precision_m or 15.0),
+    }
+    estado["posiciones"] = {}
+    estado["entregas_orden"] = {}
+
+    nomina = cargar_nomina()
+    enviados = 0
+    fallidos = 0
+    sin_vincular = 0
+
+    reply_markup_repliegue = {
+        "keyboard": [
+            [{"text": "✅ CONFIRMAR REPLIEGUE", "request_location": True}]
+        ],
+        "resize_keyboard": True,
+        "one_time_keyboard": False,
+        "is_persistent": True,
+    }
+
+    for p in nomina.get("personal", []):
+        num_str = str(p.get("numero"))
+        cid = p.get("chat_id")
+        if not cid:
+            sin_vincular += 1
+            estado["entregas_orden"][num_str] = {
+                "entregado": False,
+                "estado_entrega": "SIN_VINCULAR",
+                "detalle": "No se ha vinculado al bot",
+                "hora_hlv": hora_orden_hlv,
+                "ts": ahora_ts,
+            }
+            continue
+
+        texto_orden = (
+            "🚨 ORDEN DE REPLIEGUE INMEDIATO — UTEE SUCRE\n"
+            f"Unidad: #{p.get('numero')} · {p.get('nombre')}\n\n"
+            f"Diríjase al Punto de Encuentro ({orden.lat:.5f}, {orden.lng:.5f}).\n"
+            f"🗺️ Mapa: https://maps.google.com/?q={orden.lat:.6f},{orden.lng:.6f}\n\n"
+            "1️⃣ Pulse abajo '✅ CONFIRMAR REPLIEGUE' para enviar su ubicación inmediata.\n"
+            "2️⃣ En desplazamiento: clip (📎) → Ubicación → Tiempo real (1 h) y guarde el teléfono."
+        )
+        res = await tg_api(
+            "sendMessage",
+            {
+                "chat_id": cid,
+                "text": texto_orden,
+                "reply_markup": reply_markup_repliegue,
+            },
+        )
+        if res.get("ok"):
+            enviados += 1
+            msg_id = (res.get("result") or {}).get("message_id")
+            estado["entregas_orden"][num_str] = {
+                "entregado": True,
+                "estado_entrega": "ENTREGADO_TELEGRAM",
+                "message_id": msg_id,
+                "hora_hlv": hora_orden_hlv,
+                "ts": ahora_ts,
+            }
+        else:
+            fallidos += 1
+            err_tg = str(res.get("error") or res.get("description") or "No entregado")
+            bloqueo_bot = "forbidden" in err_tg.lower() or "blocked" in err_tg.lower()
+            estado["entregas_orden"][num_str] = {
+                "entregado": False,
+                "estado_entrega": "BOT_BLOQUEADO" if bloqueo_bot else "ERROR_ENVIO",
+                "detalle": "Efectivo bloqueó/detuvo el bot" if bloqueo_bot else err_tg[:80],
+                "hora_hlv": hora_orden_hlv,
+                "ts": ahora_ts,
+            }
+
+    guardar_estado(estado)
+    despertar_bot_si_requerido()
+
+    return {
+        "ok": True,
+        "activo": True,
+        "punto_encuentro": estado["punto_encuentro"],
+        "notificados": enviados,
+        "fallidos_o_bloqueados": fallidos,
+        "sin_vincular": sin_vincular,
+    }
