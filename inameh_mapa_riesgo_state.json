@@ -1,10 +1,10 @@
 {
-  "sha256": "b6e43984df55744f25f8b9ba2a469007c0cd1f45521b3bd80802825870b587d9",
-  "ultimo_sha_enviado": "b6e43984df55744f25f8b9ba2a469007c0cd1f45521b3bd80802825870b587d9",
+  "sha256": "c3c2d9de0148fbca91e1793d0d35e803397504a8358dc48a1a9b03601abfb07a",
+  "ultimo_sha_enviado": "c3c2d9de0148fbca91e1793d0d35e803397504a8358dc48a1a9b03601abfb07a",
   "validez": "",
   "validez_norm": "",
   "img_url": "http://inameh.gob.ve/web/satelites/ultimo_mapa_indice_angstrom_wrf.png",
-  "ultima_revision_utc": "2026-12-20 12:14:54 UTC",
-  "ultimo_envio_utc": "2026-12-20 12:14:54 UTC",
-  "ultimo_envio_ts": 1797768894.791888
+  "ultima_revision_utc": "2026-12-21 07:58:07 UTC",
+  "ultimo_envio_utc": "2026-12-21 07:58:07 UTC",
+  "ultimo_envio_ts": 1797839887.321805
 }
