@@ -4825,5 +4825,540 @@
 })();
 </script>
 <!-- ==================== FIN MÓDULO ÚNICO CONSOLIDADO UTEE MÓVIL ==================== -->
+    <!-- ==================== MÓDULO ADITIVO FINAL: PERSISTENCIA DE SESIÓN ANTI-HIBERNACIÓN, CERO ALERTAS AUTOMÁTICAS EN MÓVIL, REPORTE EXCLUSIVO CAMPO (SIN SALA EN TLF) Y EPIDEMIOLOGÍA ==================== -->
+<script id="uteeReglasOperativasMovilYPersistencia">
+(function aplicarReglasOperativasMovilUTEE() {
+    if (window._uteeReglasOperativasMovilActivas) return;
+    window._uteeReglasOperativasMovilActivas = true;
+
+    const CLAVE_SESION_SS = "utee_sesion_activa_v4";
+    const CLAVE_SESION_LS = "utee_sesion_persistente_movil_v4";
+    const CLAVE_TOKEN_SS  = "UTEE_SESSION_TOKEN";
+    const CLAVE_TOKEN_LS  = "UTEE_SESSION_TOKEN_PERSIST_MOVIL";
+    const CLAVE_CIERRE_MANUAL = "utee_cierre_manual_explicito";
+    const CLAVE_VIGENTES  = "utee_eventos_vigentes_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const UN_MES_MS = 30 * 24 * 60 * 60 * 1000;
+
+    // =========================================================================
+    // 1. EVITAR QUE LA SESIÓN SE CIERRE AL HIBERNAR O APAGAR PANTALLA DEL TLF
+    // =========================================================================
+    function obtenerFechaHoraCaracas() {
+        const p = new Intl.DateTimeFormat("es-VE", {
+            timeZone: "America/Caracas",
+            year: "numeric", month: "2-digit", day: "2-digit",
+            hour: "2-digit", minute: "2-digit", hour12: false
+        }).formatToParts(new Date());
+        const m = Object.fromEntries(p.map(x => [x.type, x.value]));
+        return {
+            fechaIso: `${m.year}-${m.month}-${m.day}`,
+            hora: Number(m.hour === "24" ? 0 : m.hour),
+            minuto: Number(m.minute)
+        };
+    }
+
+    function restaurarSesionSiHiberno() {
+        // Si el usuario pulsó explícitamente "Cambiar / Salir", respetar el cierre
+        if (localStorage.getItem(CLAVE_CIERRE_MANUAL) === "1") return null;
+
+        let ses = null;
+        try { ses = JSON.parse(sessionStorage.getItem(CLAVE_SESION_SS) || "null"); } catch (_) {}
+
+        if (!ses || !ses.usuario) {
+            try {
+                const respaldo = JSON.parse(localStorage.getItem(CLAVE_SESION_LS) || "null");
+                if (respaldo && respaldo.usuario) {
+                    // Verificar relevo 09:00 HLV solo para Sala Situacional
+                    const ve = obtenerFechaHoraCaracas();
+                    const esSala = respaldo.usuario === "sala_situacional" || respaldo.rolReal === "sala_situacional";
+                    const corte09HoyMs = Date.parse(`${ve.fechaIso}T09:00:00-04:00`);
+                    const inicioSesMs = Number(respaldo._guardadoMs || Date.now());
+
+                    if (esSala && Date.now() >= corte09HoyMs && inicioSesMs < corte09HoyMs) {
+                        // Venció por relevo oficial de las 09:00 HLV
+                        localStorage.removeItem(CLAVE_SESION_LS);
+                        localStorage.removeItem(CLAVE_TOKEN_LS);
+                        return null;
+                    }
+
+                    // Restaurar sesión y token en sessionStorage tras despertar de hibernación
+                    sessionStorage.setItem(CLAVE_SESION_SS, JSON.stringify(respaldo));
+                    const tokResp = localStorage.getItem(CLAVE_TOKEN_LS);
+                    if (tokResp) sessionStorage.setItem(CLAVE_TOKEN_SS, tokResp);
+                    ses = respaldo;
+                }
+            } catch (_) {}
+        } else {
+            // Mantener respaldada en localStorage mientras esté activa
+            try {
+                if (!ses._guardadoMs) ses._guardadoMs = Date.now();
+                localStorage.setItem(CLAVE_SESION_LS, JSON.stringify(ses));
+                const tok = sessionStorage.getItem(CLAVE_TOKEN_SS);
+                if (tok) localStorage.setItem(CLAVE_TOKEN_LS, tok);
+            } catch (_) {}
+        }
+
+        if (ses && ses.usuario) {
+            const bloq = document.getElementById("pantalla-bloqueo-sesion-utee");
+            if (bloq) bloq.style.display = "none";
+            document.body.classList.remove("utee-login-abierto");
+            const badge = document.getElementById("badgeRolUI");
+            const sesTxt = document.getElementById("sesionActivaTxt");
+            if (badge) badge.textContent = ses.etiqueta || ses.usuario.toUpperCase();
+            if (sesTxt) sesTxt.textContent = `${ses.jerarquia || ""} ${ses.nombres || ""}`.trim();
+        }
+        return ses;
+    }
+
+    // Restaurar de inmediato antes de que cualquier otro bloque muestre el login
+    restaurarSesionSiHiberno();
+
+    // Envolver login, cierre manual y relevo para sincronizar el respaldo persistente
+    function engancharCicloSesionPersistente() {
+        const _loginOrig = window.iniciarSesionMovil;
+        if (typeof _loginOrig === "function" && !_loginOrig._conPersistencia) {
+            const fnLogin = async function() {
+                localStorage.removeItem(CLAVE_CIERRE_MANUAL);
+                const r = await _loginOrig.apply(this, arguments);
+                try {
+                    const s = JSON.parse(sessionStorage.getItem(CLAVE_SESION_SS) || "null");
+                    if (s && s.usuario) {
+                        s._guardadoMs = Date.now();
+                        localStorage.setItem(CLAVE_SESION_LS, JSON.stringify(s));
+                        const t = sessionStorage.getItem(CLAVE_TOKEN_SS);
+                        if (t) localStorage.setItem(CLAVE_TOKEN_LS, t);
+                    }
+                } catch (_) {}
+                aplicarRestriccionReportePorRolMovil();
+                return r;
+            };
+            fnLogin._conPersistencia = true;
+            window.iniciarSesionMovil = fnLogin;
+        }
+
+        const _cerrarOrig = window.cerrarSesionMovil;
+        if (typeof _cerrarOrig === "function" && !_cerrarOrig._conPersistencia) {
+            const fnCerrar = function() {
+                if (!confirm("¿Cerrar sesión actual en este teléfono?")) return;
+                localStorage.setItem(CLAVE_CIERRE_MANUAL, "1");
+                localStorage.removeItem(CLAVE_SESION_LS);
+                localStorage.removeItem(CLAVE_TOKEN_LS);
+                sessionStorage.removeItem(CLAVE_SESION_SS);
+                sessionStorage.removeItem(CLAVE_TOKEN_SS);
+                document.body.classList.add("utee-login-abierto");
+                const bloq = document.getElementById("pantalla-bloqueo-sesion-utee");
+                if (bloq) bloq.style.display = "flex";
+            };
+            fnCerrar._conPersistencia = true;
+            window.cerrarSesionMovil = fnCerrar;
+        }
+
+        const _relevoOrig = window.ejecutarRelevoManualMovil;
+        if (typeof _relevoOrig === "function" && !_relevoOrig._conPersistencia) {
+            const fnRelevo = function() {
+                localStorage.setItem(CLAVE_CIERRE_MANUAL, "1");
+                localStorage.removeItem(CLAVE_SESION_LS);
+                localStorage.removeItem(CLAVE_TOKEN_LS);
+                return _relevoOrig.apply(this, arguments);
+            };
+            fnRelevo._conPersistencia = true;
+            window.ejecutarRelevoManualMovil = fnRelevo;
+        }
+    }
+
+    // Enviar latido (pulso) silencioso cada 60s y al despertar pantalla para mantener viva la sesión en el servidor
+    async function enviarPulsoSesionViva() {
+        const ses = restaurarSesionSiHiberno();
+        if (!ses || !ses.usuario || window.location.protocol === "file:") return;
+        try {
+            await fetch("/api/repliegue/sesiones/pulso", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    sid: ses.sid || "",
+                    usuario: ses.usuario,
+                    rol: ses.rolReal || ses.usuario,
+                    etiqueta: ses.etiqueta || "",
+                    redi: ses.redi || "",
+                    jerarquia: ses.jerarquia || "",
+                    nombres: ses.nombres || "",
+                    apellidos: ses.apellidos || "",
+                    cedula: ses.cedula || "",
+                    dispositivo_id: localStorage.getItem("utee_id_dispositivo_v1") || "MOV"
+                })
+            });
+        } catch (_) {}
+    }
+
+    // =========================================================================
+    // 2. OCULTAR "CARGAR REPORTE" A SALA SITUACIONAL EN TELÉFONO Y AJUSTAR BARRA
+    // =========================================================================
+    function obtenerSesionActual() {
+        try {
+            return JSON.parse(sessionStorage.getItem(CLAVE_SESION_SS) || localStorage.getItem(CLAVE_SESION_LS) || "null");
+        } catch (_) { return null; }
+    }
+
+    function esOperadorCampoUsarORedi(ses) {
+        if (!ses) return false;
+        const u = String(ses.usuario || "").toLowerCase();
+        const r = String(ses.rolReal || "").toLowerCase();
+        return u === "operador_usar" || u === "usar_terreno" || r === "usar_terreno" || r === "redi" || u.startsWith("redi_");
+    }
+
+    function esSalaSituacionalEnMovil(ses) {
+        if (!ses) return false;
+        const u = String(ses.usuario || "").toLowerCase();
+        const r = String(ses.rolReal || "").toLowerCase();
+        return u === "sala_situacional" || r === "sala_situacional";
+    }
+
+    function aplicarRestriccionReportePorRolMovil() {
+        const ses = obtenerSesionActual();
+        if (!ses) return;
+
+        const menuRep = document.getElementById("menuRep");
+        const btnInfRep = document.getElementById("btnNavInfReporte");
+        const btnInfMapa = document.getElementById("btnNavInfMapa");
+        const barraInf = document.getElementById("uteeBarraInferiorMovil");
+
+        const esSala = esSalaSituacionalEnMovil(ses);
+        const rol = String(ses.rolReal || "").toLowerCase();
+        const esSegundoLectura = rol === "segundo_comandante" || rol === "segundo_cmdte";
+
+        // En el teléfono, Sala Situacional (y Segundo Comandante solo lectura) NO ven Cargar y Emitir Reporte
+        const puedeCargarReporteEnMovil = !esSala && !esSegundoLectura;
+
+        if (menuRep) menuRep.style.display = puedeCargarReporteEnMovil ? "" : "none";
+        if (btnInfRep) btnInfRep.style.display = puedeCargarReporteEnMovil ? "flex" : "none";
+
+        // Si estaba parado en la vista Reporte y entró Sala Situacional, regresarlo al Dashboard
+        if (!puedeCargarReporteEnMovil && document.getElementById("viewReporte")?.classList.contains("active-view")) {
+            if (typeof window.cambiarVista === "function") window.cambiarVista("dashboard");
+        }
+
+        // Recalcular columnas visibles de la barra inferior fija para que quede simétrica (3 o 4 botones)
+        if (barraInf) {
+            const visibles = Array.from(barraInf.querySelectorAll(".utee-nav-inf-btn"))
+                .filter(b => b.style.display !== "none" && getComputedStyle(b).display !== "none").length;
+            barraInf.style.gridTemplateColumns = `repeat(${Math.max(2, visibles)}, minmax(0, 1fr))`;
+        }
+    }
+
+    // =========================================================================
+    // 3. SILENCIAR TODA ALERTA EN TELÉFONO EXCEPTO EMISIÓN MANUAL DE USAR Y REDI
+    // =========================================================================
+    window._emisionManualUsarORediEnCurso = false;
+
+    // Neutralizar por completo locución de voz, iluminación de pantalla, banners y notificaciones automáticas en el teléfono
+    try { window.speechSynthesis?.cancel(); } catch (_) {}
+    if ("speechSynthesis" in window) {
+        window.speechSynthesis.speak = function() {
+            try { window.speechSynthesis.cancel(); } catch (_) {}
+        };
+    }
+
+    // Ocultar caja de "Locución de Alertas Actuales" en el Dashboard móvil ya que el teléfono no emitirá alertas sonoras/visuales de eventos
+    function ocultarPanelLocucionAlertasMovil() {
+        const estVoz = document.getElementById("estadoVozMovil");
+        const cajaLocucion = estVoz ? estVoz.closest(".panel-box") : null;
+        if (cajaLocucion) cajaLocucion.style.display = "none";
+        window.apagarIluminacionAlertaMovil?.();
+    }
+
+    window.enColarLocucionMovil = function() {};
+    window.mostrarAlertaEntranteSilenciosaOAudible = function() {};
+    window.dispararAlertaLuminosaYVisualMovil = function(ev) {
+        // Solo mostrar confirmación breve si acaba de emitir un reporte manual un Operador USAR o una REDI
+        if (!window._emisionManualUsarORediEnCurso) return;
+    };
+
+    // Envolver emitirReporteMovil para activar la bandera autorizada SOLO cuando el usuario activo sea USAR o REDI (o Creadora/Comandante si cargan)
+    function blindarEmisionReporteYTelegramMovil() {
+        const _emitirOrig = window.emitirReporteMovil;
+        if (typeof _emitirOrig === "function" && !_emitirOrig._blindadoUsarRedi) {
+            const fnEmitir = async function() {
+                const ses = obtenerSesionActual();
+                if (esSalaSituacionalEnMovil(ses)) {
+                    alert("⛔ En la aplicación móvil, Sala Situacional no tiene habilitada la carga de reportes (opere desde la estación PC).");
+                    return;
+                }
+                const autorizaAlertaDesdeMovil = esOperadorCampoUsarORedi(ses);
+                window._emisionManualUsarORediEnCurso = autorizaAlertaDesdeMovil;
+                try {
+                    return await _emitirOrig.apply(this, arguments);
+                } finally {
+                    setTimeout(() => { window._emisionManualUsarORediEnCurso = false; }, 1500);
+                }
+            };
+            fnEmitir._blindadoUsarRedi = true;
+            window.emitirReporteMovil = fnEmitir;
+        }
+    }
+
+    // Interceptor final de fetch en el teléfono:
+    // Bloquea CUALQUIER llamada a /api/alerta-telegram desde el móvil SALVO que sea la carga de reporte de Operador USAR o REDI (o envío explícito de Corte/Excel autorizado)
+    const _fetchPrevio = window.fetch;
+    window.fetch = async function(url, opts = {}) {
+        const urlStr = typeof url === "string" ? url : String(url?.url || "");
+        if (urlStr.includes("/api/alerta-telegram")) {
+            const ses = obtenerSesionActual();
+            const esReporteUsarORedi = Boolean(window._emisionManualUsarORediEnCurso && esOperadorCampoUsarORedi(ses));
+            if (!esReporteUsarORedi) {
+                console.info("[UTEE Móvil] Envío de alerta desde teléfono bloqueado (reservado a reportes de campo USAR / REDI).");
+                return new Response(JSON.stringify({ ok: true, telegram_ok: true, bloqueado_modo_pasivo_movil: true }), {
+                    status: 200,
+                    headers: { "Content-Type": "application/json" }
+                });
+            }
+        }
+        return _fetchPrevio.call(this, url, opts);
+    };
+
+    // =========================================================================
+    // 4. ALERTA EPIDEMIOLÓGICA EN DASHBOARD, MONITOREO PASIVO, REPORTE Y COMPENDIO
+    // =========================================================================
+    const REGEX_EPI = /\b(epidem\w*|brote\w*|oms|ops|who|paho|dengue|mpox|viruela|h5n1|h1n1|influenza|c[oó]lera|cholera|sarampi[oó]n|measles|fiebre\s+amarilla|yellow\s+fever|ebola|marburg|zika|chikungunya|oropouche|leptospirosis|malaria|meningitis|alerta\s+sanitaria)\b/i;
+
+    const COORDS_PAISES_EPI = {
+        "venezuela": [10.4806, -66.9036], "caracas": [10.4806, -66.9036], "aragua": [10.2469, -67.5958],
+        "sucre": [10.4539, -64.1825], "miranda": [10.3445, -67.0433], "zulia": [10.6545, -71.6406],
+        "colombia": [4.7110, -74.0721], "brasil": [-15.7939, -47.8828], "brazil": [-15.7939, -47.8828],
+        "perú": [-12.0464, -77.0428], "peru": [-12.0464, -77.0428], "ecuador": [-0.1807, -78.4678],
+        "argentina": [-34.6037, -58.3816], "bolivia": [-16.5000, -68.1500], "méxico": [19.4326, -99.1332],
+        "mexico": [19.4326, -99.1332], "estados unidos": [38.9072, -77.0369], "united states": [38.9072, -77.0369],
+        "américas": [8.9824, -79.5199], "americas": [8.9824, -79.5199], "congo": [-4.4419, 15.2663],
+        "uganda": [0.3476, 32.5825], "nigeria": [9.0765, 7.3986], "india": [28.6139, 77.2090],
+        "indonesia": [-6.2088, 106.8456], "filipinas": [14.5995, 120.9842], "china": [39.9042, 116.4074]
+    };
+
+    function leerArr(k) {
+        try { const a = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(a) ? a : []; }
+        catch (_) { return []; }
+    }
+    function guardarArr(k, arr) {
+        try { localStorage.setItem(k, JSON.stringify(arr.slice(0, 500))); } catch (_) {}
+    }
+    function esEventoEpi(ev) {
+        if (!ev || typeof ev !== "object") return false;
+        const txt = `${ev.categoria || ""} ${ev.tipo || ""} ${ev.titulo || ""} ${ev.fuente || ""} ${ev.magnitud || ""}`;
+        return String(ev.categoria || "").toUpperCase() === "EPIDEMIOLOGÍA" || REGEX_EPI.test(txt);
+    }
+    function coordsEpi(ev) {
+        const la = Number(ev?.lat), lo = Number(ev?.lon);
+        if (Number.isFinite(la) && Number.isFinite(lo) && (la !== 0 || lo !== 0)) return [la, lo];
+        const m = String(ev?.coordenadas || ev?.ubicacion || "").match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+        if (m) return [Number(m[1]), Number(m[2])];
+        const low = `${ev?.ubicacion || ""} ${ev?.titulo || ""}`.toLowerCase();
+        for (const [k, par] of Object.entries(COORDS_PAISES_EPI)) {
+            if (low.includes(k)) return par;
+        }
+        return [10.4806, -66.9036];
+    }
+    function tsEpi(ev) {
+        for (const c of [ev?.timestampMs, ev?.timestamp ? Number(ev.timestamp) * 1000 : 0, ev?.ts, ev?.timeMs]) {
+            const n = Number(c);
+            if (Number.isFinite(n) && n > 946684800000) return n > 1e11 ? n : n * 1000;
+        }
+        return Date.now();
+    }
+
+    function inyectarUIEpidemiologia() {
+        const grid = document.getElementById("etiquetasEventosGrid");
+        if (grid && !document.getElementById("cardEpidemiologiaMovil")) {
+            const card = document.createElement("div");
+            card.className = "event-tag-card";
+            card.id = "cardEpidemiologiaMovil";
+            card.onclick = () => window.abrirHistorialEpidemiologiaMovil();
+            card.innerHTML = `
+                <i class="fas fa-virus" style="color:#00e676;"></i>
+                <h4>EPIDEMIOLOGÍA</h4>
+                <div class="state text-green" id="statusEpidemiologia">0 REGISTROS (1M)</div>
+                <div class="event-tag-sub">OMS / OPS / MPPS ▸</div>
+            `;
+            const cardSen = Array.from(grid.children).find(el => el.textContent.includes("SUBESTACIONES SEN"));
+            if (cardSen) grid.insertBefore(card, cardSen);
+            else grid.appendChild(card);
+        }
+
+        const selTipo = document.getElementById("repTipo");
+        if (selTipo && !selTipo.querySelector('option[value="EPIDEMIOLOGÍA"]')) {
+            const o = document.createElement("option");
+            o.value = "EPIDEMIOLOGÍA";
+            o.textContent = "Epidemiología / Alerta Sanitaria (OMS / OPS / MPPS)";
+            selTipo.appendChild(o);
+        }
+        const selFnt = document.getElementById("repFuentePC");
+        if (selFnt && !selFnt.querySelector('option[value="MPPS / OMS / OPS Epidemiología"]')) {
+            const oF = document.createElement("option");
+            oF.value = "MPPS / OMS / OPS Epidemiología";
+            oF.textContent = "MPPS / OMS / OPS Epidemiología";
+            selFnt.appendChild(oF);
+        }
+        const selComp = document.getElementById("filtroCompCategoriaPC");
+        if (selComp && !selComp.querySelector('option[value="EPIDEMIOLOGÍA"]')) {
+            const oC = document.createElement("option");
+            oC.value = "EPIDEMIOLOGÍA";
+            oC.textContent = "Epidemiología / Brotes Sanitarios";
+            selComp.appendChild(oC);
+        }
+    }
+
+    window.abrirHistorialEpidemiologiaMovil = function() {
+        const modal = document.getElementById("modal-historial-movil");
+        const tit = document.getElementById("tituloModalMovil");
+        const cue = document.getElementById("cuerpoModalMovil");
+        if (!modal || !tit || !cue) return;
+        tit.textContent = "🦠 Epidemiología / Brotes — Registros (1M)";
+        const vistos = new Set();
+        const items = [];
+        [...leerArr(CLAVE_VIGENTES), ...leerArr(CLAVE_COMPENDIO)].forEach(ev => {
+            if (!esEventoEpi(ev)) return;
+            const ts = tsEpi(ev);
+            if ((Date.now() - ts) > UN_MES_MS) return;
+            const k = String(ev.id || ev.idUnico || `${ev.titulo}|${ev.ubicacion}`);
+            if (vistos.has(k)) return;
+            vistos.add(k);
+            const c = coordsEpi(ev);
+            items.push({
+                ...ev, categoria: "EPIDEMIOLOGÍA",
+                lat: c[0], lon: c[1], coordenadas: `${c[0].toFixed(4)}, ${c[1].toFixed(4)}`,
+                timestampMs: ts,
+                fechaHoraStr: ev.fechaHoraStr || ev.fecha_hlv || (new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV")
+            });
+        });
+        items.sort((a, b) => b.timestampMs - a.timestampMs);
+        const esc = s => String(s || "").replace(/</g, "&lt;");
+        cue.innerHTML = items.length ? items.slice(0, 45).map(ev => {
+            const esNac = /^nac/i.test(String(ev.ambito || "")) || /\bvenezuela\b/i.test(String(ev.ubicacion || ""));
+            return `<div class="utee-ev-row" style="border-left:3px solid ${esNac ? "#00e676" : "#38bdf8"};" onclick='document.getElementById("modal-historial-movil").style.display="none";window.volarAEventoMovil && window.volarAEventoMovil(${JSON.stringify(ev).replace(/'/g, "&#39;")})'>` +
+                `<div style="font-size:0.75rem;font-weight:700;color:#fff;">${esc(ev.titulo)}</div>` +
+                `<div style="font-size:0.69rem;color:#cbd5e1;margin-top:2px;">📍 ${esc(ev.ubicacion)} • <span style="color:#fde047;">${esc(ev.fuente || "OMS / OPS")}</span></div>` +
+                `<div style="font-size:0.65rem;color:#7dd3fc;margin-top:2px;">${esc(ev.fechaHoraStr)}</div>` +
+            `</div>`;
+        }).join("") : `<div style="color:#94a3b8;font-size:0.78rem;">No hay alertas epidemiológicas en el último mes.</div>`;
+        modal.style.display = "flex";
+    };
+
+    async function sincronizarEpidemiologiaPasiva() {
+        if (window.location.protocol !== "file:") {
+            try {
+                const r = await _fetchPrevio("/api/monitoreo-nacional", { cache: "no-store" });
+                if (r.ok) {
+                    const d = await r.json().catch(() => ({}));
+                    const listaEpi = Array.isArray(d.eventos_epidemiologicos) ? d.eventos_epidemiologicos : [];
+                    if (listaEpi.length) {
+                        const actuales = leerArr(CLAVE_VIGENTES);
+                        const ids = new Set(actuales.map(x => String(x?.id || x?.idUnico || "")));
+                        const nuevos = [];
+                        listaEpi.forEach(it => {
+                            if (!it || !it.id || ids.has(String(it.id))) return;
+                            ids.add(String(it.id));
+                            const c = coordsEpi(it);
+                            const ubi = String(it.ubicacion || "Vigilancia Epidemiológica").trim();
+                            const esNac = /^nac/i.test(String(it.ambito || "")) || /\bvenezuela\b/i.test(ubi);
+                            const ts = tsEpi(it);
+                            nuevos.push({
+                                id: String(it.id), idUnico: String(it.id),
+                                categoria: "EPIDEMIOLOGÍA",
+                                nivel: String(it.nivel || "NARANJA").toUpperCase(),
+                                ambito: esNac ? "Nacional" : "Internacional",
+                                titulo: String(it.titulo || "Alerta Epidemiológica").trim(),
+                                ubicacion: ubi,
+                                coordenadas: `${c[0].toFixed(4)}, ${c[1].toFixed(4)}`,
+                                lat: c[0], lon: c[1],
+                                magnitud: String(it.magnitud || "OMS / OPS").trim(),
+                                profundidad: "Sanitaria",
+                                fuente: String(it.fuente || "OMS / OPS").trim(),
+                                timestampMs: ts,
+                                fechaHoraStr: new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV"
+                            });
+                        });
+                        if (nuevos.length) {
+                            const fus = [...nuevos, ...actuales].sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0));
+                            guardarArr(CLAVE_VIGENTES, fus);
+                            guardarArr(CLAVE_COMPENDIO, fus);
+                        }
+                    }
+                }
+            } catch (_) {}
+        }
+        actualizarContadoresEpi();
+        window.pintarMapaConAutolimpiezaPC?.();
+    }
+
+    function actualizarContadoresEpi() {
+        inyectarUIEpidemiologia();
+        const ahora = Date.now();
+        const base = leerArr(CLAVE_COMPENDIO);
+        const vistos = new Set();
+        let nMes = 0;
+        base.forEach(e => {
+            if (!esEventoEpi(e) || (ahora - tsEpi(e)) > UN_MES_MS) return;
+            const k = String(e.id || e.idUnico || `${e.titulo}|${e.ubicacion}`);
+            if (!vistos.has(k)) { vistos.add(k); nMes++; }
+        });
+        const st = document.getElementById("statusEpidemiologia");
+        if (st) {
+            st.textContent = `${nMes} ${nMes === 1 ? "REGISTRO (1M)" : "REGISTROS (1M)"}`;
+            st.className = "state " + (nMes > 0 ? "text-yellow" : "text-green");
+        }
+
+        const tbody = document.getElementById("tablaCompendioPorTipoBody");
+        if (tbody && !tbody.querySelector("tr[data-fila-epi='1']")) {
+            const subEpi = base.filter(esEventoEpi);
+            const cNac = subEpi.filter(e => /^nac/i.test(String(e?.ambito || "")) || /\bvenezuela\b/i.test(String(e?.ubicacion || ""))).length;
+            const cInt = subEpi.length - cNac;
+            const pct = base.length > 0 ? Math.round((subEpi.length / base.length) * 100) : 0;
+            const tr = document.createElement("tr");
+            tr.setAttribute("data-fila-epi", "1");
+            tr.innerHTML = `
+                <td style="font-weight:700;"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;margin-right:5px;"></span>Epidemiología</td>
+                <td style="text-align:center;color:#00e676;font-weight:700;">${cNac}</td>
+                <td style="text-align:center;color:#7dd3fc;">${cInt}</td>
+                <td style="text-align:center;font-weight:800;color:#fff;">${subEpi.length}</td>
+                <td><div style="display:flex;align-items:center;gap:5px;"><div class="utee-barra-pct-bg"><div class="utee-barra-pct-fill" style="width:${pct}%;background:#10b981;"></div></div><span style="font-size:0.62rem;color:#cbd5e1;min-width:26px;">${pct}%</span></div></td>
+            `;
+            tbody.appendChild(tr);
+        }
+    }
+
+    // Al volver de hibernación o cambiar pestaña: restaurar sesión sin pedir login y refrescar vista en silencio
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+            restaurarSesionSiHiberno();
+            aplicarRestriccionReportePorRolMovil();
+            enviarPulsoSesionViva();
+        }
+    });
+
+    // Subtítulo claro en cabecera móvil
+    const subH = document.getElementById("subtituloTerritorioHeader");
+    if (subH) subH.textContent = "Sincronizado con PC • Visualización pasiva (Reportes habilitados para USAR y REDI)";
+
+    setTimeout(() => {
+        restaurarSesionSiHiberno();
+        ocultarPanelLocucionAlertasMovil();
+        engancharCicloSesionPersistente();
+        blindarEmisionReporteYTelegramMovil();
+        aplicarRestriccionReportePorRolMovil();
+        inyectarUIEpidemiologia();
+        sincronizarEpidemiologiaPasiva();
+        enviarPulsoSesionViva();
+    }, 950);
+
+    setInterval(() => {
+        engancharCicloSesionPersistente();
+        blindarEmisionReporteYTelegramMovil();
+        aplicarRestriccionReportePorRolMovil();
+        ocultarPanelLocucionAlertasMovil();
+        actualizarContadoresEpi();
+    }, 4000);
+
+    setInterval(enviarPulsoSesionViva, 60000);
+    setInterval(sincronizarEpidemiologiaPasiva, 50000);
+})();
+</script>
+<!-- ==================== FIN MÓDULO ADITIVO FINAL UTEE MÓVIL ==================== -->
 </body>
 </html>
