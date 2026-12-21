@@ -6881,5 +6881,530 @@
 })();
 </script>
 <!-- ==================== FIN CORRECCIÓN GEOLOCALIZACIÓN BITÁCORA Y REPORTES ==================== -->
+    <!-- ==================== MÓDULO ADITIVO: COMANDO DE REPLIEGUE TÁCTICO EN MÓVIL (BOTÓN ORDENAR / FINALIZAR REPLIEGUE + RASTREO GPS EN MAPA PARA COMANDANTE Y CREADORA) ==================== -->
+<style id="uteeEstilosComandoRepliegueMovil">
+    #panelComandoRepliegueMovil {
+        display: none;
+        background: linear-gradient(145deg, #1a1005 0%, #0b1324 100%);
+        border: 1.5px solid #ffab00;
+        border-left: 5px solid #ff1744;
+        border-radius: 10px;
+        padding: 11px 12px;
+        margin-bottom: 12px;
+        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.65);
+    }
+    #panelComandoRepliegueMovil.visible { display: block; }
+
+    .utee-btn-ordenar-repliegue {
+        width: 100%;
+        min-height: 44px;
+        background: linear-gradient(135deg, #b91c1c, #ff1744);
+        color: #ffffff;
+        border: 1px solid #fca5a5;
+        border-radius: 8px;
+        font-size: 0.82rem;
+        font-weight: 900;
+        letter-spacing: 0.4px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        box-shadow: 0 4px 15px rgba(255, 23, 68, 0.4);
+    }
+    .utee-btn-ordenar-repliegue:active { transform: scale(0.99); }
+
+    .utee-btn-finalizar-repliegue {
+        width: 100%;
+        min-height: 40px;
+        background: rgba(0, 230, 118, 0.16);
+        color: #00e676;
+        border: 1px solid #00e676;
+        border-radius: 8px;
+        font-size: 0.78rem;
+        font-weight: 800;
+        cursor: pointer;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        margin-top: 7px;
+    }
+    .utee-repliegue-coords-bar {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        gap: 6px;
+        margin: 8px 0;
+        align-items: center;
+    }
+    .utee-repliegue-coords-bar input {
+        min-height: 36px !important;
+        margin-bottom: 0 !important;
+        font-size: 0.76rem !important;
+        padding: 5px 8px !important;
+        background: #060b16 !important;
+        border: 1px solid #334155 !important;
+        font-family: monospace;
+    }
+    .utee-resumen-tropa-repliegue {
+        display: none;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        margin-top: 9px;
+        padding-top: 8px;
+        border-top: 1px solid rgba(255, 171, 0, 0.25);
+        text-align: center;
+        font-size: 0.68rem;
+    }
+    .utee-resumen-tropa-repliegue.activo { display: grid; }
+</style>
+
+<script id="uteeMotorComandoRepliegueMovil">
+(function activarComandoRepliegueComandanteMovil() {
+    if (window._uteeComandoRepliegueMovilActivo) return;
+    window._uteeComandoRepliegueMovilActivo = true;
+
+    const CLAVE_SESION_SS = "utee_sesion_activa_v4";
+    const CLAVE_SESION_LS = "utee_sesion_persistente_movil_v4";
+    const CLAVE_CREDS_MANDO_SS = "utee_mando_hdr_v1";
+
+    let estadoRepliegueActual = { activo: false, punto_encuentro: null, posiciones: {} };
+    let capaTacticaRepliegue = null;
+    let marcadorPreviaPE = null;
+    let seleccionandoPuntoEnMapa = false;
+    let precisionGpsPE = 15.0;
+
+    function obtenerSesion() {
+        try {
+            return JSON.parse(sessionStorage.getItem(CLAVE_SESION_SS) || localStorage.getItem(CLAVE_SESION_LS) || "null");
+        } catch (_) { return null; }
+    }
+
+    function esComandanteOCreadora(ses) {
+        if (!ses) return false;
+        const u = String(ses.usuario || "").toLowerCase();
+        const r = String(ses.rolReal || "").toLowerCase();
+        return u === "comandante" || r === "comandante" || u === "creadora" || u === "creador" || r === "creador" || r === "creadora";
+    }
+
+    function puedeVerMapaRepliegue(ses) {
+        if (!ses) return false;
+        const r = String(ses.rolReal || "").toLowerCase();
+        const u = String(ses.usuario || "").toLowerCase();
+        return esComandanteOCreadora(ses) || r === "segundo_comandante" || r === "sala_situacional" || u === "sala_situacional";
+    }
+
+    // Capturar credencial en sesión cuando Comandante o Creadora inician sesión para firmar /api/repliegue/ordenar sin pedirla dos veces
+    function engancharCapturaCredencialMandoEnLogin() {
+        const btnLogin = document.getElementById("btnIngresarSalaUTEE");
+        if (btnLogin && !btnLogin._hookCredMando) {
+            btnLogin._hookCredMando = true;
+            btnLogin.addEventListener("click", () => {
+                const u = document.getElementById("loginUteeUsuario")?.value || "";
+                const p = document.getElementById("loginUteeClave")?.value.trim() || "";
+                if (p && ["comandante", "creadora", "creador"].includes(u.toLowerCase())) {
+                    try { sessionStorage.setItem(CLAVE_CREDS_MANDO_SS, btoa(unescape(encodeURIComponent(JSON.stringify({ u, p }))))); }
+                    catch (_) {}
+                }
+            }, { capture: true });
+        }
+    }
+
+    function obtenerHeadersMando(pedirSiFalta = true) {
+        const ses = obtenerSesion();
+        let usr = ses?.usuario || "comandante";
+        let clv = "";
+        try {
+            const raw = sessionStorage.getItem(CLAVE_CREDS_MANDO_SS);
+            if (raw) {
+                const dec = JSON.parse(decodeURIComponent(escape(atob(raw))));
+                if (dec?.p) {
+                    usr = dec.u || usr;
+                    clv = dec.p;
+                }
+            }
+        } catch (_) {}
+
+        if (!clv && pedirSiFalta) {
+            const ingresada = prompt("🔐 Confirmación de Mando UTEE — Ingrese su clave de Comandante / Creadora para autorizar la orden:");
+            if (!ingresada) return null;
+            clv = ingresada.trim();
+            try { sessionStorage.setItem(CLAVE_CREDS_MANDO_SS, btoa(unescape(encodeURIComponent(JSON.stringify({ u: usr, p: clv }))))); }
+            catch (_) {}
+        }
+        if (!clv) return null;
+        return {
+            "Content-Type": "application/json",
+            "X-Usuario-Utee": usr,
+            "X-Clave-Utee": clv
+        };
+    }
+
+    // Obtener la instancia viva de Leaflet en #map
+    function obtenerInstanciaLeafletMovil() {
+        const divMap = document.getElementById("map");
+        if (!divMap || typeof L === "undefined") return null;
+        // Buscar si existe referencia o enganchar por prototipo de Leaflet
+        if (window._mapaLeafletReferenciaRepliegue) return window._mapaLeafletReferenciaRepliegue;
+        return null;
+    }
+
+    // Interceptar L.map por si se recrea y descubrir el mapa existente
+    if (typeof L !== "undefined") {
+        const _LmapOrig = L.map;
+        L.map = function() {
+            const inst = _LmapOrig.apply(this, arguments);
+            window._mapaLeafletReferenciaRepliegue = inst;
+            conectarClickSeleccionPuntoMapa(inst);
+            return inst;
+        };
+        // Descubrir mapa ya creado antes de este script interceptando invalidateSize / setView
+        const _invOrig = L.Map.prototype.invalidateSize;
+        L.Map.prototype.invalidateSize = function() {
+            if (!window._mapaLeafletReferenciaRepliegue && this._container?.id === "map") {
+                window._mapaLeafletReferenciaRepliegue = this;
+                conectarClickSeleccionPuntoMapa(this);
+            }
+            return _invOrig.apply(this, arguments);
+        };
+    }
+
+    function conectarClickSeleccionPuntoMapa(mapa) {
+        if (!mapa || mapa._clickRepliegueConectado) return;
+        mapa._clickRepliegueConectado = true;
+        mapa.on("click", (e) => {
+            if (!seleccionandoPuntoEnMapa) return;
+            const lat = Number(e.latlng.lat.toFixed(5));
+            const lng = Number(e.latlng.lng.toFixed(5));
+            const iLa = document.getElementById("repCmdLatPE");
+            const iLo = document.getElementById("repCmdLngPE");
+            if (iLa) iLa.value = lat.toFixed(5);
+            if (iLo) iLo.value = lng.toFixed(5);
+            seleccionandoPuntoEnMapa = false;
+            const msg = document.getElementById("txtAyudaPuntoRepliegue");
+            if (msg) msg.textContent = `📍 Punto de Encuentro fijado en mapa (${lat.toFixed(5)}, ${lng.toFixed(5)}).`;
+            pintarPreviaPuntoEncuentro(lat, lng);
+        });
+    }
+
+    function pintarPreviaPuntoEncuentro(lat, lng) {
+        const mapa = obtenerInstanciaLeafletMovil();
+        if (!mapa || typeof L === "undefined") return;
+        if (marcadorPreviaPE) { try { mapa.removeLayer(marcadorPreviaPE); } catch (_) {} }
+        marcadorPreviaPE = L.marker([lat, lng], {
+            icon: L.divIcon({
+                className: "utee-pin-pe-previa",
+                html: `<div style="width:30px;height:30px;border-radius:50%;background:#ffab00;border:2px solid #fff;color:#070b14;display:flex;align-items:center;justify-content:center;font-weight:900;box-shadow:0 0 14px #ffab00;"><i class="fas fa-flag-checkered"></i></div>`,
+                iconSize: [30, 30], iconAnchor: [15, 15]
+            })
+        }).addTo(mapa).bindPopup(`<b>🏁 Punto de Encuentro Seleccionado</b><br>${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+        mapa.panTo([lat, lng]);
+    }
+
+    // Construir el panel de mando del Comandante justo encima del Mapa en el Dashboard
+    function montarPanelOrdenarRepliegueComandante() {
+        const secMapa = document.getElementById("seccionMapaMovil");
+        if (!secMapa || document.getElementById("panelComandoRepliegueMovil")) return;
+
+        const panel = document.createElement("div");
+        panel.id = "panelComandoRepliegueMovil";
+        panel.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                <span style="font-size:0.76rem;font-weight:900;color:#fde047;">
+                    <i class="fas fa-bullhorn" style="color:#ff5252;"></i> MANDO TÁCTICO • REPLIEGUE DE UNIDADES
+                </span>
+                <span id="badgeEstadoRepliegueCmd" class="badge-stock badge-optimal">EN REPOSO</span>
+            </div>
+
+            <div id="txtAyudaPuntoRepliegue" style="font-size:0.68rem;color:#cbd5e1;margin-bottom:6px;">
+                Fije el Punto de Encuentro con su GPS actual o tocando el mapa, y pulse <b>Ordenar Repliegue</b>.
+            </div>
+
+            <div class="utee-repliegue-coords-bar">
+                <input type="text" id="repCmdLatPE" placeholder="Latitud P.E." value="10.17500">
+                <input type="text" id="repCmdLngPE" placeholder="Longitud P.E." value="-67.55200">
+                <div style="display:flex;gap:4px;">
+                    <button type="button" class="btn-mini" title="Usar mi ubicación GPS actual" style="padding:7px 9px;" onclick="window.usarMiGpsPuntoRepliegueCmd()">
+                        <i class="fas fa-location-crosshairs"></i> GPS
+                    </button>
+                    <button type="button" class="btn-mini" title="Tocar punto en el mapa" style="padding:7px 9px;border-color:#fde047;color:#fde047;" onclick="window.activarSeleccionMapaRepliegueCmd()">
+                        <i class="fas fa-hand-pointer"></i> Mapa
+                    </button>
+                </div>
+            </div>
+
+            <button type="button" id="btnEjecutarOrdenRepliegueMovil" class="utee-btn-ordenar-repliegue" onclick="window.ordenarRepliegueDesdeMovilCmd()">
+                <i class="fas fa-satellite-dish"></i> ORDENAR REPLIEGUE INMEDIATO
+            </button>
+
+            <button type="button" id="btnFinalizarRepliegueMovil" class="utee-btn-finalizar-repliegue" onclick="window.finalizarRepliegueDesdeMovilCmd()">
+                <i class="fas fa-check-circle"></i> FINALIZAR OPERACIÓN DE REPLIEGUE
+            </button>
+
+            <div id="resumenTropaRepliegueMovil" class="utee-resumen-tropa-repliegue">
+                <div style="background:#07101f;padding:6px;border-radius:6px;border:1px solid #1e3a5f;">
+                    <div style="color:#94a3b8;font-weight:700;">REPORTADOS</div>
+                    <strong id="kpiRepTotal" style="font-size:0.95rem;color:#38bdf8;">0</strong>
+                </div>
+                <div style="background:#07101f;padding:6px;border-radius:6px;border:1px solid rgba(0,230,118,0.4);">
+                    <div style="color:#94a3b8;font-weight:700;">EN PUNTO (≤25m)</div>
+                    <strong id="kpiRepSeguro" style="font-size:0.95rem;color:#00e676;">0</strong>
+                </div>
+                <div style="background:#07101f;padding:6px;border-radius:6px;border:1px solid rgba(255,171,0,0.4);">
+                    <div style="color:#94a3b8;font-weight:700;">EN RUTA</div>
+                    <strong id="kpiRepEnRuta" style="font-size:0.95rem;color:#ffab00;">0</strong>
+                </div>
+            </div>
+        `;
+
+        secMapa.parentNode.insertBefore(panel, secMapa);
+    }
+
+    function actualizarVisibilidadPanelMandoRepliegue() {
+        montarPanelOrdenarRepliegueComandante();
+        const panel = document.getElementById("panelComandoRepliegueMovil");
+        if (!panel) return;
+        const ses = obtenerSesion();
+        const visible = esComandanteOCreadora(ses);
+        panel.classList.toggle("visible", visible);
+    }
+
+    window.usarMiGpsPuntoRepliegueCmd = function() {
+        if (!navigator.geolocation) return alert("⚠️ GPS no disponible en este teléfono.");
+        const msg = document.getElementById("txtAyudaPuntoRepliegue");
+        if (msg) msg.textContent = "📡 Obteniendo coordenadas GPS de alta precisión...";
+        navigator.geolocation.getCurrentPosition(pos => {
+            const lat = Number(pos.coords.latitude.toFixed(5));
+            const lng = Number(pos.coords.longitude.toFixed(5));
+            precisionGpsPE = Number((pos.coords.accuracy || 15).toFixed(1));
+            const iLa = document.getElementById("repCmdLatPE");
+            const iLo = document.getElementById("repCmdLngPE");
+            if (iLa) iLa.value = lat.toFixed(5);
+            if (iLo) iLo.value = lng.toFixed(5);
+            if (msg) msg.textContent = `✅ GPS capturado (${lat.toFixed(5)}, ${lng.toFixed(5)} • ±${Math.round(precisionGpsPE)}m).`;
+            pintarPreviaPuntoEncuentro(lat, lng);
+        }, () => {
+            if (msg) msg.textContent = "⚠️ No se pudo leer el GPS. Active la ubicación o elija el punto con el botón 'Mapa'.";
+            alert("⚠️ Active la ubicación GPS del teléfono.");
+        }, { enableHighAccuracy: true, timeout: 9000 });
+    };
+
+    window.activarSeleccionMapaRepliegueCmd = function() {
+        const mapa = obtenerInstanciaLeafletMovil();
+        if (mapa) conectarClickSeleccionPuntoMapa(mapa);
+        seleccionandoPuntoEnMapa = true;
+        const msg = document.getElementById("txtAyudaPuntoRepliegue");
+        if (msg) msg.innerHTML = `<b style="color:#fde047;">👆 Toque ahora sobre el mapa</b> el lugar exacto del Punto de Encuentro.`;
+        document.getElementById("seccionMapaMovil")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+
+    // Ordenar Repliegue -> POST /api/repliegue/ordenar
+    window.ordenarRepliegueDesdeMovilCmd = async function() {
+        const ses = obtenerSesion();
+        if (!esComandanteOCreadora(ses)) {
+            return alert("⛔ Orden reservada exclusivamente al Comandante y a la Creadora del sistema.");
+        }
+        const lat = Number(document.getElementById("repCmdLatPE")?.value);
+        const lng = Number(document.getElementById("repCmdLngPE")?.value);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
+            return alert("⚠️ Indique coordenadas válidas para el Punto de Encuentro (use el botón GPS o Mapa).");
+        }
+
+        if (!confirm(`🚨 ¿CONFIRMA EMITIR ORDEN DE REPLIEGUE INMEDIATO?\n\nPunto de Encuentro: ${lat.toFixed(5)}, ${lng.toFixed(5)}\nSe notificará por el Bot Táctico a todo el personal vinculado.`)) {
+            return;
+        }
+
+        const hdrs = obtenerHeadersMando(true);
+        if (!hdrs) return;
+
+        const btn = document.getElementById("btnEjecutarOrdenRepliegueMovil");
+        const txtOrig = btn ? btn.innerHTML : "";
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Transmitiendo orden a unidades...'; }
+
+        try {
+            const r = await fetch("/api/repliegue/ordenar", {
+                method: "POST",
+                headers: hdrs,
+                body: JSON.stringify({ lat, lng, precision_m: precisionGpsPE })
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.ok) {
+                if (r.status === 403) sessionStorage.removeItem(CLAVE_CREDS_MANDO_SS);
+                alert("⛔ No se pudo emitir la orden: " + (d.detail || d.error || `HTTP ${r.status}`));
+                return;
+            }
+
+            if (marcadorPreviaPE) {
+                const m = obtenerInstanciaLeafletMovil();
+                try { m?.removeLayer(marcadorPreviaPE); } catch (_) {}
+                marcadorPreviaPE = null;
+            }
+
+            // Activar vista Mapa Repliegue automáticamente para ver llegar a las unidades
+            document.body.classList.add("utee-modo-repliegue-movil");
+            const stMap = document.getElementById("mapStatus");
+            if (stMap) { stMap.textContent = "● MAPA REPLIEGUE ACTIVO"; stMap.style.color = "var(--accent-yellow)"; }
+
+            await consultarYPintarEstadoRepliegueMovil();
+            alert(`✅ ORDEN DE REPLIEGUE TRANSMITIDA.\nUnidades notificadas por Telegram: ${d.notificados ?? 0}`);
+        } catch (e) {
+            alert("⚠️ Error de conexión al transmitir orden: " + e.message);
+        } finally {
+            if (btn) { btn.disabled = false; btn.innerHTML = txtOrig; }
+        }
+    };
+
+    // Finalizar Repliegue -> POST /api/repliegue/finalizar
+    window.finalizarRepliegueDesdeMovilCmd = async function() {
+        const ses = obtenerSesion();
+        if (!esComandanteOCreadora(ses)) return;
+        if (!confirm("✅ ¿Finalizar oficialmente la operación de repliegue activo?")) return;
+
+        const hdrs = obtenerHeadersMando(true);
+        if (!hdrs) return;
+
+        try {
+            const r = await fetch("/api/repliegue/finalizar", { method: "POST", headers: hdrs });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok || !d.ok) {
+                if (r.status === 403) sessionStorage.removeItem(CLAVE_CREDS_MANDO_SS);
+                return alert("⛔ " + (d.detail || "No autorizado."));
+            }
+            document.body.classList.remove("utee-modo-repliegue-movil");
+            const stMap = document.getElementById("mapStatus");
+            if (stMap) { stMap.textContent = "● VENEZUELA"; stMap.style.color = "var(--accent-green)"; }
+            await consultarYPintarEstadoRepliegueMovil();
+            alert("✅ Operación de repliegue finalizada.");
+        } catch (e) {
+            alert("⚠️ Error al finalizar repliegue: " + e.message);
+        }
+    };
+
+    // Consultar /api/repliegue/estado y pintar Punto de Encuentro (25 m) + efectivos y rutas GPS en el mapa móvil
+    async function consultarYPintarEstadoRepliegueMovil() {
+        if (window.location.protocol === "file:") return;
+        const ses = obtenerSesion();
+        if (!puedeVerMapaRepliegue(ses)) return;
+
+        try {
+            const r = await fetch("/api/repliegue/estado", { cache: "no-store" });
+            if (!r.ok) return;
+            const d = await r.json().catch(() => ({}));
+            estadoRepliegueActual = d;
+
+            const activo = Boolean(d.activo && d.punto_encuentro);
+            const badge = document.getElementById("badgeEstadoRepliegueCmd");
+            const btnOrd = document.getElementById("btnEjecutarOrdenRepliegueMovil");
+            const btnFin = document.getElementById("btnFinalizarRepliegueMovil");
+            const boxRes = document.getElementById("resumenTropaRepliegueMovil");
+
+            if (badge) {
+                badge.textContent = activo ? "🚨 REPLIEGUE ACTIVO" : "EN REPOSO";
+                badge.className = "badge-stock " + (activo ? "badge-critical" : "badge-optimal");
+            }
+            if (btnOrd) {
+                btnOrd.innerHTML = activo
+                    ? '<i class="fas fa-sync-alt"></i> ACTUALIZAR PUNTO Y REENVIAR ORDEN'
+                    : '<i class="fas fa-satellite-dish"></i> ORDENAR REPLIEGUE INMEDIATO';
+            }
+            if (btnFin) btnFin.style.display = activo ? "flex" : "none";
+            if (boxRes) boxRes.classList.toggle("activo", activo);
+
+            const posiciones = Object.values(d.posiciones || {});
+            const seguros = posiciones.filter(p => p?.estado === "seguro").length;
+            const enRuta = posiciones.length - seguros;
+            const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+            setT("kpiRepTotal", posiciones.length);
+            setT("kpiRepSeguro", seguros);
+            setT("kpiRepEnRuta", enRuta);
+
+            const mapa = obtenerInstanciaLeafletMovil();
+            if (!mapa || typeof L === "undefined") return;
+
+            if (!capaTacticaRepliegue) {
+                capaTacticaRepliegue = L.layerGroup().addTo(mapa);
+            }
+            capaTacticaRepliegue.clearLayers();
+
+            if (!activo) return;
+
+            const pe = d.punto_encuentro;
+            // Círculo de zona segura de 25m + Pin de Punto de Encuentro
+            L.circle([pe.lat, pe.lng], {
+                radius: 25,
+                color: "#00e676",
+                fillColor: "#00e676",
+                fillOpacity: 0.22,
+                weight: 2
+            }).addTo(capaTacticaRepliegue);
+
+            L.marker([pe.lat, pe.lng], {
+                icon: L.divIcon({
+                    className: "utee-pin-pe-oficial",
+                    html: `<div style="width:32px;height:32px;border-radius:50%;background:#059669;border:2.5px solid #ffffff;color:#ffffff;display:flex;align-items:center;justify-content:center;box-shadow:0 0 14px #00e676;"><i class="fas fa-shield-alt"></i></div>`,
+                    iconSize: [32, 32], iconAnchor: [16, 16]
+                })
+            }).addTo(capaTacticaRepliegue).bindPopup(`<b>🛡️ PUNTO DE ENCUENTRO UTEE</b><br>Coords: ${pe.lat.toFixed(5)}, ${pe.lng.toFixed(5)}<br>Radio seguro: 25 m`);
+
+            // Pintar cada efectivo reportado y su línea de desplazamiento
+            posiciones.forEach(ef => {
+                if (!Number.isFinite(Number(ef.lat)) || !Number.isFinite(Number(ef.lng))) return;
+                const ok = ef.estado === "seguro";
+                const col = ok ? "#00e676" : "#ffab00";
+
+                if (Array.isArray(ef.ruta) && ef.ruta.length > 1) {
+                    L.polyline(ef.ruta, { color: col, weight: 2.5, dashArray: ok ? null : "5, 5", opacity: 0.85 }).addTo(capaTacticaRepliegue);
+                }
+
+                L.marker([Number(ef.lat), Number(ef.lng)], {
+                    icon: L.divIcon({
+                        className: "utee-pin-efectivo-rep",
+                        html: `<div style="padding:2px 6px;border-radius:999px;background:#091224;border:2px solid ${col};color:#fff;font-size:10px;font-weight:900;white-space:nowrap;box-shadow:0 0 10px ${col};">#${ef.numero}</div>`,
+                        iconSize: [36, 22], iconAnchor: [18, 11]
+                    })
+                }).addTo(capaTacticaRepliegue).bindPopup(
+                    `<div style="font-size:0.72rem;line-height:1.35;">` +
+                    `<b>#${ef.numero} • ${String(ef.nombre || "").replace(/</g, "&lt;")}</b><br>` +
+                    `Grupo: ${String(ef.cuadrilla || "Operativo").replace(/</g, "&lt;")}<br>` +
+                    `Estado: <b style="color:${col};">${ok ? "🟢 EN PUNTO SEGURO" : "🟡 EN DESPLAZAMIENTO"}</b><br>` +
+                    `Distancia al P.E.: <b>${ef.distancia_m} m</b> (${ef.modo || "GPS"})` +
+                    `</div>`
+                );
+            });
+        } catch (_) {}
+    }
+
+    // Conectar también el botón existente "Mapa Repliegue" para que refresque y centre en el Punto de Encuentro
+    const _altOrig = window.alternarMapaRepliegueMovil;
+    window.alternarMapaRepliegueMovil = function() {
+        if (typeof _altOrig === "function") _altOrig.apply(this, arguments);
+        consultarYPintarEstadoRepliegueMovil().then(() => {
+            const mapa = obtenerInstanciaLeafletMovil();
+            const pe = estadoRepliegueActual?.punto_encuentro;
+            if (mapa && pe && Number.isFinite(pe.lat) && Number.isFinite(pe.lng)) {
+                mapa.invalidateSize();
+                mapa.flyTo([pe.lat, pe.lng], 16, { duration: 0.8 });
+            }
+        });
+    };
+
+    setTimeout(() => {
+        engancharCapturaCredencialMandoEnLogin();
+        actualizarVisibilidadPanelMandoRepliegue();
+        // Forzar descubrimiento del mapa actual si ya estaba creado
+        window.pintarMapaConAutolimpiezaPC?.();
+        consultarYPintarEstadoRepliegueMovil();
+    }, 1100);
+
+    setInterval(() => {
+        engancharCapturaCredencialMandoEnLogin();
+        actualizarVisibilidadPanelMandoRepliegue();
+    }, 3000);
+
+    // Monitorear posiciones de repliegue cada 6s cuando hay sesión autorizada
+    setInterval(consultarYPintarEstadoRepliegueMovil, 6000);
+})();
+</script>
+<!-- ==================== FIN MÓDULO COMANDO DE REPLIEGUE TÁCTICO EN MÓVIL ==================== -->
 </body>
 </html>
