@@ -2483,3 +2483,230 @@ async def eliminar_registro_sesion_solo_creadora(
 
     guardar_bitacora_sesiones(restantes)
     return {"ok": True, "eliminados": eliminados, "total": len(restantes)}
+
+# ==============================================================================
+# PUENTE ADITIVO SINCRONÍA TOTAL PC <-> MÓVIL + ALIAS OPERADOR USAR + ANTI-DUP TG
+# ==============================================================================
+USUARIOS_SISTEMA["operador_usar"] = {
+    "clave": os.getenv("UTEE_CLAVE_USAR", "UTEE-USAR-2026"),
+    "rol": "usar_terreno",
+    "redi": "OPERACIONES USAR",
+    "etiqueta": "Operador USAR • Búsqueda y Rescate",
+}
+
+_normalizar_usuario_base_orig = _normalizar_usuario
+
+
+def _normalizar_usuario(u: Optional[str]) -> str:
+    base = _normalizar_usuario_base_orig(u)
+    if base in ("operador_usar", "usar", "operador_usar_terreno"):
+        return "usar_terreno"
+    return base
+
+
+GIST_FILENAME_COMPENDIO_SYNC = "utee_compendio_pc_movil_backup.json"
+ARCHIVO_IMPACTO_SALA = BASE_DIR / "impacto_incidentes_utee.json"
+ARCHIVO_HUELLAS_TG_SYNC = BASE_DIR / "telegram_huellas_sync_utee.json"
+_COMPENDIO_HIDRATADO_GIST = False
+
+
+def _cargar_json_seguro(ruta: Path, defecto: Any) -> Any:
+    if ruta.exists():
+        try:
+            return json.loads(ruta.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return defecto
+
+
+def _guardar_json_seguro(ruta: Path, data: Any) -> None:
+    try:
+        ruta.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _hidratar_compendio_desde_gist_una_vez() -> None:
+    global _COMPENDIO_HIDRATADO_GIST
+    if _COMPENDIO_HIDRATADO_GIST or not GIST_TOKEN_NOMINA:
+        return
+    _COMPENDIO_HIDRATADO_GIST = True
+    gist_id = _buscar_o_crear_gist_nomina_sync(None)
+    if not gist_id:
+        return
+    headers = {
+        "Authorization": f"Bearer {GIST_TOKEN_NOMINA}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "UTEE-SalaSituacional/1.0",
+    }
+    try:
+        req = urllib.request.Request(f"https://api.github.com/gists/{gist_id}", headers=headers, method="GET")
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            info = json.loads(resp.read().decode("utf-8"))
+            arch = (info.get("files") or {}).get(GIST_FILENAME_COMPENDIO_SYNC) or {}
+            raw = arch.get("content")
+            if not raw:
+                return
+            remoto = json.loads(raw)
+            if isinstance(remoto.get("incidentes_impacto"), list):
+                loc_imp = _cargar_json_seguro(ARCHIVO_IMPACTO_SALA, [])
+                ids_v = {str(x.get("id")) for x in loc_imp if isinstance(x, dict)}
+                for inc in remoto["incidentes_impacto"]:
+                    if isinstance(inc, dict) and str(inc.get("id")) not in ids_v:
+                        loc_imp.append(inc)
+                _guardar_json_seguro(ARCHIVO_IMPACTO_SALA, loc_imp[:500])
+            if isinstance(remoto.get("huellas_telegram"), list):
+                loc_h = set(_cargar_json_seguro(ARCHIVO_HUELLAS_TG_SYNC, []))
+                loc_h.update(str(x) for x in remoto["huellas_telegram"])
+                _guardar_json_seguro(ARCHIVO_HUELLAS_TG_SYNC, sorted(loc_h)[-1500:])
+            if isinstance(remoto.get("eventos_manuales"), list) and remoto["eventos_manuales"]:
+                act = _cargar_compendio_disco().get("eventos", [])
+                _guardar_compendio_disco(act + remoto["eventos_manuales"], None)
+    except Exception as e:
+        print(f"[Gist Hidratar Compendio PC/Móvil] {e}")
+
+
+def _respaldar_compendio_en_gist_sync() -> None:
+    if not GIST_TOKEN_NOMINA:
+        return
+    gist_id = _buscar_o_crear_gist_nomina_sync("{}")
+    if not gist_id:
+        return
+    eventos = _cargar_compendio_disco().get("eventos", [])
+    manuales = [
+        e for e in eventos
+        if not str(e.get("id", "")).startswith(("usgs_", "eonet_"))
+    ][:400]
+    payload_txt = json.dumps(
+        {
+            "eventos_manuales": manuales,
+            "incidentes_impacto": _cargar_json_seguro(ARCHIVO_IMPACTO_SALA, [])[:400],
+            "huellas_telegram": _cargar_json_seguro(ARCHIVO_HUELLAS_TG_SYNC, [])[-1200:],
+        },
+        ensure_ascii=False,
+    )
+    headers = {
+        "Authorization": f"Bearer {GIST_TOKEN_NOMINA}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "UTEE-SalaSituacional/1.0",
+        "Content-Type": "application/json",
+    }
+    try:
+        body = json.dumps({
+            "description": GIST_DESC_NOMINA,
+            "files": {GIST_FILENAME_COMPENDIO_SYNC: {"content": payload_txt}},
+        }).encode("utf-8")
+        req = urllib.request.Request(f"https://api.github.com/gists/{gist_id}", data=body, headers=headers, method="PATCH")
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            resp.read()
+    except Exception as e:
+        print(f"[Gist Guardar Compendio PC/Móvil] {e}")
+
+
+# Conservar campos extendidos (impacto, profundidad, descripción, operador) al guardar en disco
+_guardar_compendio_disco_orig = _guardar_compendio_disco
+
+
+def _guardar_compendio_disco(eventos: List[Dict[str, Any]], sync_ts: Optional[int] = None) -> List[Dict[str, Any]]:
+    mapa_extras: Dict[str, Dict[str, Any]] = {}
+    for ev in eventos or []:
+        if not isinstance(ev, dict):
+            continue
+        eid = str(ev.get("id") or ev.get("idUnico") or "").strip()
+        if eid:
+            mapa_extras[eid] = {
+                k: ev[k]
+                for k in ("profundidad", "descripcion", "operador", "estado", "municipio",
+                          "localidad", "lesionados", "fallecidos", "damnificados", "infraestructuras")
+                if k in ev and ev[k] not in (None, "")
+            }
+
+    guardados = _guardar_compendio_disco_orig(eventos, sync_ts)
+    modificado = False
+    for item in guardados:
+        ext = mapa_extras.get(str(item.get("id") or ""))
+        if ext:
+            item.update(ext)
+            modificado = True
+
+    if modificado:
+        actual = _cargar_compendio_disco()
+        actual["eventos"] = guardados
+        ARCHIVO_COMPENDIO_EVENTOS.write_text(json.dumps(actual, ensure_ascii=False, indent=2), encoding="utf-8")
+    return guardados
+
+
+@router_repliegue.post("/compendio-eventos")
+async def guardar_evento_directo_pc_o_movil(request: Request):
+    """Acepta tanto {'evento': {...}} (Móvil) como {'eventos': [...]} (PC) y sincroniza impactos + huellas TG."""
+    _hidratar_compendio_desde_gist_una_vez()
+    body = await request.json()
+    entrantes: List[Dict[str, Any]] = []
+    if isinstance(body.get("evento"), dict):
+        entrantes.append(body["evento"])
+    if isinstance(body.get("eventos"), list):
+        entrantes.extend(x for x in body["eventos"] if isinstance(x, dict))
+
+    actual = _cargar_compendio_disco().get("eventos", [])
+    guardados = await asyncio.to_thread(_guardar_compendio_disco, entrantes + actual, None)
+
+    # Sincronizar contadores de impacto (Lesionados / Fallecidos / Damnificados / Infraestructuras)
+    impactos = _cargar_json_seguro(ARCHIVO_IMPACTO_SALA, [])
+    ids_imp = {str(x.get("id")) for x in impactos if isinstance(x, dict)}
+    cambio_imp = False
+    for ev in entrantes:
+        les = int(ev.get("lesionados") or 0)
+        fal = int(ev.get("fallecidos") or 0)
+        dam = int(ev.get("damnificados") or 0)
+        inf = int(ev.get("infraestructuras") or 0)
+        inc_id = f"inc_{ev.get('id') or int(time.time()*1000)}"
+        if (les > 0 or fal > 0 or dam > 0 or inf > 0) and inc_id not in ids_imp:
+            impactos.insert(0, {
+                "id": inc_id,
+                "tipo": ev.get("categoria") or "REPORTE",
+                "ubicacion": ev.get("ubicacion") or "Venezuela",
+                "lesionados": les,
+                "fallecidos": fal,
+                "damnificados": dam,
+                "infraestructuras": inf,
+                "descripcion": ev.get("descripcion") or "",
+                "fecha_hora": ev.get("fechaHoraStr") or ev.get("hora") or "",
+            })
+            ids_imp.add(inc_id)
+            cambio_imp = True
+    if cambio_imp:
+        _guardar_json_seguro(ARCHIVO_IMPACTO_SALA, impactos[:500])
+
+    # Registrar huella de evento ya emitido para que ningún otro móvil o PC lo reenvíe a Telegram
+    huellas = set(_cargar_json_seguro(ARCHIVO_HUELLAS_TG_SYNC, []))
+    for ev in entrantes:
+        eid = str(ev.get("id") or ev.get("idUnico") or "").strip()
+        if eid:
+            huellas.add(f"id|{eid}")
+    _guardar_json_seguro(ARCHIVO_HUELLAS_TG_SYNC, sorted(huellas)[-1500:])
+
+    if GIST_TOKEN_NOMINA:
+        try:
+            asyncio.get_running_loop().run_in_executor(None, _respaldar_compendio_en_gist_sync)
+        except Exception:
+            pass
+
+    return {
+        "ok": True,
+        "total": len(guardados),
+        "eventos": guardados,
+        "incidentes_impacto": impactos,
+    }
+
+
+@router_repliegue.get("/estado-sincronia-global")
+async def obtener_estado_sincronia_pc_movil():
+    """Entrega en una sola llamada al abrir sesión: compendio completo, KPIs de impacto y huellas TG ya enviadas."""
+    _hidratar_compendio_desde_gist_una_vez()
+    comp = await obtener_compendio_eventos_por_dia(forzar=0)
+    return {
+        "ok": True,
+        "eventos": comp.get("eventos", []),
+        "incidentes_impacto": _cargar_json_seguro(ARCHIVO_IMPACTO_SALA, []),
+        "huellas_telegram": _cargar_json_seguro(ARCHIVO_HUELLAS_TG_SYNC, []),
+    }
