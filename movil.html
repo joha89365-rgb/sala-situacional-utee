@@ -3474,5 +3474,286 @@
     }, 25000);
 })();
 </script>
+    <!-- ==================== MÓDULO ÚNICO CONSOLIDADO UTEE MÓVIL (SIN DUPLICIDAD: HALO LUMINOSO DE PANTALLA, MODO CONFERENCIA, ANTI-HIBERNACIÓN, MAPA PC E INSARAG DEC) ==================== -->
+<style id="uteeEstilosUnicosMovilFinal">
+    /* 1. Mapa compacto ajustado a pantalla móvil */
+    #map {
+        height: 215px !important;
+        min-height: 215px !important;
+        max-height: 34dvh !important;
+        width: 100% !important;
+        border-radius: 8px !important;
+    }
+    #seccionMapaMovil .panel-box { padding: 9px 10px !important; margin-bottom: 11px !important; }
+    #seccionMapaMovil .panel-header { margin-bottom: 7px !important; font-size: 0.73rem !important; }
+
+    /* 2. Iluminación de Pantalla Completa según Color de Alerta (Roja / Naranja / Amarilla) */
+    @keyframes uteeHaloRojo {
+        0%, 100% { box-shadow: inset 0 0 28px 8px rgba(255, 23, 68, 0.30); background: rgba(255, 23, 68, 0.04); }
+        50%      { box-shadow: inset 0 0 75px 24px rgba(255, 23, 68, 0.92); background: rgba(255, 23, 68, 0.20); }
+    }
+    @keyframes uteeHaloNaranja {
+        0%, 100% { box-shadow: inset 0 0 26px 8px rgba(255, 145, 0, 0.28); background: rgba(255, 145, 0, 0.04); }
+        50%      { box-shadow: inset 0 0 70px 22px rgba(255, 145, 0, 0.88); background: rgba(255, 145, 0, 0.17); }
+    }
+    @keyframes uteeHaloAmarillo {
+        0%, 100% { box-shadow: inset 0 0 24px 7px rgba(255, 214, 0, 0.25); background: rgba(255, 214, 0, 0.03); }
+        50%      { box-shadow: inset 0 0 65px 20px rgba(255, 214, 0, 0.85); background: rgba(255, 214, 0, 0.15); }
+    }
+    #uteeHaloPantallaCompleta {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 2147483630;
+        display: none;
+        border: 4px solid transparent;
+    }
+    #uteeHaloPantallaCompleta.activo-roja {
+        display: block;
+        border-color: #ff1744;
+        animation: uteeHaloRojo 1.15s ease-in-out infinite;
+    }
+    #uteeHaloPantallaCompleta.activo-naranja {
+        display: block;
+        border-color: #ff9100;
+        animation: uteeHaloNaranja 1.3s ease-in-out infinite;
+    }
+    #uteeHaloPantallaCompleta.activo-amarilla {
+        display: block;
+        border-color: #ffd600;
+        animation: uteeHaloAmarillo 1.45s ease-in-out infinite;
+    }
+
+    /* 3. Banner Visual Superior Sincronizado con el Color de Iluminación */
+    #uteeBannerAlertaVisual {
+        position: fixed;
+        top: 10px;
+        left: 10px;
+        right: 10px;
+        z-index: 2147483636;
+        background: #0d1527;
+        border: 2px solid #ffd600;
+        border-left-width: 7px;
+        border-radius: 11px;
+        padding: 11px 12px;
+        color: #f8fafc;
+        display: none;
+        flex-direction: column;
+        gap: 6px;
+        box-shadow: 0 12px 34px rgba(0, 0, 0, 0.9);
+    }
+    #uteeBannerAlertaVisual.visible { display: flex; }
+    #uteeBannerAlertaVisual.color-roja {
+        border-color: #ff1744;
+        background: linear-gradient(135deg, #3b0712 0%, #0f172a 100%);
+        box-shadow: 0 0 28px rgba(255, 23, 68, 0.75);
+    }
+    #uteeBannerAlertaVisual.color-naranja {
+        border-color: #ff9100;
+        background: linear-gradient(135deg, #3b1b06 0%, #0f172a 100%);
+        box-shadow: 0 0 26px rgba(255, 145, 0, 0.7);
+    }
+    #uteeBannerAlertaVisual.color-amarilla {
+        border-color: #ffd600;
+        background: linear-gradient(135deg, #332905 0%, #0f172a 100%);
+        box-shadow: 0 0 24px rgba(255, 214, 0, 0.65);
+    }
+
+    /* 4. Controles de Conferencia / Anti-Hibernación / Avisos */
+    .utee-controles-conferencia {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        margin-top: 8px;
+    }
+    .utee-btn-ctrl-op {
+        background: #0b1528;
+        border: 1px solid #26406b;
+        color: #cbd5e1;
+        border-radius: 7px;
+        padding: 7px 5px;
+        font-size: 0.65rem;
+        font-weight: 800;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        text-align: center;
+    }
+    .utee-btn-ctrl-op.on-verde { background: rgba(0, 230, 118, 0.16); border-color: #00e676; color: #00e676; }
+    .utee-btn-ctrl-op.on-rojo  { background: rgba(255, 23, 68, 0.16); border-color: #ff5252; color: #fda4af; }
+    .utee-btn-ctrl-op.on-azul  { background: rgba(0, 168, 255, 0.18); border-color: #38bdf8; color: #7dd3fc; }
+
+    /* 5. Protocolo INSARAG de Fallecidos (ID / NN + Custodia Forense) */
+    .insarag-box-fallecidos {
+        display: none;
+        background: linear-gradient(180deg, rgba(69, 10, 10, 0.48), rgba(15, 23, 42, 0.94));
+        border: 1px solid rgba(255, 23, 68, 0.58);
+        border-left: 4px solid #ff1744;
+        border-radius: 9px;
+        padding: 11px;
+        margin: 8px 0 12px 0;
+    }
+    .insarag-box-fallecidos.activo { display: block; }
+    .insarag-ficha-card {
+        background: rgba(7, 11, 20, 0.88);
+        border: 1px solid #334155;
+        border-radius: 8px;
+        padding: 10px;
+        margin-bottom: 9px;
+    }
+    .insarag-ficha-header {
+        display: flex;
+        justify-content:space-between;
+        align-items: center;
+        font-size: 0.72rem;
+        font-weight: 800;
+        color: #fca5a5;
+        margin-bottom: 8px;
+        padding-bottom: 5px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .insarag-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .insarag-aviso-legal {
+        font-size: 0.66rem;
+        color: #fde047;
+        background: rgba(250, 204, 21, 0.1);
+        border: 1px dashed rgba(250, 204, 21, 0.45);
+        border-radius: 6px;
+        padding: 7px 8px;
+        margin-bottom: 9px;
+        line-height: 1.35;
+    }
+</style>
+
+<script id="uteeMotorUnicoMovilFinal">
+(function iniciarMotorUnicoMovilFinalUTEE() {
+    if (window._uteeMotorUnicoMovilFinalActivo) return;
+    window._uteeMotorUnicoMovilFinalActivo = true;
+
+    const CLAVE_SESION = "utee_sesion_activa_v4";
+    const CLAVE_DISP = "utee_id_dispositivo_v1";
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const CLAVE_VOZ_PREF = "utee_mov_voz_habilitada_unica";
+    const CLAVE_HUELLAS_VISTAS = "utee_mov_huellas_vistas_unica";
+
+    // Autolimpieza visual escalonada idéntica a PC: 12h Amarilla / 24h Naranja / 72h Roja
+    const TTL_MAPA_HORAS = { "ROJA": 72, "NARANJA": 24, "AMARILLA": 12 };
+
+    // Línea de tiempo estricta: NADA ocurrido antes de abrir la sesión actual se narra por voz
+    let lineaTiempoSesionMs = Date.now();
+    // Voz inicia en OFF por defecto (Modo Conferencia seguro)
+    let vozActiva = localStorage.getItem(CLAVE_VOZ_PREF) === "1";
+
+    const ICONOS_CATEGORIA = {
+        "SISMO":            { fa: "fa-wave-square",         color: "#ffab00", bg: "#422006" },
+        "TERREMOTO":        { fa: "fa-house-damage",        color: "#ff1744", bg: "#450a0a" },
+        "TSUNAMI":          { fa: "fa-water",               color: "#00a8ff", bg: "#082f49" },
+        "ONDAS / VAGUADAS": { fa: "fa-cloud-showers-heavy", color: "#00a8ff", bg: "#0c4a6e" },
+        "INUNDACIÓN":       { fa: "fa-house-flood-water",   color: "#00a8ff", bg: "#1e3a8a" },
+        "DESLIZAMIENTO":    { fa: "fa-hill-rockslide",      color: "#ffab00", bg: "#451a03" },
+        "INCENDIO":         { fa: "fa-fire",                color: "#ff1744", bg: "#431407" },
+        "CLIMA / EL NIÑO":  { fa: "fa-temperature-high",    color: "#ffab00", bg: "#3f2b05" },
+        "VOLCÁN":           { fa: "fa-volcano",             color: "#ff1744", bg: "#450a0a" },
+        "EPIDEMIOLOGÍA":    { fa: "fa-virus",               color: "#00e676", bg: "#064e3b" }
+    };
+
+    function obtenerSesion() {
+        try { return JSON.parse(sessionStorage.getItem(CLAVE_SESION) || "null"); }
+        catch (_) { return null; }
+    }
+    function leerArr(k) {
+        try { const a = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(a) ? a : []; }
+        catch (_) { return []; }
+    }
+
+    const huellasVistas = (() => {
+        try { return new Set(JSON.parse(localStorage.getItem(CLAVE_HUELLAS_VISTAS) || "[]") || []); }
+        catch (_) { return new Set(); }
+    })();
+    function guardarHuellasVistas() {
+        try { localStorage.setItem(CLAVE_HUELLAS_VISTAS, JSON.stringify(Array.from(huellasVistas).slice(-900))); }
+        catch (_) {}
+    }
+
+    // =========================================================================
+    // 1. BLOQUEO RAÍZ DE VOZ PARA HISTORIAL ANTERIOR + MODO CONFERENCIA
+    // =========================================================================
+    let speakOriginal = null;
+    if ("speechSynthesis" in window && typeof window.speechSynthesis.speak === "function") {
+        speakOriginal = window.speechSynthesis.speak.bind(window.speechSynthesis);
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+        window.speechSynthesis.speak = function(utt) {
+            if (!vozActiva || !utt || !utt._autorizadoUteeUnico) {
+                try { window.speechSynthesis.cancel(); } catch (_) {}
+                return;
+            }
+            return speakOriginal(utt);
+        };
+    }
+
+    let audioCtx = null;
+    function sonarTonoAlerta() {
+        if (!vozActiva) return;
+        try {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return;
+            if (!audioCtx) audioCtx = new Ctx();
+            if (audioCtx.state === "suspended") audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+            osc.frequency.setValueAtTime(1174, audioCtx.currentTime + 0.11);
+            gain.gain.setValueAtTime(0.13, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.26);
+        } catch (_) {}
+    }
+
+    function narrarSoloSiVozActiva(frase) {
+        const st = document.getElementById("estadoVozMovil");
+        const mt = document.getElementById("mottoVozMovil");
+        if (mt && frase) mt.textContent = `"${frase}"`;
+
+        if (!vozActiva || !speakOriginal || !obtenerSesion()) {
+            if (st) {
+                st.textContent = vozActiva ? "🔊 VOZ ACTIVA" : "🔇 CONFERENCIA";
+                st.style.color = vozActiva ? "var(--accent-green)" : "#fda4af";
+            }
+            return;
+        }
+
+        sonarTonoAlerta();
+        try {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(frase);
+            u._autorizadoUteeUnico = true;
+            const voces = window.speechSynthesis.getVoices() || [];
+            const vEs = voces.find(v => /es[-_](VE|MX|CO|US|419|ES)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
+            if (vEs) u.voice = vEs;
+            u.lang = vEs?.lang || "es-ES";
+            u.rate = 1.0;
+
+            if (st) { st.textContent = "● NARRANDO"; st.style.color = "var(--accent-yellow)"; }
+            const restaurar = () => {
+                if (st) {
+                    st.textContent = vozActiva ? "🔊 VOZ ACTIVA" : "🔇 CONFERENCIA";
+                    st.style.color = vozActiva ? "var(--accent-green)" : "#fda4af";
+                }
+            };
+            u.onend = restaurar;
+            u.onerror = restaurar;
+            speakOriginal(u);
+        } catch (_) {}
+    }
+
+    // Reemplazar gancho global sin duplicar
+    window.enColarLocucionMovil = function(frase, es
 </body>
 </html>
