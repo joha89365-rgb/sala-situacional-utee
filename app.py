@@ -4940,7 +4940,6 @@ def _huella_alerta_estable_cruzada_pc_movil(texto: str) -> tuple[str, int]:
     ))
     es_manual = "reporte operativo" in t_low or "reporte en sala" in t_low
 
-    # Si trae coordenadas (ej. 10.4539, -64.1825), construir firma física por categoría + coords a 1 decimal
     m_coord = re.search(r"(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)", t_low)
     if m_coord and not es_corte_o_prueba and not es_manual:
         lat_r = round(float(m_coord.group(1)), 1)
@@ -4959,7 +4958,8 @@ def _huella_alerta_estable_cruzada_pc_movil(texto: str) -> tuple[str, int]:
     return _huella_alerta_estable_prev(sin_guardia)
 
 
-_huella_alerta_estable = _huella_alerta_estable_cruzada_pc_movi
+_huella_alerta_estable = _huella_alerta_estable_cruzada_pc_movil
+
 
 # ================= ESPEJO MAESTRO EN TIEMPO REAL PC <-> MÓVIL (CONTEOS Y EVENTOS 100% IDÉNTICOS) =================
 _CACHE_ESPEJO_EVENTOS_VIVOS: dict = {
@@ -5040,7 +5040,6 @@ async def api_publicar_espejo_vivo_desde_pc(request: Request):
 
         if isinstance(entrantes, list):
             if es_autoridad_pc and len(entrantes) > 0:
-                # Si viene directo de la PC maestra, clonar exactamente su lista sin alterar conteos
                 limpios = []
                 for e in entrantes[:1500]:
                     if not isinstance(e, dict):
@@ -5055,7 +5054,6 @@ async def api_publicar_espejo_vivo_desde_pc(request: Request):
                     limpios.append(e)
                 _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"] = limpios
             else:
-                # Reporte nuevo individual emitido desde un móvil USAR / REDI: sumarlo arriba
                 mapa = {str(x.get("idUnico") or x.get("id") or i): x for i, x in enumerate(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"])}
                 for e in entrantes:
                     if isinstance(e, dict):
@@ -5087,8 +5085,8 @@ async def api_publicar_espejo_vivo_desde_pc(request: Request):
 
     return {"ok": True, "total": len(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"])}
 
+
 if __name__ == "__main__":
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
     uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
-
