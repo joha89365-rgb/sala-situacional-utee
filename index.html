@@ -11873,180 +11873,140 @@ window.enviarCompendioActualTelegramUTEE = async function () {
   setInterval(descargarModeloCentralDeNube, 12000);
 })();
 </script>
- <!-- ==================== MÓDULO ADITIVO PC: SINCRONIZACIÓN EN TIEMPO REAL PARA TODAS LAS SESIONES + NÓMINA Y AUDITORÍA GPS DE REPLIEGUE (EXCLUSIVO CREADORA) ==================== -->
-<style id="uteeEstilosNominaYSyncPC">
-    #btnAbrirNominaCreadoraPC {
-        display: none;
-        background: linear-gradient(135deg, #ca8a04, #eab308);
-        color: #070b14;
-        border: 1px solid #fef08a;
-        padding: 6px 12px;
-        border-radius: 7px;
-        font-size: 0.75rem;
-        font-weight: 900;
-        cursor: pointer;
+ <!-- ==================== MÓDULO ADITIVO PC: SINCRONIZACIÓN EN TIEMPO REAL + COLUMNAS DE AUDITORÍA GPS INTEGRADAS EN TU NÓMINA ORIGINAL ==================== -->
+<style id="uteeEstilosColumnasAuditoriaEnNominaOriginal">
+    /* Asegurar que el botón Nómina Repliegue encima del mapa resalte limpio y ampliar el modal original para que quepan cómodas las nuevas columnas */
+    #modal-nomina-repliegue-utee > div {
+        max-width: 1140px !important;
+    }
+    .utee-chk-ok {
+        display: inline-flex;
         align-items: center;
-        gap: 6px;
-        box-shadow: 0 2px 10px rgba(234, 179, 8, 0.35);
-    }
-    #btnAbrirNominaCreadoraPC:hover { filter: brightness(1.08); }
-
-    #modalNominaAuditoriaPC {
-        display: none;
-        position: fixed;
-        inset: 0;
-        z-index: 2147483600;
-        background: rgba(3, 7, 18, 0.86);
-        backdrop-filter: blur(4px);
-        align-items: center;
-        justify-content: center;
-        padding: 18px;
-    }
-    #modalNominaAuditoriaPC.abierto { display: flex; }
-
-    .utee-pc-nomina-ventana {
-        background: #0b1324;
-        border: 1.5px solid #1e3a5f;
-        border-radius: 12px;
-        width: 100%;
-        max-width: 980px;
-        max-height: 88vh;
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
-        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
-        color: #e2e8f0;
-    }
-    .utee-pc-nomina-kpis {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 10px;
-        margin-bottom: 12px;
-    }
-    .utee-pc-nomina-kpi {
-        background: #070e1c;
-        border: 1px solid #1e3a5f;
-        border-radius: 9px;
-        padding: 10px 12px;
-        cursor: pointer;
-        transition: transform 0.12s ease, border-color 0.12s ease;
-    }
-    .utee-pc-nomina-kpi:hover { transform: translateY(-1px); border-color: #38bdf8; }
-    .utee-pc-nomina-kpi span { font-size: 0.68rem; color: #94a3b8; font-weight: 800; display: block; margin-bottom: 3px; }
-    .utee-pc-nomina-kpi strong { font-size: 1.35rem; font-weight: 900; }
-
-    .utee-pc-tabla-nomina {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 0.76rem;
-    }
-    .utee-pc-tabla-nomina th {
-        background: #0f1d36;
-        color: #7dd3fc;
-        text-align: left;
-        padding: 9px 10px;
-        position: sticky;
-        top: 0;
-        z-index: 2;
-        border-bottom: 1px solid #26406e;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 5px;
+        background: rgba(0, 230, 118, 0.15);
+        border: 1px solid rgba(0, 230, 118, 0.45);
+        color: #00e676;
         font-weight: 800;
+        font-size: 0.69rem;
+        white-space: nowrap;
     }
-    .utee-pc-tabla-nomina td {
+    .utee-chk-no {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 5px;
+        background: rgba(255, 23, 68, 0.16);
+        border: 1px solid rgba(255, 23, 68, 0.5);
+        color: #ff5252;
+        font-weight: 800;
+        font-size: 0.69rem;
+        white-space: nowrap;
+    }
+    .utee-chk-ruta {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 7px;
+        border-radius: 5px;
+        background: rgba(255, 171, 0, 0.16);
+        border: 1px solid rgba(255, 171, 0, 0.5);
+        color: #fde047;
+        font-weight: 800;
+        font-size: 0.69rem;
+        white-space: nowrap;
+    }
+    .utee-chk-neutro {
+        color: #64748b;
+        font-size: 0.7rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+    .utee-barra-filtros-nomina-orig {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        flex-wrap: wrap;
         padding: 8px 10px;
-        border-bottom: 1px solid rgba(30, 58, 95, 0.5);
-        vertical-align: middle;
+        background: #070d1a;
+        border: 1px solid #1e293b;
+        border-radius: 8px;
     }
-    .utee-pc-tabla-nomina tr:hover td { background: rgba(0, 168, 255, 0.06); }
+    .utee-pill-filtro-nom {
+        background: #0f172a;
+        color: #cbd5e1;
+        border: 1px solid #334155;
+        border-radius: 6px;
+        padding: 4px 9px;
+        font-size: 0.7rem;
+        font-weight: 800;
+        cursor: pointer;
+    }
+    .utee-pill-filtro-nom.activo {
+        background: rgba(0, 168, 255, 0.22);
+        color: #ffffff;
+        border-color: #00a8ff;
+    }
 </style>
 
-<script id="uteeMotorNominaYSyncTiempoRealPC">
-(function activarSincroniaUniversalYNominaCreadoraPC() {
-    if (window._uteeNominaYSyncPCActivo) return;
-    window._uteeNominaYSyncPCActivo = true;
+<script id="uteeColumnasAuditoriaEnNominaOriginalYSyncPC">
+(function integrarColumnasEnNominaOriginalYSyncPC() {
+    if (window._uteeNominaOriginalColumnasActivo) return;
+    window._uteeNominaOriginalColumnasActivo = true;
 
     const CLAVE_VIGENTES  = "utee_eventos_vigentes_v1";
     const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
     const CLAVE_MODELO    = "utee_modelo_central_v1";
-    const CLAVE_CREDS_PC  = "utee_pc_creadora_hdr_v1";
 
-    let nominaPC = [];
-    let estadoReplieguePC = { activo: false, punto_encuentro: null, posiciones: {}, entregas_orden: {}, inicio_ts: null };
-    let vinculacionAbiertaPC = false;
-    let filtroGrupoPC = "TODOS";
+    // Limpiar cualquier botón duplicado de pruebas anteriores si existiera en caché DOM
+    document.getElementById("btnAbrirNominaCreadoraPC")?.remove();
+    document.getElementById("liMenuNominaCreadoraPC")?.remove();
+    document.getElementById("modalNominaAuditoriaPC")?.remove();
 
-    // Detectar sesión activa en index.html sin importar la clave de storage que use el panel PC
-    function obtenerSesionActivaPC() {
-        const clavesCandidatas = [
-            "utee_sesion_activa_v4",
-            "utee_sesion_activa_v3",
-            "utee_sesion_activa",
-            "UTEE_SESION_USUARIO",
-            "utee_sesion_persistente_pc"
-        ];
-        for (const k of clavesCandidatas) {
-            for (const st of [sessionStorage, localStorage]) {
-                try {
-                    const v = JSON.parse(st.getItem(k) || "null");
-                    if (v && (v.usuario || v.rol || v.rolReal)) return v;
-                } catch (_) {}
-            }
-        }
-        // Respaldo leyendo etiqueta visible en UI de PC (#badgeRolUI / #sesionActivaTxt)
-        const txtBadge = (document.getElementById("badgeRolUI")?.textContent || "").trim().toLowerCase();
-        if (txtBadge.includes("creador")) return { usuario: "creadora", rolReal: "creadora" };
-        if (txtBadge.includes("comandante") && !txtBadge.includes("segundo")) return { usuario: "comandante", rolReal: "comandante" };
-        return null;
-    }
+    let estadoRepliegueVivo = { activo: false, punto_encuentro: null, posiciones: {}, entregas_orden: {}, inicio_ts: null };
+    let filtroRapidoNomina = "TODOS";
+    let textoBusquedaNomina = "";
 
-    function esCreadoraEnPC() {
-        const s = obtenerSesionActivaPC();
-        if (!s) return false;
-        const u = String(s.usuario || "").toLowerCase();
-        const r = String(s.rolReal || s.rol || "").toLowerCase();
-        const e = String(s.etiqueta || "").toLowerCase();
-        return u.includes("creador") || r.includes("creador") || e.includes("creador");
-    }
-
-    // Capturar clave de Creadora al iniciar sesión en PC para no volver a pedirla al abrir Nómina
-    function engancharLoginPC() {
-        document.querySelectorAll('input[type="password"]').forEach(inp => {
-            if (inp._hookNomPC) return;
-            inp._hookNomPC = true;
-            inp.addEventListener("change", () => {
-                const val = inp.value.trim();
-                if (val) {
-                    try { sessionStorage.setItem(CLAVE_CREDS_PC, btoa(unescape(encodeURIComponent(val)))); } catch (_) {}
-                }
-            });
-        });
-    }
-
-    function obtenerHeadersCreadoraPC(pedirSiFalta = true) {
-        let clv = "";
+    function esCreadoraActiva() {
         try {
-            const b64 = sessionStorage.getItem(CLAVE_CREDS_PC);
-            if (b64) clv = decodeURIComponent(escape(atob(b64)));
+            const ses = JSON.parse(sessionStorage.getItem("utee_sesion_activa_v4") || "null");
+            const r = String(ses?.rolReal || ses?.rol || "").toLowerCase();
+            const u = String(ses?.usuario || "").toLowerCase();
+            if (r.includes("creador") || u.includes("creador")) return true;
         } catch (_) {}
-
-        if (!clv && pedirSiFalta) {
-            const ing = prompt("🔐 Creadora del Sistema — Confirme su clave para gestionar Nómina y Auditoría GPS:");
-            if (!ing) return null;
-            clv = ing.trim();
-            try { sessionStorage.setItem(CLAVE_CREDS_PC, btoa(unescape(encodeURIComponent(clv)))); } catch (_) {}
-        }
-        if (!clv) return null;
-        return {
-            "Content-Type": "application/json",
-            "X-Usuario-Utee": "creadora",
-            "X-Clave-Utee": clv
-        };
+        const txtBadge = (document.getElementById("badgeRolUI")?.textContent || "").trim().toLowerCase();
+        return txtBadge.includes("creador");
     }
 
-    // =========================================================================
-    // 1. SINCRONIZACIÓN EN TIEMPO REAL DE EVENTOS PARA TODAS LAS SESIONES EN PC
-    //    (Comandante, 2do Cmdte, Creadora, Sala Situacional, USAR y REDI ven lo mismo al instante)
-    // =========================================================================
-    async function sincronizarEventosTiempoRealTodasLasSesionesPC() {
+    // 1. ASEGURAR EL BOTÓN "NÓMINA REPLIEGUE" ENCIMA DEL MAPA (SOLO PARA CREADORA, SIN BOTÓN AL LADO DE SALIR)
+    function asegurarBotonNominaEncimaDelMapa() {
+        document.getElementById("btnAbrirNominaCreadoraPC")?.remove();
+        const btnCentrar = document.querySelector('button[onclick*="volverMapaAVenezuela"]');
+        const barraMapa = btnCentrar?.parentElement;
+        if (!barraMapa) return;
+
+        // Verificar si ya hay algún botón visible de Nómina Repliegue en la cabecera del mapa
+        let btnMapa = document.getElementById("btnNominaMapaUtee") ||
+                      Array.from(barraMapa.querySelectorAll("button")).find(b => /n[oó]mina/i.test(b.textContent || ""));
+
+        if (!btnMapa) {
+            btnMapa = document.createElement("button");
+            btnMapa.type = "button";
+            btnMapa.id = "btnNominaMapaUtee";
+            btnMapa.className = "btn-mini";
+            btnMapa.style.cssText = "border-color:#ffab00;color:#fde047;background:rgba(255,171,0,0.14);font-weight:800;";
+            btnMapa.innerHTML = '<i class="fas fa-users-cog"></i> Nómina Repliegue';
+            btnMapa.onclick = () => window.abrirNominaRepliegueUTEE?.();
+            barraMapa.insertBefore(btnMapa, barraMapa.firstChild);
+        }
+
+        btnMapa.style.display = esCreadoraActiva() ? "inline-flex" : "none";
+    }
+
+    // 2. SINCRONIZACIÓN EN TIEMPO REAL DE EVENTOS Y KPIs PARA TODAS LAS SESIONES EN PC
+    async function sincronizarEventosTiempoRealPC() {
         if (window.location.protocol === "file:") return;
         try {
             const [rEst, rComp, rMod] = await Promise.all([
@@ -12094,396 +12054,290 @@ window.enviarCompendioActualTelegramUTEE = async function () {
                 localStorage.setItem(CLAVE_COMPENDIO, JSON.stringify(listaUnificada));
 
                 if (huboNuevo) {
-                    // Disparar evento storage para que cualquier vista abierta de index.html refresque mapa, bitácora y contadores al instante
                     window.dispatchEvent(new Event("storage"));
-                    if (typeof window.actualizarDashboard === "function") window.actualizarDashboard();
-                    if (typeof window.renderizarTodo === "function") window.renderizarTodo();
+                    if (typeof window.actualizarContadoresEtiquetasEventos === "function") {
+                        window.actualizarContadoresEtiquetasEventos();
+                    }
                 }
             }
 
-            // Sincronizar también KPIs / Modelo Central (Lesionados, Fallecidos, Damnificados, Infraestructura, REDSALUD, Familia) en todas las sesiones
             if (dMod && dMod.ok && dMod.modelo && typeof dMod.modelo === "object") {
-                const tsServidor = Number(dMod.version_ts || 0);
-                const tsLocal = Number(localStorage.getItem("utee_modelo_central_ts_pc") || 0);
-                if (tsServidor > tsLocal) {
+                const tsSrv = Number(dMod.version_ts || 0);
+                const tsLoc = Number(localStorage.getItem("utee_modelo_central_ts_pc") || 0);
+                if (tsSrv > tsLoc) {
                     localStorage.setItem(CLAVE_MODELO, JSON.stringify(dMod.modelo));
-                    localStorage.setItem("utee_modelo_central_ts_pc", String(tsServidor));
+                    localStorage.setItem("utee_modelo_central_ts_pc", String(tsSrv));
                     window.dispatchEvent(new Event("storage"));
                 }
             }
         } catch (_) {}
     }
 
-    // =========================================================================
-    // 2. BOTÓN Y MODAL DE NÓMINA + AUDITORÍA GPS DE REPLIEGUE EN PC (CREADORA)
-    // =========================================================================
-    function montarUIModalNominaPC() {
-        // Insertar botón en barra superior y en menú lateral de PC
-        if (!document.getElementById("btnAbrirNominaCreadoraPC")) {
-            const btn = document.createElement("button");
-            btn.type = "button";
-            btn.id = "btnAbrirNominaCreadoraPC";
-            btn.innerHTML = '<i class="fas fa-clipboard-check"></i> Nómina y Auditoría GPS';
-            btn.onclick = () => window.abrirModalNominaCreadoraPC();
+    // 3. ENRIQUECER POR COLUMNAS LA TABLA ORIGINAL DE TU NÓMINA (#tablaNominaRepliegueCuerpo)
+    async function actualizarEstadoRepliegueParaTablaOriginal() {
+        if (window.location.protocol === "file:") return;
+        const modal = document.getElementById("modal-nomina-repliegue-utee");
+        if (!modal || getComputedStyle(modal).display === "none") return;
 
-            const barraAuth = document.querySelector(".auth-bar") || document.querySelector(".top-header") || document.querySelector("header");
-            if (barraAuth) barraAuth.appendChild(btn);
-        }
-
-        const navMenu = document.querySelector(".nav-menu");
-        if (navMenu && !document.getElementById("liMenuNominaCreadoraPC")) {
-            const li = document.createElement("li");
-            li.id = "liMenuNominaCreadoraPC";
-            li.style.display = "none";
-            li.innerHTML = `<a class="nav-item" style="cursor:pointer;" onclick="window.abrirModalNominaCreadoraPC()"><span class="nav-item-left"><i class="fas fa-clipboard-list" style="color:#fde047;"></i> Nómina y Auditoría Repliegue</span></a>`;
-            navMenu.appendChild(li);
-        }
-
-        if (document.getElementById("modalNominaAuditoriaPC")) return;
-
-        const modal = document.createElement("div");
-        modal.id = "modalNominaAuditoriaPC";
-        modal.innerHTML = `
-            <div class="utee-pc-nomina-ventana">
-                <div style="padding:14px 18px;background:#070e1c;border-bottom:1px solid #1e3a5f;display:flex;justify-content:space-between;align-items:center;gap:12px;">
-                    <div>
-                        <div style="font-size:0.92rem;font-weight:900;color:#fde047;">
-                            <i class="fas fa-user-shield"></i> NÓMINA OFICIAL Y AUDITORÍA DE RECEPCIÓN / UBICACIÓN GPS (EXCLUSIVO CREADORA)
-                        </div>
-                        <div style="font-size:0.72rem;color:#94a3b8;margin-top:2px;">
-                            Verificación exacta de quién recibió la Orden de Repliegue en Telegram, quién envió GPS y quién no respondió.
-                        </div>
-                    </div>
-                    <div style="display:flex;gap:8px;align-items:center;">
-                        <button type="button" class="btn-mini" onclick="window.cargarDatosNominaAuditoriaPC(false)">
-                            <i class="fas fa-sync-alt"></i> Actualizar
-                        </button>
-                        <button type="button" onclick="document.getElementById('modalNominaAuditoriaPC').classList.remove('abierto')" style="background:#1e293b;color:#fff;border:1px solid #475569;border-radius:7px;padding:6px 12px;font-weight:900;cursor:pointer;">✕ Cerrar</button>
-                    </div>
-                </div>
-
-                <div style="padding:14px 18px;overflow-y:auto;flex:1;">
-                    <!-- Barra Vinculación Bot + Alta rápida -->
-                    <div style="display:grid;grid-template-columns:1fr 1.5fr;gap:12px;margin-bottom:12px;">
-                        <div style="background:#070e1c;border:1px solid #1e3a5f;border-radius:9px;padding:11px 13px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
-                            <div>
-                                <div style="font-size:0.72rem;font-weight:800;color:#fff;">VINCULACIÓN BOT TELEGRAM (<code>/vincular</code>)</div>
-                                <div id="pcTxtEstadoVinculacion" style="font-size:0.7rem;color:#94a3b8;margin-top:2px;">Consultando...</div>
-                            </div>
-                            <button type="button" id="pcBtnToggleVinculacion" class="btn-mini" style="padding:7px 12px;font-weight:800;" onclick="window.alternarVinculacionNominaPC()">Cambiar</button>
-                        </div>
-
-                        <div style="background:#070e1c;border:1px solid #1e3a5f;border-radius:9px;padding:10px 12px;display:grid;grid-template-columns:70px 115px 95px 1fr 120px auto;gap:6px;align-items:center;">
-                            <input type="number" id="pcNomNum" placeholder="N°" min="1" style="margin:0;min-height:34px;font-size:0.75rem;padding:4px 7px;">
-                            <input type="text" id="pcNomCed" placeholder="Cédula" style="margin:0;min-height:34px;font-size:0.75rem;padding:4px 7px;">
-                            <input type="text" id="pcNomGra" placeholder="Grado" style="margin:0;min-height:34px;font-size:0.75rem;padding:4px 7px;">
-                            <input type="text" id="pcNomNom" placeholder="Nombres y Apellidos" style="margin:0;min-height:34px;font-size:0.75rem;padding:4px 7px;">
-                            <input type="text" id="pcNomGrp" placeholder="Grupo/REDI" value="Operativo" style="margin:0;min-height:34px;font-size:0.75rem;padding:4px 7px;">
-                            <button type="button" class="btn-mini" style="min-height:34px;background:#0284c7;color:#fff;border-color:#7dd3fc;font-weight:800;" onclick="window.guardarEfectivoNominaPC()">+ Guardar</button>
-                        </div>
-                    </div>
-
-                    <!-- 4 KPIs Filtrables de Auditoría -->
-                    <div class="utee-pc-nomina-kpis">
-                        <div class="utee-pc-nomina-kpi" onclick="window.filtrarAuditoriaNominaPC('TODOS')">
-                            <span>TOTAL NÓMINA / VINCULADOS</span>
-                            <strong id="pcKpiNomTotal" style="color:#f8fafc;">0 / 0</strong>
-                        </div>
-                        <div class="utee-pc-nomina-kpi" style="border-color:rgba(0,230,118,0.5);" onclick="window.filtrarAuditoriaNominaPC('ENVIARON_GPS')">
-                            <span>✅ ACEPTARON Y ENVIARON GPS</span>
-                            <strong id="pcKpiNomConGps" style="color:#00e676;">0</strong>
-                        </div>
-                        <div class="utee-pc-nomina-kpi" style="border-color:rgba(255,23,68,0.6);" onclick="window.filtrarAuditoriaNominaPC('NO_ENVIARON_GPS')">
-                            <span>⚠️ RECIBIÓ ORDEN • NO ENVIÓ GPS</span>
-                            <strong id="pcKpiNomSinGps" style="color:#ff5252;">0</strong>
-                        </div>
-                        <div class="utee-pc-nomina-kpi" style="border-color:rgba(250,204,21,0.5);" onclick="window.filtrarAuditoriaNominaPC('SIN_VINCULAR_O_BLOQ')">
-                            <span>🚫 SIN VINCULAR / BOT BLOQUEADO</span>
-                            <strong id="pcKpiNomSinVinc" style="color:#fde047;">0</strong>
-                        </div>
-                    </div>
-
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
-                        <input type="text" id="pcNomBuscar" placeholder="Filtrar por nombre, cédula, grado, unidad o estado de ubicación..." oninput="window.renderizarTablaNominaPC()" style="margin:0;max-width:420px;min-height:36px;font-size:0.78rem;">
-                        <span id="pcEtiquetaFiltroActivoNom" style="font-size:0.72rem;color:#7dd3fc;font-weight:800;">Mostrando: TODOS</span>
-                    </div>
-
-                    <div style="border:1px solid #1e3a5f;border-radius:9px;overflow:hidden;max-height:46vh;overflow-y:auto;">
-                        <table class="utee-pc-tabla-nomina">
-                            <thead>
-                                <tr>
-                                    <th style="width:55px;">N°</th>
-                                    <th>Grado y Nombre</th>
-                                    <th>Cédula</th>
-                                    <th>Unidad / Grupo</th>
-                                    <th>Estado Orden / Respuesta GPS</th>
-                                    <th>Detalle de Auditoría</th>
-                                    <th style="text-align:right;">Acciones</th>
-                                </tr>
-                            </thead>
-                            <tbody id="pcTablaNominaBody"></tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        `;
-        document.body.appendChild(modal);
-    }
-
-    function actualizarVisibilidadBotonNominaPC() {
-        montarUIModalNominaPC();
-        const visible = esCreadoraEnPC();
-        const bTop = document.getElementById("btnAbrirNominaCreadoraPC");
-        const liNav = document.getElementById("liMenuNominaCreadoraPC");
-        if (bTop) bTop.style.display = visible ? "inline-flex" : "none";
-        if (liNav) liNav.style.display = visible ? "" : "none";
-    }
-
-    function evaluarAuditoriaEfectivoPC(p) {
-        const numStr = String(p.numero);
-        const vinculado = Boolean(p.chat_id);
-        const pos = (estadoReplieguePC.posiciones || {})[numStr] || null;
-        const entrega = (estadoReplieguePC.entregas_orden || {})[numStr] || null;
-        const activo = Boolean(estadoReplieguePC.activo);
-
-        if (pos && Number.isFinite(Number(pos.lat))) {
-            const mins = pos.ts ? Math.max(0, Math.floor((Date.now() / 1000 - Number(pos.ts)) / 60)) : 0;
-            const tTxt = mins === 0 ? "ahora" : `hace ${mins} min`;
-            if (pos.estado === "seguro") {
-                return {
-                    grupo: "ENVIARON_GPS",
-                    color: "#00e676",
-                    etiqueta: "🟢 EN PUNTO SEGURO",
-                    detalle: `Aceptó GPS (${pos.modo || "GPS"}) • ${pos.distancia_m} m del P.E. (${tTxt})`,
-                    lat: Number(pos.lat), lng: Number(pos.lng)
-                };
-            }
-            return {
-                grupo: "ENVIARON_GPS",
-                color: "#38bdf8",
-                etiqueta: "📡 ENVIÓ GPS (EN RUTA)",
-                detalle: `Aceptó GPS (${pos.modo || "Pulso"}) • A ${pos.distancia_m} m del P.E. (${tTxt})`,
-                lat: Number(pos.lat), lng: Number(pos.lng)
-            };
-        }
-
-        if (!vinculado) {
-            return {
-                grupo: "SIN_VINCULAR_O_BLOQ",
-                color: "#94a3b8",
-                etiqueta: "⚪ SIN VINCULAR",
-                detalle: "No ha enviado /vincular al bot."
-            };
-        }
-
-        if (entrega && entrega.estado_entrega === "BOT_BLOQUEADO") {
-            return {
-                grupo: "SIN_VINCULAR_O_BLOQ",
-                color: "#ff1744",
-                etiqueta: "🚫 BOT BLOQUEADO",
-                detalle: "Detuvo o bloqueó el bot en Telegram; orden rechazada."
-            };
-        }
-
-        if (activo) {
-            const tsOrd = Number(entrega?.ts || estadoReplieguePC.inicio_ts || 0);
-            const mins = tsOrd ? Math.max(0, Math.floor((Date.now() / 1000 - tsOrd) / 60)) : 0;
-            if (!entrega || entrega.entregado) {
-                return {
-                    grupo: "NO_ENVIARON_GPS",
-                    color: "#ff5252",
-                    etiqueta: "⚠️ RECIBIÓ ORDEN • SIN GPS",
-                    detalle: `Orden entregada en su Telegram (${mins} min sin pulsar 'Confirmar Repliegue').`
-                };
-            }
-        }
-
-        return {
-            grupo: "VINCULADO_EN_REPOSO",
-            color: "#00e676",
-            etiqueta: "✅ VINCULADO",
-            detalle: `Chat ID activo (${p.chat_id}) • Listo para recibir orden.`
-        };
-    }
-
-    window.abrirModalNominaCreadoraPC = async function() {
-        if (!esCreadoraEnPC()) return alert("⛔ Módulo reservado exclusivamente a la Creadora del Sistema.");
-        montarUIModalNominaPC();
-        document.getElementById("modalNominaAuditoriaPC")?.classList.add("abierto");
-        await window.cargarDatosNominaAuditoriaPC(true);
-    };
-
-    window.filtrarAuditoriaNominaPC = function(grupo) {
-        filtroGrupoPC = grupo;
-        const lbl = document.getElementById("pcEtiquetaFiltroActivoNom");
-        if (lbl) lbl.textContent = `Mostrando: ${grupo}`;
-        window.renderizarTablaNominaPC();
-    };
-
-    window.cargarDatosNominaAuditoriaPC = async function(pedirClave = false) {
-        const hdrs = obtenerHeadersCreadoraPC(pedirClave);
-        if (!hdrs) return;
         try {
-            const [rNom, rEst] = await Promise.all([
-                fetch("/api/repliegue/nomina", { headers: hdrs, cache: "no-store" }),
-                fetch("/api/repliegue/estado", { cache: "no-store" })
-            ]);
-            if (rNom.status === 403) {
-                sessionStorage.removeItem(CLAVE_CREDS_PC);
-                if (pedirClave) alert("⛔ Clave de Creadora inválida.");
-                return;
+            const r = await fetch("/api/repliegue/estado", { cache: "no-store" });
+            if (r.ok) {
+                estadoRepliegueVivo = await r.json().catch(() => estadoRepliegueVivo);
             }
-            if (rNom.ok) {
-                const dN = await rNom.json().catch(() => ({}));
-                nominaPC = Array.isArray(dN.nomina) ? dN.nomina : [];
-                vinculacionAbiertaPC = Boolean(dN.vinculacion_abierta);
-            }
-            if (rEst.ok) {
-                estadoReplieguePC = await rEst.json().catch(() => estadoReplieguePC);
-            }
-
-            const txtV = document.getElementById("pcTxtEstadoVinculacion");
-            const btnV = document.getElementById("pcBtnToggleVinculacion");
-            if (txtV) {
-                txtV.innerHTML = vinculacionAbiertaPC
-                    ? `<b style="color:#00e676;">🟢 ABIERTA</b> (Permite <code>/vincular</code>)`
-                    : `<b style="color:#fde047;">🔒 CERRADA</b> (Modo hermético activo)`;
-            }
-            if (btnV) {
-                btnV.textContent = vinculacionAbiertaPC ? "🔒 Cerrar Canal" : "🔓 Abrir Canal";
-                btnV.style.color = vinculacionAbiertaPC ? "#fde047" : "#00e676";
-            }
-
-            window.renderizarTablaNominaPC();
         } catch (_) {}
-    };
 
-    window.renderizarTablaNominaPC = function() {
-        const tbody = document.getElementById("pcTablaNominaBody");
-        if (!tbody) return;
+        inyectarColumnasYChecksEnTablaOriginal();
+    }
 
-        let cVinc = 0, cConGps = 0, cSinGps = 0, cSinVinc = 0;
-        const filas = nominaPC.map(p => {
-            if (p.chat_id) cVinc++;
-            const aud = evaluarAuditoriaEfectivoPC(p);
-            if (aud.grupo === "ENVIARON_GPS") cConGps++;
-            else if (aud.grupo === "NO_ENVIARON_GPS") cSinGps++;
-            else if (aud.grupo === "SIN_VINCULAR_O_BLOQ") cSinVinc++;
-            return { ...p, _aud: aud };
+    function inyectarBarraFiltrosEnModalOriginal() {
+        const modal = document.getElementById("modal-nomina-repliegue-utee");
+        const tb = document.getElementById("tablaNominaRepliegueCuerpo");
+        const contenedorTabla = tb?.closest("div");
+        if (!modal || !contenedorTabla || document.getElementById("barraAuditoriaEnNominaOriginal")) return;
+
+        const barra = document.createElement("div");
+        barra.id = "barraAuditoriaEnNominaOriginal";
+        barra.className = "utee-barra-filtros-nomina-orig";
+        barra.innerHTML = `
+            <input type="text" id="inpBuscarEnNominaOrig" class="form-control" style="margin:0;max-width:230px;padding:4px 9px;font-size:0.74rem;" placeholder="🔍 Buscar nombre, C.I. o #N°...">
+            <button type="button" class="utee-pill-filtro-nom activo" data-fnom="TODOS">Todos (<span id="cntNomTodos">0</span>)</button>
+            <button type="button" class="utee-pill-filtro-nom" data-fnom="VINCULADOS">✅ Vinculados (<span id="cntNomVinc">0</span>)</button>
+            <button type="button" class="utee-pill-filtro-nom" data-fnom="ENVIARON_GPS">📡 Enviaron GPS (<span id="cntNomGpsOk">0</span>)</button>
+            <button type="button" class="utee-pill-filtro-nom" data-fnom="NO_ENVIARON_GPS">❌ Recibió y NO envió GPS (<span id="cntNomGpsNo">0</span>)</button>
+            <button type="button" class="utee-pill-filtro-nom" data-fnom="EN_PUNTO">🛡️ En Punto ≤25m (<span id="cntNomPunto">0</span>)</button>
+            <button type="button" class="btn-mini" style="margin-left:auto;" id="btnRefrescarChecksNominaOrig"><i class="fas fa-sync-alt"></i> Refrescar Checks</button>
+        `;
+        contenedorTabla.parentNode.insertBefore(barra, contenedorTabla);
+
+        barra.querySelectorAll("[data-fnom]").forEach(b => {
+            b.onclick = () => {
+                filtroRapidoNomina = b.getAttribute("data-fnom") || "TODOS";
+                barra.querySelectorAll("[data-fnom]").forEach(x => x.classList.toggle("activo", x === b));
+                aplicarFiltroFilasNominaOriginal();
+            };
+        });
+        document.getElementById("inpBuscarEnNominaOrig")?.addEventListener("input", (e) => {
+            textoBusquedaNomina = (e.target.value || "").trim().toLowerCase();
+            aplicarFiltroFilasNominaOriginal();
+        });
+        document.getElementById("btnRefrescarChecksNominaOrig")?.addEventListener("click", () => {
+            actualizarEstadoRepliegueParaTablaOriginal();
+        });
+    }
+
+    function inyectarColumnasYChecksEnTablaOriginal() {
+        const tb = document.getElementById("tablaNominaRepliegueCuerpo");
+        const tabla = tb?.closest("table");
+        if (!tb || !tabla) return;
+
+        inyectarBarraFiltrosEnModalOriginal();
+
+        // A) Asegurar los 4 encabezados de columna en el <thead> original (entre CHAT ID y ACCIÓN)
+        const trHead = tabla.querySelector("thead tr");
+        if (trHead && !trHead.querySelector("th[data-col-aud='1']")) {
+            const thAccion = trHead.lastElementChild;
+            const nuevasCols = [
+                { tit: "VINCULADO" },
+                { tit: "RECIBIÓ ORDEN" },
+                { tit: "ENVIÓ UBICACIÓN" },
+                { tit: "PUNTO SEGURO" }
+            ];
+            nuevasCols.forEach(c => {
+                const th = document.createElement("th");
+                th.setAttribute("data-col-aud", "1");
+                th.style.textAlign = "center";
+                th.textContent = c.tit;
+                trHead.insertBefore(th, thAccion);
+            });
+        }
+
+        // B) Evaluar cada fila de los efectivos cargados y marcar con ✅ / ❌ cada columna
+        const activo = Boolean(estadoRepliegueVivo.activo);
+        const posiciones = estadoRepliegueVivo.posiciones || {};
+        const entregas = estadoRepliegueVivo.entregas_orden || {};
+
+        let tot = 0, cVinc = 0, cGpsOk = 0, cGpsNo = 0, cPunto = 0;
+
+        Array.from(tb.querySelectorAll("tr")).forEach(tr => {
+            const celdasBase = tr.querySelectorAll("td:not([data-td-aud='1'])");
+            if (celdasBase.length < 6) return; // Fila vacía "Sin registros"
+
+            tot++;
+            const txtNum = (celdasBase[0]?.textContent || "").replace(/\D/g, "");
+            const numStr = String(parseInt(txtNum, 10) || "");
+            const chatIdTxt = (celdasBase[4]?.textContent || "").trim();
+            const estaVinculado = Boolean(chatIdTxt.length >= 5);
+
+            const pos = posiciones[numStr] || null;
+            const ent = entregas[numStr] || null;
+            const envioGps = Boolean(pos && Number.isFinite(Number(pos.lat)));
+            const enPunto = Boolean(envioGps && pos.estado === "seguro");
+
+            // Columna 1: VINCULADO
+            let htmlVinc = estaVinculado
+                ? `<span class="utee-chk-ok">✅ Sí</span>`
+                : `<span class="utee-chk-no">❌ No</span>`;
+            if (estaVinculado) cVinc++;
+
+            // Columna 2: RECIBIÓ ORDEN
+            let htmlOrden = `<span class="utee-chk-neutro">— En espera</span>`;
+            let recibioOrdenConfirmada = false;
+            if (ent && ent.estado_entrega === "BOT_BLOQUEADO") {
+                htmlOrden = `<span class="utee-chk-no" title="El efectivo detuvo o bloqueó el bot">🚫 Bot Bloq.</span>`;
+            } else if (activo && estaVinculado) {
+                if (!ent || ent.entregado) {
+                    recibioOrdenConfirmada = true;
+                    htmlOrden = `<span class="utee-chk-ok">✅ Recibida</span>`;
+                } else {
+                    htmlOrden = `<span class="utee-chk-no">❌ Falló envío</span>`;
+                }
+            } else if (activo && !estaVinculado) {
+                htmlOrden = `<span class="utee-chk-no">❌ Sin vínculo</span>`;
+            }
+
+            // Columna 3: ENVIÓ UBICACIÓN (Aceptó o no quiso enviar GPS)
+            let htmlGps = `<span class="utee-chk-neutro">—</span>`;
+            let estadoFiltroFila = estaVinculado ? "VINCULADOS" : "SIN_VINCULAR";
+
+            if (envioGps) {
+                cGpsOk++;
+                estadoFiltroFila = "ENVIARON_GPS";
+                const modoCorto = String(pos.modo || "GPS").toLowerCase().includes("tiempo") ? "En vivo" : "Pulso";
+                htmlGps = `<span class="utee-chk-ok" title="Aceptó enviar ubicación (${pos.modo || 'GPS'})">✅ Sí (${modoCorto})</span>`;
+            } else if (activo && recibioOrdenConfirmada) {
+                cGpsNo++;
+                estadoFiltroFila = "NO_ENVIARON_GPS";
+                const tsBase = Number(ent?.ts || estadoRepliegueVivo.inicio_ts || 0);
+                const mins = tsBase ? Math.max(0, Math.floor((Date.now() / 1000 - tsBase) / 60)) : 0;
+                htmlGps = `<span class="utee-chk-no" title="Recibió la orden hace ${mins} min y no ha aceptado enviar ubicación">❌ NO (${mins}m)</span>`;
+            }
+
+            // Columna 4: PUNTO SEGURO
+            let htmlPunto = `<span class="utee-chk-neutro">—</span>`;
+            if (envioGps) {
+                if (enPunto) {
+                    cPunto++;
+                    htmlPunto = `<span class="utee-chk-ok" style="cursor:pointer;" onclick="window.centrarEfectivoDesdeNominaPC(${Number(pos.lat)}, ${Number(pos.lng)})">✅ En Punto (${pos.distancia_m}m)</span>`;
+                } else {
+                    htmlPunto = `<span class="utee-chk-ruta" style="cursor:pointer;" onclick="window.centrarEfectivoDesdeNominaPC(${Number(pos.lat)}, ${Number(pos.lng)})">🟡 En Ruta (${pos.distancia_m}m)</span>`;
+                }
+            }
+
+            tr.setAttribute("data-est-vinc", estaVinculado ? "1" : "0");
+            tr.setAttribute("data-est-gpsok", envioGps ? "1" : "0");
+            tr.setAttribute("data-est-gpsno", (!envioGps && activo && recibioOrdenConfirmada) ? "1" : "0");
+            tr.setAttribute("data-est-punto", enPunto ? "1" : "0");
+
+            // Quitar celdas de auditoría previas en esa fila y volver a insertarlas actualizadas antes de ACCIÓN
+            tr.querySelectorAll("td[data-td-aud='1']").forEach(td => td.remove());
+            const tdAccion = celdasBase[celdasBase.length - 1];
+
+            [htmlVinc, htmlOrden, htmlGps, htmlPunto].forEach(h => {
+                const td = document.createElement("td");
+                td.setAttribute("data-td-aud", "1");
+                td.style.textAlign = "center";
+                td.innerHTML = h;
+                tr.insertBefore(td, tdAccion);
+            });
         });
 
-        const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
-        setT("pcKpiNomTotal", `${nominaPC.length} / ${cVinc}`);
-        setT("pcKpiNomConGps", cConGps);
-        setT("pcKpiNomSinGps", cSinGps);
-        setT("pcKpiNomSinVinc", cSinVinc);
+        const setCnt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+        setCnt("cntNomTodos", tot);
+        setCnt("cntNomVinc", cVinc);
+        setCnt("cntNomGpsOk", cGpsOk);
+        setCnt("cntNomGpsNo", cGpsNo);
+        setCnt("cntNomPunto", cPunto);
 
-        const q = (document.getElementById("pcNomBuscar")?.value || "").trim().toLowerCase();
-        const visibles = filas.filter(it => {
-            if (filtroGrupoPC !== "TODOS" && it._aud.grupo !== filtroGrupoPC) return false;
-            if (q && !`#${it.numero} ${it.nombre} ${it.cedula} ${it.grado || ""} ${it.cuadrilla || ""} ${it._aud.etiqueta}`.toLowerCase().includes(q)) return false;
-            return true;
+        aplicarFiltroFilasNominaOriginal();
+    }
+
+    function aplicarFiltroFilasNominaOriginal() {
+        const tb = document.getElementById("tablaNominaRepliegueCuerpo");
+        if (!tb) return;
+        Array.from(tb.querySelectorAll("tr")).forEach(tr => {
+            const celdasBase = tr.querySelectorAll("td:not([data-td-aud='1'])");
+            if (celdasBase.length < 6) return;
+
+            let pasaGrupo = true;
+            if (filtroRapidoNomina === "VINCULADOS") pasaGrupo = tr.getAttribute("data-est-vinc") === "1";
+            else if (filtroRapidoNomina === "ENVIARON_GPS") pasaGrupo = tr.getAttribute("data-est-gpsok") === "1";
+            else if (filtroRapidoNomina === "NO_ENVIARON_GPS") pasaGrupo = tr.getAttribute("data-est-gpsno") === "1";
+            else if (filtroRapidoNomina === "EN_PUNTO") pasaGrupo = tr.getAttribute("data-est-punto") === "1";
+
+            let pasaTexto = true;
+            if (textoBusquedaNomina) {
+                const txtFila = `${celdasBase[0]?.textContent || ""} ${celdasBase[1]?.textContent || ""} ${celdasBase[2]?.textContent || ""} ${celdasBase[3]?.textContent || ""}`.toLowerCase();
+                pasaTexto = txtFila.includes(textoBusquedaNomina);
+            }
+
+            tr.style.display = (pasaGrupo && pasaTexto) ? "" : "none";
         });
+    }
 
-        const esc = s => String(s || "").replace(/</g, "&lt;");
-        tbody.innerHTML = visibles.length ? visibles.map(it => {
-            const a = it._aud;
-            const btnReset = it.chat_id
-                ? `<button type="button" class="btn-mini" style="padding:3px 7px;font-size:0.66rem;border-color:#eab308;color:#fde047;" onclick="window.reiniciarChatIdEfectivoPC(${it.numero})">Desvincular</button>`
-                : "";
-            const btnDel = `<button type="button" class="btn-mini" style="padding:3px 7px;font-size:0.66rem;border-color:#ef4444;color:#fca5a5;" onclick="window.eliminarEfectivoNominaPC(${it.numero})">🗑️</button>`;
-            return `
-                <tr>
-                    <td style="font-weight:900;color:#7dd3fc;">#${it.numero}</td>
-                    <td style="font-weight:800;color:#fff;">${esc(it.grado ? it.grado + " " : "")}${esc(it.nombre)}</td>
-                    <td style="font-family:monospace;">${esc(it.cedula)}</td>
-                    <td>${esc(it.cuadrilla || "Operativo")}</td>
-                    <td><span style="color:${a.color};font-weight:900;">${a.etiqueta}</span></td>
-                    <td style="color:#cbd5e1;font-size:0.71rem;">${esc(a.detalle)}</td>
-                    <td style="text-align:right;white-space:nowrap;display:flex;gap:5px;justify-content:flex-end;">${btnReset}${btnDel}</td>
-                </tr>
-            `;
-        }).join("") : `<tr><td colspan="7" style="text-align:center;padding:18px;color:#94a3b8;">Sin registros para el filtro seleccionado.</td></tr>`;
-    };
-
-    window.alternarVinculacionNominaPC = async function() {
-        const hdrs = obtenerHeadersCreadoraPC(true);
-        if (!hdrs) return;
-        const nuevo = vinculacionAbiertaPC ? 0 : 1;
-        const r = await fetch(`/api/repliegue/nomina/vinculacion/${nuevo}`, { method: "POST", headers: hdrs });
-        if (r.ok) await window.cargarDatosNominaAuditoriaPC(false);
-    };
-
-    window.guardarEfectivoNominaPC = async function() {
-        const hdrs = obtenerHeadersCreadoraPC(true);
-        if (!hdrs) return;
-        const numero = parseInt(document.getElementById("pcNomNum")?.value, 10) || (nominaPC.length + 1);
-        const cedula = (document.getElementById("pcNomCed")?.value || "").replace(/\D/g, "");
-        const grado = (document.getElementById("pcNomGra")?.value || "").trim();
-        const nombre = (document.getElementById("pcNomNom")?.value || "").trim();
-        const cuadrilla = (document.getElementById("pcNomGrp")?.value || "Operativo").trim();
-        if (!cedula || !nombre) return alert("⚠️ Ingrese Cédula y Nombre completo.");
-
-        const copia = [...nominaPC];
-        const idx = copia.findIndex(x => Number(x.numero) === numero || String(x.cedula).replace(/\D/g, "") === cedula);
-        if (idx >= 0) copia[idx] = { ...copia[idx], numero, cedula, grado, nombre, cuadrilla };
-        else copia.push({ numero, cedula, grado, nombre, cuadrilla, chat_id: null, activo: true });
-
-        const r = await fetch("/api/repliegue/nomina", {
-            method: "POST",
-            headers: hdrs,
-            body: JSON.stringify({ nomina: copia, vinculacion_abierta: vinculacionAbiertaPC })
-        });
-        if (r.ok) {
-            ["pcNomNum", "pcNomCed", "pcNomGra", "pcNomNom"].forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
-            await window.cargarDatosNominaAuditoriaPC(false);
+    window.centrarEfectivoDesdeNominaPC = function(lat, lng) {
+        const modal = document.getElementById("modal-nomina-repliegue-utee");
+        if (modal) modal.style.display = "none";
+        if (typeof window.activarModoMapaUTEE === "function") window.activarModoMapaUTEE("repliegue");
+        const m = window.mapaUTEE || window.map;
+        if (m && Number.isFinite(lat) && Number.isFinite(lng)) {
+            document.getElementById("map")?.scrollIntoView({ behavior: "smooth", block: "center" });
+            setTimeout(() => {
+                m.invalidateSize();
+                m.flyTo([lat, lng], 16, { duration: 0.8 });
+            }, 150);
         }
     };
 
-    window.reiniciarChatIdEfectivoPC = async function(num) {
-        if (!confirm(`¿Desvincular Telegram del efectivo #${num} para permitir nueva vinculación?`)) return;
-        const hdrs = obtenerHeadersCreadoraPC(true);
-        if (!hdrs) return;
-        const copia = nominaPC.map(x => Number(x.numero) === Number(num) ? { ...x, chat_id: null } : x);
-        const r = await fetch("/api/repliegue/nomina", {
-            method: "POST",
-            headers: hdrs,
-            body: JSON.stringify({ nomina: copia, vinculacion_abierta: vinculacionAbiertaPC })
+    // Observar cuando abrirNominaRepliegueUTEE repinta #tablaNominaRepliegueCuerpo (al abrir, agregar o quitar) para re-inyectar las columnas al instante
+    let obsTablaConectado = false;
+    function conectarObservadorTablaNominaOriginal() {
+        const tb = document.getElementById("tablaNominaRepliegueCuerpo");
+        if (!tb || obsTablaConectado) return;
+        obsTablaConectado = true;
+        let pintandoInterno = false;
+        const obs = new MutationObserver(() => {
+            if (pintandoInterno) return;
+            // Si la tabla fue repintada por el código original (sin td[data-td-aud]), re-aplicar columnas
+            if (!tb.querySelector("td[data-td-aud='1']")) {
+                pintandoInterno = true;
+                inyectarColumnasYChecksEnTablaOriginal();
+                setTimeout(() => { pintandoInterno = false; }, 60);
+            }
         });
-        if (r.ok) await window.cargarDatosNominaAuditoriaPC(false);
-    };
+        obs.observe(tb, { childList: true });
+    }
 
-    window.eliminarEfectivoNominaPC = async function(num) {
-        if (!confirm(`¿Eliminar al efectivo #${num} de la nómina oficial?`)) return;
-        const hdrs = obtenerHeadersCreadoraPC(true);
-        if (!hdrs) return;
-        const copia = nominaPC.filter(x => Number(x.numero) !== Number(num));
-        const r = await fetch("/api/repliegue/nomina", {
-            method: "POST",
-            headers: hdrs,
-            body: JSON.stringify({ nomina: copia, vinculacion_abierta: vinculacionAbiertaPC })
-        });
-        if (r.ok) await window.cargarDatosNominaAuditoriaPC(false);
+    // Interceptar abrirNominaRepliegueUTEE para cargar estado GPS fresco apenas se abre el modal
+    const engancharAperturaNominaOrig = () => {
+        if (typeof window.abrirNominaRepliegueUTEE === "function" && !window.abrirNominaRepliegueUTEE._conColumnasAud) {
+            const origAbrir = window.abrirNominaRepliegueUTEE;
+            const envuelta = async function() {
+                const res = await origAbrir.apply(this, arguments);
+                conectarObservadorTablaNominaOriginal();
+                await actualizarEstadoRepliegueParaTablaOriginal();
+                return res;
+            };
+            envuelta._conColumnasAud = true;
+            window.abrirNominaRepliegueUTEE = envuelta;
+        }
     };
 
     setTimeout(() => {
-        engancharLoginPC();
-        actualizarVisibilidadBotonNominaPC();
-        sincronizarEventosTiempoRealTodasLasSesionesPC();
-    }, 1000);
+        asegurarBotonNominaEncimaDelMapa();
+        engancharAperturaNominaOrig();
+        sincronizarEventosTiempoRealPC();
+    }, 900);
 
     setInterval(() => {
-        engancharLoginPC();
-        actualizarVisibilidadBotonNominaPC();
-        if (document.getElementById("modalNominaAuditoriaPC")?.classList.contains("abierto")) {
-            window.cargarDatosNominaAuditoriaPC(false);
-        }
-    }, 5000);
+        asegurarBotonNominaEncimaDelMapa();
+        engancharAperturaNominaOrig();
+        conectarObservadorTablaNominaOriginal();
+        actualizarEstadoRepliegueParaTablaOriginal();
+    }, 4000);
 
-    // Latido de sincronización en tiempo real cada 15s para todas las sesiones abiertas en PC
-    setInterval(sincronizarEventosTiempoRealTodasLasSesionesPC, 15000);
+    setInterval(sincronizarEventosTiempoRealPC, 15000);
 })();
 </script>
-<!-- ==================== FIN MÓDULO ADITIVO PC: SINCRONIZACIÓN UNIVERSAL + NÓMINA CREADORA ==================== -->       
+<!-- ==================== FIN MÓDULO ADITIVO PC: COLUMNAS EN NÓMINA ORIGINAL + SYNC ==================== -->       
 </body>
 </html>
