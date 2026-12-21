@@ -11936,55 +11936,65 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     }
 
     let sincronizandoAhora = false;
-    async function sincronizarEspejoBidireccionalPC() {
+   async function sincronizarEspejoBidireccionalPC() {
         if (window.location.protocol === "file:" || sincronizandoAhora) return;
         sincronizandoAhora = true;
         try {
-            const localesVig = leerArr(CLAVE_VIGENTES);
-            const localesComp = leerArr(CLAVE_COMPENDIO);
-            const localesArch = leerArr(CLAVE_ARCHIVADOS);
+            // 1. Leer la misma lista exacta con la que la PC calcula sus etiquetas y compendio
+            const listaExactaPC = (typeof window.obtenerCompendioHistoricoCompleto === "function")
+                ? window.obtenerCompendioHistoricoCompleto()
+                : (() => {
+                    const m = new Map();
+                    [...leerArr(CLAVE_VIGENTES), ...leerArr(CLAVE_COMPENDIO), ...leerArr(CLAVE_ARCHIVADOS)].forEach(e => {
+                        if (!e || typeof e !== "object") return;
+                        const k = String(e.idUnico || e.id || `${e.categoria||""}|${e.titulo||""}|${e.timestampMs||""}`);
+                        if (!m.has(k)) m.set(k, e);
+                    });
+                    return Array.from(m.values());
+                })();
 
-            const vistosLocal = new Set();
-            const paqueteLocal = [];
-            [...localesVig, ...localesComp, ...localesArch].forEach(ev => {
-                if (!ev || typeof ev !== "object") return;
-                const tit = String(ev.titulo || ev.categoria || "").trim();
-                if (!tit) return;
-                const k = String(ev.idUnico || ev.id || `${ev.categoria || ""}|${tit}|${ev.ubicacion || ""}|${ev.timestampMs || ""}`);
-                if (!vistosLocal.has(k)) { vistosLocal.add(k); paqueteLocal.push(ev); }
-            });
+            // 2. Leer los textos exactos visibles en las etiquetas del Dashboard de la PC
+            const txtId = (id) => (document.getElementById(id)?.textContent || "").trim();
+            const contadoresExactosPC = {
+                statusSismo: txtId("statusSismo"),
+                statusTerremoto: txtId("statusTerremoto"),
+                statusTsunami: txtId("statusTsunami"),
+                statusOndas: txtId("statusOndas"),
+                statusInundacion: txtId("statusInundacion"),
+                statusDeslizamiento: txtId("statusDeslizamiento"),
+                statusIncendio: txtId("statusIncendio"),
+                statusNino: txtId("statusNino"),
+                statusVolcan: txtId("statusVolcan"),
+                statusEpidemiologia: txtId("statusEpidemiologia") || txtId("statusEpi"),
+                kpiLesionados: txtId("kpiLesionados"),
+                kpiFallecidos: txtId("kpiFallecidos"),
+                kpiDamnificados: txtId("kpiDamnificados"),
+                kpiInfra: txtId("kpiInfra"),
+                totalCompendio: listaExactaPC.length
+            };
 
-            if (paqueteLocal.length > 0) {
+            if (listaExactaPC.length > 0) {
                 await fetch("/api/espejo-vivo-pc-movil", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ eventos: paqueteLocal.slice(0, 750) })
+                    body: JSON.stringify({
+                        es_autoridad_pc: true,
+                        contadores_pc: contadoresExactosPC,
+                        eventos: listaExactaPC.slice(0, 1500)
+                    })
                 }).catch(() => {});
             }
 
+            // 3. Traer por si entró algún reporte nuevo desde un móvil USAR / REDI
             const rGet = await fetch("/api/espejo-vivo-pc-movil", { cache: "no-store" }).catch(() => null);
             const dEspejo = (rGet && rGet.ok) ? await rGet.json().catch(() => null) : null;
-
-            if (dEspejo?.ok && Array.isArray(dEspejo.eventos) && dEspejo.eventos.length > 0) {
-                const borrados = new Set(Array.isArray(dEspejo.eventos_eliminados) ? dEspejo.eventos_eliminados : []);
-                const idsAntes = new Set(localesVig.map(x => String(x?.idUnico || x?.id || "")));
-                let llegoNuevo = false;
-
-                const limpios = dEspejo.eventos.filter(ev => {
-                    if (!ev || typeof ev !== "object") return false;
-                    const eid = String(ev.idUnico || ev.id || "").trim();
-                    const tit = String(ev.titulo || "").trim().toLowerCase();
-                    const ubi = String(ev.ubicacion || "").replace(/^📍\s*/, "").trim().toLowerCase();
-                    if (eid && borrados.has(`id:${eid.toLowerCase()}`)) return false;
-                    if (borrados.has(`par:${tit}|${ubi}`)) return false;
-                    if (eid && !idsAntes.has(eid)) llegoNuevo = true;
-                    return true;
-                });
-
-                localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(limpios.slice(0, 750)));
-                localStorage.setItem(CLAVE_COMPENDIO, JSON.stringify(limpios.slice(0, 750)));
-
-                if (llegoNuevo) {
+            if (dEspejo?.ok && Array.isArray(dEspejo.eventos) && dEspejo.eventos.length > listaExactaPC.length) {
+                const idsLocales = new Set(listaExactaPC.map(x => String(x?.idUnico || x?.id || "")));
+                const nuevosDeMovil = dEspejo.eventos.filter(e => e && !idsLocales.has(String(e.idUnico || e.id || "")));
+                if (nuevosDeMovil.length > 0) {
+                    const vigActual = [...nuevosDeMovil, ...leerArr(CLAVE_VIGENTES)];
+                    localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(vigActual));
+                    localStorage.setItem(CLAVE_COMPENDIO, JSON.stringify([...nuevosDeMovil, ...listaExactaPC]));
                     window.actualizarContadoresEtiquetasEventos?.();
                     window.dispatchEvent(new Event("storage"));
                 }
