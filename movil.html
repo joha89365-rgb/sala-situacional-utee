@@ -3356,6 +3356,124 @@
 })();
 </script>
 <!-- ==================== FIN PARCHE ADITIVO INTEGRAL MÓVIL ↔ PC ==================== -->
+    <script id="uteeEnlaceModeloCentralYExcelPCMovil">
+(function enlazarModeloCentralYExcelInsaragEnMovil() {
+    if (window._uteeEnlaceModeloYExcelActivo) return;
+    window._uteeEnlaceModeloYExcelActivo = true;
+
+    const CLAVE_MODELO = "utee_modelo_central_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const CLAVE_VIGENTES = "utee_eventos_vigentes_v1";
+
+    // 1. Hidratar Modelo Central (KPIs Lesionados/Fallecidos/Damnificados/Infra, REDSALUD, SEN, Familia, Inventario) + Estado Sincronizado desde PC/Nube
+    async function sincronizarModeloCentralConNubePC() {
+        if (window.location.protocol === "file:") return;
+        try {
+            const r = await fetch("/api/modelo-central-utee", { cache: "no-store" });
+            if (r.ok) {
+                const d = await r.json().catch(() => ({}));
+                if (d && d.ok && d.modelo && typeof d.modelo === "object") {
+                    localStorage.setItem(CLAVE_MODELO, JSON.stringify(d.modelo));
+                    const incs = Array.isArray(d.modelo.incidentes) ? d.modelo.incidentes : [];
+                    const tot = incs.reduce((a, x) => {
+                        a.l += Number(x?.lesionados || 0);
+                        a.f += Number(x?.fallecidos || 0);
+                        a.d += Number(x?.damnificados || 0);
+                        a.i += Number(x?.infraestructuras || 0);
+                        return a;
+                    }, { l: 0, f: 0, d: 0, i: 0 });
+                    const setT = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+                    setT("kpiLesionados", tot.l);
+                    setT("kpiFallecidos", tot.f);
+                    setT("kpiDamnificados", tot.d);
+                    setT("kpiInfra", tot.i);
+                }
+            }
+        } catch (_) {}
+
+        // Respetar también los eventos eliminados por la Creadora en PC (/api/estado-sincronizado-utee)
+        try {
+            const r2 = await fetch("/api/estado-sincronizado-utee", { cache: "no-store" });
+            if (r2.ok) {
+                const d2 = await r2.json().catch(() => ({}));
+                const borrados = new Set(Array.isArray(d2.eventos_eliminados) ? d2.eventos_eliminados : []);
+                if (borrados.size > 0) {
+                    [CLAVE_VIGENTES, CLAVE_COMPENDIO].forEach(k => {
+                        try {
+                            const arr = JSON.parse(localStorage.getItem(k) || "[]") || [];
+                            const filtrado = arr.filter(e => {
+                                const idKey = `id:${String(e?.id || e?.idUnico || "").toLowerCase()}`;
+                                const parKey = `par:${String(e?.titulo || "").trim().toLowerCase()}|${String(e?.ubicacion || "").trim().toLowerCase()}`;
+                                return !borrados.has(idKey) && !borrados.has(parKey);
+                            });
+                            localStorage.setItem(k, JSON.stringify(filtrado));
+                        } catch (_) {}
+                    });
+                }
+            }
+        } catch (_) {}
+    }
+
+    // 2. Botones de Descarga y Envío a Telegram del Excel (.xlsx) INSARAG con Gráficas (idéntico a PC)
+    function agregarBotonesExcelEnCompendioMovil() {
+        const boxStats = document.getElementById("contenedorEstadisticasCompendioPC");
+        if (!boxStats || document.getElementById("barraExcelCompendioMovilPC")) return;
+
+        const barra = document.createElement("div");
+        barra.id = "barraExcelCompendioMovilPC";
+        barra.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;";
+        barra.innerHTML = `
+            <button type="button" class="btn-mini" style="padding:9px 8px;background:rgba(0,230,118,0.15);border-color:#00e676;color:#00e676;font-weight:800;" onclick="window.descargarCompendioXlsxMovil()">
+                <i class="fas fa-file-excel"></i> Descargar .XLSX
+            </button>
+            <button type="button" class="btn-mini" style="padding:9px 8px;background:rgba(0,168,255,0.18);border-color:#38bdf8;color:#7dd3fc;font-weight:800;" onclick="window.enviarCompendioXlsxTelegramMovil()">
+                <i class="fab fa-telegram-plane"></i> Excel a Telegram
+            </button>
+        `;
+        boxStats.insertBefore(barra, boxStats.firstChild);
+    }
+
+    function obtenerPeriodoYAmbitoExcel() {
+        const fPer = document.getElementById("filtroCompPeriodoPC")?.value || "30D";
+        const periodo = fPer === "7D" ? "semanal" : (fPer === "TODOS" ? "anual" : "mensual");
+        const fAmb = document.getElementById("filtroCompAmbitoPC")?.value || "TODOS";
+        const ambito = fAmb === "Nacional" ? "NACIONAL" : (fAmb === "Internacional" ? "INTERNACIONAL" : "TODOS");
+        return { periodo, ambito };
+    }
+
+    window.descargarCompendioXlsxMovil = function() {
+        const { periodo, ambito } = obtenerPeriodoYAmbitoExcel();
+        window.open(`/api/compendio-descargar-xlsx?periodo=${encodeURIComponent(periodo)}&ambito=${encodeURIComponent(ambito)}`, "_blank");
+    };
+
+    window.enviarCompendioXlsxTelegramMovil = async function() {
+        const { periodo, ambito } = obtenerPeriodoYAmbitoExcel();
+        try {
+            window._permitirEnvioManualTg = true;
+            const r = await fetch(`/api/compendio-telegram-archivo?periodo=${encodeURIComponent(periodo)}&ambito=${encodeURIComponent(ambito)}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ periodo, ambito })
+            });
+            const d = await r.json().catch(() => ({}));
+            alert(d.telegram_ok ? `✅ ${d.mensaje || "Compendio Excel enviado a Telegram."}` : `⚠️ ${d.error || "No autorizado o verifique sesión."}`);
+        } catch (e) {
+            alert("Error al enviar Excel: " + e.message);
+        } finally {
+            window._permitirEnvioManualTg = false;
+        }
+    };
+
+    setTimeout(() => {
+        sincronizarModeloCentralConNubePC();
+        agregarBotonesExcelEnCompendioMovil();
+    }, 1200);
+    setInterval(() => {
+        sincronizarModeloCentralConNubePC();
+        agregarBotonesExcelEnCompendioMovil();
+    }, 25000);
+})();
+</script>
 </body>
 </html>
 
