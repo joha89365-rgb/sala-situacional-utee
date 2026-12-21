@@ -5360,5 +5360,1173 @@
 })();
 </script>
 <!-- ==================== FIN MÓDULO ADITIVO FINAL UTEE MÓVIL ==================== -->
+    <!-- ==================== AJUSTE ADITIVO: QUITAR TARJETA SEN DEL DASHBOARD (DEJAR EN MENÚ) Y SALA MÓVIL SIN SUPLANTAR GUARDIA DE PC ==================== -->
+<style id="uteeQuitarTarjetaSenDashboardMovil">
+    /* Oculta únicamente la tarjeta de Subestaciones SEN del grid principal, manteniendo intacto #menuSen en el panel del menú */
+    #etiquetasEventosGrid .event-tag-card[onclick*="cambiarVista('sen')"] {
+        display: none !important;
+    }
+</style>
+
+<script id="uteeSalaMovilSinReemplazarGuardiaPC">
+(function protegerGuardiaSalaPCDesdeMovil() {
+    if (window._uteeSalaMovilNoGuardiaActivo) return;
+    window._uteeSalaMovilNoGuardiaActivo = true;
+
+    const CLAVE_SESION_SS = "utee_sesion_activa_v4";
+    const CLAVE_SESION_LS = "utee_sesion_persistente_movil_v4";
+
+    function obtenerSesionMovil() {
+        try {
+            return JSON.parse(sessionStorage.getItem(CLAVE_SESION_SS) || localStorage.getItem(CLAVE_SESION_LS) || "null");
+        } catch (_) { return null; }
+    }
+
+    function aplicarModoObservadorSalaEnMovil() {
+        // 1. Garantizar que la tarjeta SEN del dashboard esté oculta y la opción del menú lateral siga activa
+        document.querySelectorAll("#etiquetasEventosGrid .event-tag-card").forEach(card => {
+            if (card.textContent.includes("SUBESTACIONES SEN")) {
+                card.style.display = "none";
+            }
+        });
+        const menuSen = document.getElementById("menuSen");
+        if (menuSen) menuSen.style.display = "";
+
+        // 2. Si el usuario en móvil es sala_situacional, NO es el efectivo de guardia (solo el de PC lo es)
+        const ses = obtenerSesionMovil();
+        if (!ses) return;
+        const esSalaMovil = String(ses.usuario || "").toLowerCase() === "sala_situacional" ||
+                            String(ses.rolReal || "").toLowerCase() === "sala_situacional";
+
+        if (esSalaMovil) {
+            // En móvil no puede ejecutar Relevo 09:00 de la estación PC
+            const btnRelevo = document.getElementById("btnRelevoGuardiaManualMovil");
+            if (btnRelevo) btnRelevo.style.display = "none";
+
+            const badge = document.getElementById("badgeRolUI");
+            if (badge) badge.textContent = "SALA SITUACIONAL (CONSULTA MÓVIL)";
+        }
+    }
+
+    // Marcar toda petición de login o pulso desde movil.html con origen_cliente = "movil"
+    const _fetchOrig = window.fetch;
+    window.fetch = async function(url, opts = {}) {
+        const urlStr = typeof url === "string" ? url : String(url?.url || "");
+        if (urlStr.includes("/api/repliegue/sesiones/login") || urlStr.includes("/api/repliegue/sesiones/pulso")) {
+            try {
+                const bodyObj = opts?.body ? JSON.parse(opts.body) : {};
+                bodyObj.origen_cliente = "movil";
+                bodyObj.es_guardia_oficial_pc = false;
+                if (!String(bodyObj.dispositivo_id || "").toUpperCase().startsWith("MOV-")) {
+                    bodyObj.dispositivo_id = "MOV-" + String(bodyObj.dispositivo_id || "TLF");
+                }
+                opts = Object.assign({}, opts, { body: JSON.stringify(bodyObj) });
+            } catch (_) {}
+        }
+        // Bloquear cualquier intento accidental desde móvil de sobreescribir /api/guardia-sala-registrar
+        if (urlStr.includes("/api/guardia-sala-registrar")) {
+            return new Response(JSON.stringify({ ok: true, omitido_desde_movil: true }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" }
+            });
+        }
+        return _fetchOrig.call(this, url, opts);
+    };
+
+    setTimeout(aplicarModoObservadorSalaEnMovil, 400);
+    setInterval(aplicarModoObservadorSalaEnMovil, 3000);
+})();
+</script>
+<!-- ==================== FIN AJUSTE ADITIVO SEN + GUARDIA PC ==================== -->
+ <!-- ==================== ESPEJO EXACTO PC = MÓVIL + TELEGRAM EXCLUSIVO USAR/REDI EN TLF + VOZ/BANNER + FORMULARIO OFICIAL PC ==================== -->
+<style id="uteeEstiloFormularioFotoPCMovil">
+    #viewReporte .utee-card-form-pc {
+        background: #0b1326;
+        border: 1px solid #1d355e;
+        border-radius: 12px;
+        padding: 13px;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
+    }
+    .utee-titulo-form-pc {
+        font-size: 0.76rem;
+        font-weight: 900;
+        color: #f8fafc;
+        letter-spacing: 0.3px;
+        padding-bottom: 9px;
+        margin-bottom: 11px;
+        border-bottom: 1px solid #1e3a5f;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        text-transform: uppercase;
+    }
+    .utee-lbl-pc {
+        display: block;
+        font-size: 0.63rem;
+        font-weight: 800;
+        color: #cbd5e1;
+        margin-bottom: 4px;
+        letter-spacing: 0.25px;
+        text-transform: uppercase;
+    }
+    .utee-lbl-amarillo-insarag {
+        display: block;
+        font-size: 0.63rem;
+        font-weight: 800;
+        color: #facc15;
+        margin-bottom: 4px;
+        line-height: 1.25;
+    }
+    .utee-lbl-rojo-insarag {
+        display: block;
+        font-size: 0.63rem;
+        font-weight: 800;
+        color: #f87171;
+        margin-bottom: 4px;
+        line-height: 1.25;
+    }
+    .utee-inp-pc {
+        width: 100%;
+        min-height: 39px;
+        padding: 7px 10px;
+        background: #070d1c !important;
+        border: 1px solid #26406e !important;
+        border-radius: 7px !important;
+        color: #ffffff !important;
+        font-size: 0.8rem !important;
+        margin-bottom: 9px !important;
+    }
+    .utee-inp-pc:focus {
+        outline: none;
+        border-color: #00d2ff !important;
+        box-shadow: 0 0 0 2px rgba(0, 210, 255, 0.18);
+    }
+    .utee-row-2-pc {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 9px;
+    }
+    .utee-row-3-coords-pc {
+        display: grid;
+        grid-template-columns: 1fr 1fr 0.8fr;
+        gap: 7px;
+    }
+    .utee-btn-emitir-turquesa {
+        width: 100%;
+        min-height: 44px;
+        margin-top: 8px;
+        background: linear-gradient(90deg, #00c6ff 0%, #00e5ff 50%, #00bcd4 100%) !important;
+        color: #041322 !important;
+        font-weight: 900 !important;
+        font-size: 0.84rem !important;
+        border: none !important;
+        border-radius: 8px !important;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        box-shadow: 0 4px 16px rgba(0, 229, 255, 0.32);
+    }
+    .utee-file-box-pc {
+        background: #070d1c;
+        border: 1px solid #26406e;
+        border-radius: 7px;
+        padding: 7px 9px;
+        margin-bottom: 8px;
+    }
+    .utee-file-box-pc input[type="file"] {
+        font-size: 0.74rem;
+        color: #cbd5e1;
+        margin: 0;
+        padding: 0;
+        min-height: auto;
+        border: none;
+        background: transparent;
+    }
+</style>
+
+<script id="uteeEspejoExactoPCYTelegramUsarRedi">
+(function activarEspejoExactoPCYReglaTelegramUsarRedi() {
+    if (window._uteeEspejoExactoPCMovilActivo) return;
+    window._uteeEspejoExactoPCMovilActivo = true;
+
+    const CLAVE_SESION_SS = "utee_sesion_activa_v4";
+    const CLAVE_SESION_LS = "utee_sesion_persistente_movil_v4";
+    const CLAVE_VOZ_PREF  = "utee_mov_voz_habilitada_unica";
+    const CLAVE_VIGENTES  = "utee_eventos_vigentes_v1";
+    const CLAVE_COMPENDIO = "utee_compendio_historico_permanente_v2";
+    const CLAVE_MODELO    = "utee_modelo_central_v1";
+    const CLAVE_HUELLAS_ALERTADAS_MOV = "utee_mov_alertas_mostradas_v6";
+
+    // Misma autolimpieza escalonada exacta de la PC
+    const TTL_MAPA_HORAS = { "ROJA": 72, "NARANJA": 24, "AMARILLA": 12 };
+
+    let inicioEscuchaMs = Date.now();
+    let vozHabilitada = localStorage.getItem(CLAVE_VOZ_PREF) === "1";
+
+    // Bandera de seguridad: SOLO se enciende durante el clic manual de Emitir Reporte de Operador USAR o REDI
+    let _tokenAutorizadoTgUsarRedi = false;
+
+    // Capturar el fetch nativo real del navegador (saltándose bloqueos intermedios previos)
+    const _fetchNativo = window.fetch.bind(window);
+    const _iframeFetch = (() => {
+        try {
+            const ifr = document.createElement("iframe");
+            ifr.style.display = "none";
+            document.documentElement.appendChild(ifr);
+            const fn = ifr.contentWindow?.fetch?.bind(window);
+            return fn || _fetchNativo;
+        } catch (_) {
+            return _fetchNativo;
+        }
+    })();
+
+    function enviarPeticionDirectaConToken(url, opts = {}) {
+        const token = sessionStorage.getItem("UTEE_SESSION_TOKEN") || localStorage.getItem("UTEE_SESSION_TOKEN_PERSIST_MOVIL") || "";
+        const headers = Object.assign({}, opts.headers || {});
+        if (token && String(url).startsWith("/api/")) {
+            headers["X-UTEE-Token"] = token;
+        }
+        return _iframeFetch(url, Object.assign({}, opts, { headers }));
+    }
+
+    function obtenerSesion() {
+        try {
+            return JSON.parse(sessionStorage.getItem(CLAVE_SESION_SS) || localStorage.getItem(CLAVE_SESION_LS) || "null");
+        } catch (_) { return null; }
+    }
+
+    function esPerfilUsarORedi(ses) {
+        if (!ses) return false;
+        const u = String(ses.usuario || "").toLowerCase();
+        const r = String(ses.rolReal || "").toLowerCase();
+        return u === "operador_usar" || u === "usar_terreno" || r === "usar_terreno" || r === "redi" || u.startsWith("redi_");
+    }
+
+    function leerArr(k) {
+        try { const a = JSON.parse(localStorage.getItem(k) || "[]"); return Array.isArray(a) ? a : []; }
+        catch (_) { return []; }
+    }
+
+    // =========================================================================
+    // 1. INTERCEPTOR RAÍZ DE RED:
+    //    A) Bloquea consultas directas del móvil a earthquake.usgs.gov para NO meter eventos distintos a los de la PC.
+    //    B) En /api/alerta-telegram: SOLO deja pasar emisiones manuales de Operador USAR o REDI.
+    // =========================================================================
+    window.fetch = async function(url, opts = {}) {
+        const urlStr = typeof url === "string" ? url : String(url?.url || "");
+
+        // Evitar que scripts antiguos del móvil traigan sismos directos de USGS por fuera del servidor de la PC
+        if (urlStr.includes("earthquake.usgs.gov")) {
+            return new Response(JSON.stringify({ type: "FeatureCollection", features: [] }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" }
+            });
+        }
+
+        // Control estricto de Telegram desde el teléfono: EXCLUSIVO para carga manual de REDI y Operador USAR
+        if (urlStr.includes("/api/alerta-telegram")) {
+            const ses = obtenerSesion();
+            if (_tokenAutorizadoTgUsarRedi && esPerfilUsarORedi(ses)) {
+                return enviarPeticionDirectaConToken(url, opts);
+            }
+            return new Response(JSON.stringify({
+                ok: true,
+                telegram_ok: true,
+                omitido_movil_solo_usar_redi: true
+            }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+
+        // Conservar marca móvil en login/pulso para no suplantar al Guardia de Sala en PC
+        if (urlStr.includes("/api/repliegue/sesiones/login") || urlStr.includes("/api/repliegue/sesiones/pulso")) {
+            try {
+                const bodyObj = opts?.body ? JSON.parse(opts.body) : {};
+                bodyObj.origen_cliente = "movil";
+                bodyObj.es_guardia_oficial_pc = false;
+                if (!String(bodyObj.dispositivo_id || "").toUpperCase().startsWith("MOV-")) {
+                    bodyObj.dispositivo_id = "MOV-" + String(bodyObj.dispositivo_id || "TLF");
+                }
+                opts = Object.assign({}, opts, { body: JSON.stringify(bodyObj) });
+            } catch (_) {}
+        }
+
+        if (urlStr.includes("/api/guardia-sala-registrar")) {
+            return new Response(JSON.stringify({ ok: true, omitido_desde_movil: true }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" }
+            });
+        }
+
+        return enviarPeticionDirectaConToken(url, opts);
+    };
+
+    // =========================================================================
+    // 2. SINCRONIZACIÓN ESPEJO 1:1 CON LA PC (BITÁCORA, CONTADORES Y MAPA IDÉNTICOS)
+    // =========================================================================
+    const COORDS_REFERENCIA_VE_Y_EXT = {
+        "caracas": [10.4806, -66.9036], "distrito capital": [10.4806, -66.9036], "miranda": [10.3445, -67.0433],
+        "la guaira": [10.6000, -66.9330], "aragua": [10.2469, -67.5958], "maracay": [10.2469, -67.5958],
+        "palo negro": [10.1750, -67.5520], "carabobo": [10.1620, -68.0077], "valencia": [10.1620, -68.0077],
+        "yaracuy": [10.3399, -68.7425], "lara": [10.0739, -69.3228], "falcón": [11.4045, -69.6734],
+        "falcon": [11.4045, -69.6734], "zulia": [10.6545, -71.6406], "maracaibo": [10.6545, -71.6406],
+        "táchira": [7.7769, -72.2250], "tachira": [7.7769, -72.2250], "mérida": [8.5897, -71.1561],
+        "merida": [8.5897, -71.1561], "trujillo": [9.3658, -70.4369], "barinas": [8.6226, -70.2075],
+        "portuguesa": [9.0418, -69.7421], "cojedes": [9.6612, -68.5827], "guárico": [8.9242, -67.4293],
+        "guarico": [8.9242, -67.4293], "apure": [7.8878, -67.4724], "anzoátegui": [10.1363, -64.6862],
+        "anzoategui": [10.1363, -64.6862], "monagas": [9.7500, -63.1800], "sucre": [10.4539, -64.1825],
+        "cumaná": [10.4539, -64.1825], "carúpano": [10.6678, -63.2489], "güiria": [10.5750, -62.2970],
+        "irapa": [10.5700, -62.5800], "nueva esparta": [10.9577, -63.8491], "bolívar": [8.1222, -63.5497],
+        "bolivar": [8.1222, -63.5497], "amazonas": [5.6639, -67.6236], "delta amacuro": [9.0622, -62.0510],
+        "venezuela": [7.8000, -66.5000], "colombia": [4.5709, -74.2973], "brasil": [-15.7939, -47.8828],
+        "perú": [-12.0464, -77.0428], "peru": [-12.0464, -77.0428], "ecuador": [-0.1807, -78.4678],
+        "chile": [-33.4489, -70.6693], "méxico": [19.4326, -99.1332], "estados unidos": [38.9072, -77.0369],
+        "japón": [36.2048, 138.2529], "indonesia": [-2.5489, 118.0149], "filipinas": [12.8797, 121.7740]
+    };
+
+    function canonCategoriaExactaPC(ev) {
+        const t = `${ev?.categoria || ""} ${ev?.tipo || ""} ${ev?.titulo || ""} ${ev?.fuente || ""}`.toUpperCase();
+        if (t.includes("EPIDEM") || t.includes("BROTE") || t.includes("OMS") || t.includes("OPS") || t.includes("WHO") || t.includes("PAHO") || t.includes("DENGUE") || t.includes("MPOX")) return "EPIDEMIOLOGÍA";
+        if (t.includes("TERREMOTO")) return "TERREMOTO";
+        if (t.includes("SISMO")) return "SISMO";
+        if (t.includes("TSUNAMI")) return "TSUNAMI";
+        if (t.includes("INUND")) return "INUNDACIÓN";
+        if (t.includes("DESLIZ") || t.includes("DERRUMBE")) return "DESLIZAMIENTO";
+        if (t.includes("INCEND") || t.includes("FIRE")) return "INCENDIO";
+        if (t.includes("VOLC")) return "VOLCÁN";
+        if (t.includes("CLIMA") || t.includes("NIÑO")) return "CLIMA / EL NIÑO";
+        return "ONDAS / VAGUADAS";
+    }
+
+    function obtenerCoordsExactasPC(ev) {
+        const la = Number(ev?.lat), lo = Number(ev?.lon);
+        if (Number.isFinite(la) && Number.isFinite(lo) && (la !== 0 || lo !== 0) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) {
+            return [la, lo];
+        }
+        const m = String(ev?.coordenadas || ev?.ubicacion || "").match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+        if (m) return [Number(m[1]), Number(m[2])];
+        const low = `${ev?.ubicacion || ""} ${ev?.titulo || ""}`.toLowerCase();
+        for (const [k, par] of Object.entries(COORDS_REFERENCIA_VE_Y_EXT)) {
+            if (low.includes(k)) return par;
+        }
+        return null;
+    }
+
+    function obtenerTsExactoPC(ev) {
+        for (const c of [ev?.timestampMs, ev?.timestamp ? Number(ev.timestamp) * 1000 : 0, ev?.ts, ev?.timeMs, ev?.time]) {
+            const n = Number(c);
+            if (Number.isFinite(n) && n > 946684800000) return n > 1e11 ? n : n * 1000;
+        }
+        const fIso = String(ev?.fechaISO || "").trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(fIso)) {
+            const h = /^\d{2}:\d{2}/.test(String(ev?.hora || "")) ? String(ev.hora).slice(0, 5) : "12:00";
+            const p = Date.parse(`${fIso}T${h}:00-04:00`);
+            if (Number.isFinite(p)) return p;
+        }
+        const fh = String(ev?.fecha_hlv || ev?.hora_hlv || ev?.fechaHoraStr || "").trim();
+        const m = fh.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})[,\s]+(\d{1,2}:\d{2})/);
+        if (m) {
+            const p = Date.parse(`${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}T${m[4].padStart(5, "0")}:00-04:00`);
+            if (Number.isFinite(p)) return p;
+        }
+        return Date.now();
+    }
+
+    // Reemplaza al 100% el caché del móvil con el catálogo oficial del servidor de la PC (sin mezclar basura vieja local)
+    window.forzarEspejoExactoDesdeServidorPC = async function() {
+        if (window.location.protocol === "file:") return;
+        try {
+            const [rEst, rMon, rComp] = await Promise.all([
+                enviarPeticionDirectaConToken("/api/estado-sincronizado-utee", { cache: "no-store" }).catch(() => null),
+                enviarPeticionDirectaConToken("/api/monitoreo-nacional", { cache: "no-store" }).catch(() => null),
+                enviarPeticionDirectaConToken("/api/repliegue/compendio-eventos", { cache: "no-store" }).catch(() => null)
+            ]);
+
+            const dEst  = (rEst && rEst.ok)  ? await rEst.json().catch(() => ({}))  : {};
+            const dMon  = (rMon && rMon.ok)  ? await rMon.json().catch(() => ({}))  : {};
+            const dComp = (rComp && rComp.ok)? await rComp.json().catch(() => ({})) : {};
+
+            const borrados = new Set(Array.isArray(dEst.eventos_eliminados) ? dEst.eventos_eliminados : []);
+
+            // Mismo universo exacto que construye la PC: monitoreo en vivo + compendio central del servidor
+            const fuentesPC = [
+                ...(dMon.sismos || []),
+                ...(dMon.sismos_globalquake || []),
+                ...(dMon.volcanes_discovery || []),
+                ...(dMon.eventos_gdacs || []),
+                ...(dMon.eventos_eonet || []),
+                ...(dMon.eventos_epidemiologicos || []),
+                ...(dMon.eventos_nhc || []),
+                ...(dMon.alertas_hidro_ve || []),
+                ...(dEst.eventos_compendio || []),
+                ...(dComp.eventos || [])
+            ];
+
+            if (!fuentesPC.length) return;
+
+            const mapaMaestro = new Map();
+
+            fuentesPC.forEach(raw => {
+                if (!raw || typeof raw !== "object") return;
+                const idRaw = String(raw.id || raw.idUnico || "").trim();
+                const titRaw = String(raw.titulo || raw.categoria || "").trim();
+                const ubiRaw = String(raw.ubicacion || "").replace(/^📍\s*/, "").trim();
+                if (!titRaw || !ubiRaw) return;
+
+                if (idRaw && borrados.has(`id:${idRaw.toLowerCase()}`)) return;
+                if (borrados.has(`par:${titRaw.toLowerCase()}|${ubiRaw.toLowerCase()}`)) return;
+
+                const par = obtenerCoordsExactasPC(raw);
+                if (!par) return;
+
+                const ts = obtenerTsExactoPC(raw);
+                const cat = canonCategoriaExactaPC(raw);
+                const ambStr = String(raw.ambito || "").toUpperCase();
+                const esNac = ambStr.includes("NACIONAL") || (/\bvenezuela\b/i.test(ubiRaw) && !/^internacional/i.test(ubiRaw));
+
+                const norm = {
+                    id: idRaw || `${cat}_${ts}_${par[0].toFixed(2)}`,
+                    idUnico: idRaw || `${cat}_${ts}_${par[0].toFixed(2)}`,
+                    categoria: cat,
+                    nivel: String(raw.nivel || "AMARILLA").toUpperCase(),
+                    ambito: esNac ? "Nacional" : "Internacional",
+                    titulo: titRaw,
+                    ubicacion: ubiRaw,
+                    coordenadas: `${par[0].toFixed(4)}, ${par[1].toFixed(4)}`,
+                    lat: par[0],
+                    lon: par[1],
+                    magnitud: String(raw.magnitud || "Activo").trim(),
+                    profundidad: String(raw.profundidad || "10.0 km").trim(),
+                    fuente: String(raw.fuente || (esNac ? "FUNVISIS / INAMEH" : "USGS / GDACS")).trim(),
+                    lesionados: Number(raw.lesionados || 0),
+                    fallecidos: Number(raw.fallecidos || raw.fallecidos_id || 0) + Number(raw.fallecidos_nn || 0),
+                    damnificados: Number(raw.damnificados || 0),
+                    infraestructuras: Number(raw.infraestructuras || raw.infraestructura_afectada || 0),
+                    timestampMs: ts,
+                    fechaHoraStr: raw.fechaHoraStr || raw.fecha_hlv || raw.hora_hlv || (new Date(ts).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV")
+                };
+
+                // Deduplicación física idéntica a PC (categoría + coordenada redondeada + bloque de 10 min)
+                const llaveFisica = `${norm.categoria}|${norm.lat.toFixed(1)},${norm.lon.toFixed(1)}|${Math.floor(norm.timestampMs / 600000)}`;
+                const prev = mapaMaestro.get(llaveFisica);
+                if (!prev || norm.timestampMs > prev.timestampMs) {
+                    mapaMaestro.set(llaveFisica, norm);
+                }
+            });
+
+            const espejoExacto = Array.from(mapaMaestro.values())
+                .sort((a, b) => b.timestampMs - a.timestampMs)
+                .slice(0, 600);
+
+            // Sobrescribir completamente localStorage para que NO quede ningún evento fantasma diferente a la PC
+            localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(espejoExacto));
+            localStorage.setItem(CLAVE_COMPENDIO, JSON.stringify(espejoExacto));
+
+            // Actualizar contadores de tarjetas (1M) del Dashboard con esta lista exacta
+            const hace30d = Date.now() - 30 * 24 * 3600 * 1000;
+            const mes = espejoExacto.filter(e => e.timestampMs >= hace30d);
+            const contar = c => mes.filter(e => e.categoria === c).length;
+            const ponerCat = (id, n) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = `${n} ${n === 1 ? "REGISTRO (1M)" : "REGISTROS (1M)"}`;
+            };
+            ponerCat("statusSismo", contar("SISMO"));
+            ponerCat("statusTerremoto", contar("TERREMOTO"));
+            ponerCat("statusTsunami", contar("TSUNAMI"));
+            ponerCat("statusOndas", contar("ONDAS / VAGUADAS"));
+            ponerCat("statusInundacion", contar("INUNDACIÓN"));
+            ponerCat("statusDeslizamiento", contar("DESLIZAMIENTO"));
+            ponerCat("statusIncendio", contar("INCENDIO"));
+            ponerCat("statusVolcan", contar("VOLCÁN"));
+            ponerCat("statusEpidemiologia", contar("EPIDEMIOLOGÍA"));
+
+            const pill = document.getElementById("pillCompendio");
+            if (pill) pill.textContent = String(espejoExacto.length);
+            const syncEl = document.getElementById("syncTimer");
+            if (syncEl) syncEl.textContent = `ESPEJO PC=MÓVIL: ${espejoExacto.length} EV.`;
+
+            // Repintar Mapa con la misma autolimpieza escalonada de la PC y repintar Compendio
+            window.pintarMapaConAutolimpiezaPC?.();
+            window.renderizarCompendioEstadisticoMovil?.();
+            revisarEventosNuevosParaBannerYVoz();
+        } catch (_) {}
+    };
+
+    // =========================================================================
+    // 3. VOZ (ON/OFF CONFERENCIA) + BANNER E ILUMINACIÓN EN PANTALLA
+    // =========================================================================
+    const protoSpeak = (typeof SpeechSynthesis !== "undefined" && SpeechSynthesis.prototype && SpeechSynthesis.prototype.speak)
+        ? SpeechSynthesis.prototype.speak
+        : null;
+
+    if ("speechSynthesis" in window && protoSpeak) {
+        window.speechSynthesis.speak = function(utt) {
+            if (!vozHabilitada || !utt || !utt._okVozUteeMovil) {
+                try { window.speechSynthesis.cancel(); } catch (_) {}
+                return;
+            }
+            return protoSpeak.call(window.speechSynthesis, utt);
+        };
+    }
+
+    function mostrarPanelLocucionConInterruptor() {
+        const estVoz = document.getElementById("estadoVozMovil");
+        const caja = estVoz ? estVoz.closest(".panel-box") : null;
+        if (caja) caja.style.display = "";
+        actualizarEstadoVisualBotonVoz();
+    }
+
+    function actualizarEstadoVisualBotonVoz() {
+        const st = document.getElementById("estadoVozMovil");
+        if (st) {
+            st.textContent = vozHabilitada ? "🔊 VOZ ACTIVA" : "🔇 VOZ OFF (SOLO BANNER)";
+            st.style.color = vozHabilitada ? "var(--accent-green)" : "#fde047";
+        }
+        const bVoz = document.getElementById("btnCtrlVozUnico");
+        if (bVoz) {
+            bVoz.className = "utee-btn-ctrl-op " + (vozHabilitada ? "on-verde" : "on-rojo");
+            bVoz.innerHTML = vozHabilitada
+                ? '<i class="fas fa-volume-up"></i> Voz: ON'
+                : '<i class="fas fa-volume-mute"></i> Voz: OFF';
+        }
+    }
+
+    function hablarAlertaNuevaMovil(frase) {
+        const mt = document.getElementById("mottoVozMovil");
+        if (mt && frase) mt.textContent = `"${frase}"`;
+        if (!vozHabilitada || !protoSpeak || !("speechSynthesis" in window) || !obtenerSesion()) return;
+
+        try {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(frase);
+            u._okVozUteeMovil = true;
+            const voces = window.speechSynthesis.getVoices() || [];
+            const vEs = voces.find(v => /es[-_](VE|MX|CO|US|419|ES)/i.test(v.lang)) || voces.find(v => /^es/i.test(v.lang));
+            if (vEs) u.voice = vEs;
+            u.lang = vEs?.lang || "es-ES";
+            u.rate = 1.0;
+
+            const st = document.getElementById("estadoVozMovil");
+            if (st) { st.textContent = "● NARRANDO"; st.style.color = "var(--accent-yellow)"; }
+            u.onend = actualizarEstadoVisualBotonVoz;
+            u.onerror = actualizarEstadoVisualBotonVoz;
+            protoSpeak.call(window.speechSynthesis, u);
+        } catch (_) {}
+    }
+
+    window.alternarVozMovil = function() {
+        vozHabilitada = !vozHabilitada;
+        localStorage.setItem(CLAVE_VOZ_PREF, vozHabilitada ? "1" : "0");
+        inicioEscuchaMs = Date.now();
+        if (!vozHabilitada) {
+            try { window.speechSynthesis?.cancel(); } catch (_) {}
+        } else {
+            hablarAlertaNuevaMovil("Locución activada para eventos nuevos.");
+        }
+        actualizarEstadoVisualBotonVoz();
+    };
+
+    let timerHaloP = null;
+    let timerBanP = null;
+    window.lanzarAlertaEnPantallaMovil = function(ev) {
+        if (!ev || !obtenerSesion()) return;
+        const niv = String(ev.nivel || "AMARILLA").toUpperCase();
+        const col = niv.includes("ROJ") ? "roja" : (niv.includes("NARAN") ? "naranja" : "amarilla");
+
+        let halo = document.getElementById("uteeHaloPantallaCompleta");
+        if (!halo) {
+            halo = document.createElement("div");
+            halo.id = "uteeHaloPantallaCompleta";
+            document.body.appendChild(halo);
+        }
+        halo.className = `activo-${col}`;
+        if (timerHaloP) clearTimeout(timerHaloP);
+        timerHaloP = setTimeout(() => { halo.className = ""; }, 18000);
+
+        const ban = document.getElementById("uteeBannerAlertaVisual");
+        if (ban) {
+            ban.className = `visible color-${col}`;
+            const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+            setTxt("uteeBanNivelTxt", `🚨 ALERTA ${niv} • ${String(ev.ambito || "NACIONAL").toUpperCase()}`);
+            setTxt("uteeBanHoraTxt", (ev.fechaHoraStr || "").split(", ").pop());
+            setTxt("uteeBanTituloTxt", `${ev.titulo} (${ev.magnitud || "Activo"})`);
+            setTxt("uteeBanUbicTxt", `📍 ${ev.ubicacion} • Fuente: ${ev.fuente || "Sala UTEE"}`);
+            setTxt("uteeBanEstadoAudioTxt", vozHabilitada ? "🔊 Voz + Alerta Luminosa" : "🔇 Silencio • Alerta Visual en Pantalla");
+            const btnIr = document.getElementById("uteeBanIrMapaBtn");
+            if (btnIr) {
+                btnIr.onclick = () => {
+                    window.apagarIluminacionAlertaMovil?.();
+                    window.volarAEventoMovil?.(ev);
+                };
+            }
+            if (timerBanP) clearTimeout(timerBanP);
+            timerBanP = setTimeout(() => ban.classList.remove("visible"), 25000);
+        }
+
+        try { if (navigator.vibrate) navigator.vibrate([200, 90, 200]); } catch (_) {}
+
+        if (vozHabilitada) {
+            hablarAlertaNuevaMovil(`Alerta ${niv}, ${ev.ambito}: ${ev.titulo} en ${ev.ubicacion}. Segundos para actuar, vidas para salvar.`);
+        } else {
+            const mt = document.getElementById("mottoVozMovil");
+            if (mt) mt.textContent = `🔔 [Alerta Visual ${niv}] ${ev.titulo} — ${ev.ubicacion}`;
+        }
+    };
+
+    const huellasMostradas = (() => {
+        try { return new Set(JSON.parse(localStorage.getItem(CLAVE_HUELLAS_ALERTADAS_MOV) || "[]") || []); }
+        catch (_) { return new Set(); }
+    })();
+    let selladoInicialHecho = false;
+
+    function revisarEventosNuevosParaBannerYVoz() {
+        const lista = leerArr(CLAVE_VIGENTES);
+        if (!selladoInicialHecho) {
+            lista.forEach(e => {
+                if (e) huellasMostradas.add(String(e.id || e.idUnico || `${e.titulo}|${e.ubicacion}`));
+            });
+            selladoInicialHecho = true;
+            try { localStorage.setItem(CLAVE_HUELLAS_ALERTADAS_MOV, JSON.stringify(Array.from(huellasMostradas).slice(-700))); } catch (_) {}
+            return;
+        }
+
+        for (const ev of lista.slice(0, 15)) {
+            if (!ev) continue;
+            const k = String(ev.id || ev.idUnico || `${ev.titulo}|${ev.ubicacion}`);
+            if (huellasMostradas.has(k)) continue;
+            huellasMostradas.add(k);
+            try { localStorage.setItem(CLAVE_HUELLAS_ALERTADAS_MOV, JSON.stringify(Array.from(huellasMostradas).slice(-700))); } catch (_) {}
+
+            const ts = Number(ev.timestampMs || 0);
+            const edadMs = Date.now() - ts;
+            if (ts >= (inicioEscuchaMs - 45000) && edadMs <= 15 * 60 * 1000) {
+                window.lanzarAlertaEnPantallaMovil(ev);
+                break;
+            }
+        }
+    }
+
+    // =========================================================================
+    // 4. FORMULARIO DE CARGA DE REPORTES IDÉNTICO A LA CAPTURA DE PC
+    //    + ENVÍO A TELEGRAM HABILITADO ÚNICAMENTE PARA REDI Y OPERADOR USAR
+    // =========================================================================
+    const DIVISION_TERRITORIAL_VE = {
+        "Amazonas": { ciudades: ["Puerto Ayacucho", "San Fernando de Atabapo", "La Esmeralda"], municipios: { "Atures": ["Fernando Girón Tovar", "Luis Alberto Gómez", "Parhueña", "Platanillal"], "Autana": ["Samariapo", "Sipapo", "Munduapo"], "Alto Orinoco": ["La Esmeralda", "Huachamacare"] } },
+        "Anzoátegui": { ciudades: ["Barcelona", "Puerto La Cruz", "Lechería", "El Tigre", "Anaco", "Guanta"], municipios: { "Simón Bolívar": ["El Carmen", "San Cristóbal", "Bergantín", "Naricual"], "Juan Antonio Sotillo": ["Puerto La Cruz", "Pozuelos"], "Diego Bautista Urbaneja": ["Lechería", "El Morro"], "Simón Rodríguez": ["Edmundo Barrios", "Miguel Otero Silva"], "Anaco": ["Anaco", "San Joaquín"], "Guanta": ["Guanta", "Chorrerón"] } },
+        "Apure": { ciudades: ["San Fernando de Apure", "Guasdualito", "Achaguas", "Biruaca"], municipios: { "San Fernando": ["San Fernando", "El Recreo", "Peñalver"], "Páez": ["Guasdualito", "Aramendi", "El Amparo"], "Achaguas": ["Achaguas", "Apurito"], "Biruaca": ["Biruaca"] } },
+        "Aragua": { ciudades: ["Maracay", "Palo Negro", "Turmero", "La Victoria", "Cagua", "El Limón", "Villa de Cura", "Colonia Tovar"], municipios: { "Girardot": ["Las Delicias", "Madre María de San José", "Joaquín Crespo", "Pedro José Ovalles", "José Casanova Godoy", "Andrés Eloy Blanco", "Los Tacarigua", "Choroní"], "Libertador": ["Palo Negro", "San Martín de Porres"], "Santiago Mariño": ["Turmero", "Samán de Güere", "Alfredo Pacheco Miranda", "Chuao"], "José Félix Ribas": ["Juan Vicente Bolívar y Ponte (La Victoria)", "Castor Nieves Ríos", "Las Guacamayas", "Zuata"], "Sucre": ["Cagua", "Bella Vista"], "Mario Briceño Iragorry": ["El Limón", "Caña de Azúcar"], "Zamora": ["Villa de Cura", "Magdaleno", "San Francisco de Asís"], "Francisco Linares Alcántara": ["Santa Rita", "Francisco de Miranda", "Monseñor Feliciano González"] } },
+        "Barinas": { ciudades: ["Barinas", "Socopó", "Santa Bárbara", "Barinitas"], municipios: { "Barinas": ["Barinas", "Alto Barinas", "Corazón de Jesús", "Rómulo Betancourt"], "Antonio José de Sucre": ["Ticoporo (Socopó)", "Andrés Bello"], "Bolívar": ["Barinitas", "Altamira de Cáceres"] } },
+        "Bolívar": { ciudades: ["Ciudad Bolívar", "Ciudad Guayana (Puerto Ordaz / San Félix)", "Upata", "Santa Elena de Uairén", "El Callao"], municipios: { "Angostura del Orinoco": ["Catedral", "Agua Salada", "La Sabanita", "Vista Hermosa"], "Caroní": ["Cachamay", "Chirica", "Dalla Costa", "Once de Abril", "Simón Bolívar", "Unare", "Universidad", "Vista al Sol"], "Piar": ["Upata", "Andrés Eloy Blanco"], "Gran Sabana": ["Santa Elena de Uairén", "Ikabarú"] } },
+        "Carabobo": { ciudades: ["Valencia", "Puerto Cabello", "Naguanagua", "San Diego", "Guacara", "Tocuyito", "Mariara"], municipios: { "Valencia": ["San José", "Candelaria", "Catedral", "El Socorro", "Miguel Peña", "Rafael Urdaneta", "Santa Rosa"], "Puerto Cabello": ["Fraternidad", "Goaigoaza", "Juan José Flores", "Bartolomé Salom", "Borburata"], "Naguanagua": ["Naguanagua"], "San Diego": ["San Diego"], "Guacara": ["Guacara", "Ciudad Alianza", "Yagua"], "Libertador": ["Tocuyito", "Independencia"], "Los Guayos": ["Los Guayos"] } },
+        "Cojedes": { ciudades: ["San Carlos", "Tinaquillo", "Tinaco"], municipios: { "Ezequiel Zamora": ["San Carlos de Austria", "Juan Ángel Bravo"], "Tinaquillo": ["Tinaquillo"], "Tinaco": ["José Laurencio Silva"] } },
+        "Delta Amacuro": { ciudades: ["Tucupita", "Pedernales", "Curiapo"], municipios: { "Tucupita": ["San José", "José Vidal Marcano", "Leonardo Ruiz Pineda"], "Pedernales": ["Pedernales"], "Antonio Díaz": ["Curiapo"] } },
+        "Distrito Capital": { ciudades: ["Caracas"], municipios: { "Libertador": ["Altagracia", "Antímano", "Candelaria", "Caricuao", "Catedral", "Coche", "El Junquito", "El Paraíso", "El Recreo", "El Valle", "La Pastora", "La Vega", "Macarao", "San Agustín", "San Bernardino", "San José", "San Juan", "San Pedro", "Santa Rosalía", "Santa Teresa", "Sucre (Catia)", "23 de Enero"] } },
+        "Falcón": { ciudades: ["Coro", "Punto Fijo", "Tucacas", "Chichiriviche", "Dabajuro"], municipios: { "Miranda": ["San Antonio", "San Gabriel", "Santa Ana"], "Carirubana": ["Carirubana", "Norte", "Punta Cardón", "Santa Ana"], "Silva": ["Tucacas", "Boca de Aroa"], "Monseñor Iturriza": ["Chichiriviche", "Tocuyo de la Costa"] } },
+        "Guárico": { ciudades: ["San Juan de los Morros", "Calabozo", "Valle de la Pascua", "Zaraza", "Altagracia de Orituco"], municipios: { "Juan Germán Roscio": ["San Juan de los Morros", "Cantagallo", "Parapara"], "Francisco de Miranda": ["Calabozo", "El Calvario", "El Rastro"], "Leonardo Infante": ["Valle de la Pascua", "Espino"], "Pedro Zaraza": ["Zaraza"] } },
+        "La Guaira": { ciudades: ["La Guaira", "Catia La Mar", "Maiquetía", "Caraballeda", "Macuto", "Naiguatá"], municipios: { "Vargas": ["La Guaira", "Catia La Mar", "Maiquetía", "Caraballeda", "Macuto", "Naiguatá", "Carlos Soublette", "Urimare", "Carayaca", "El Junko", "Caruao"] } },
+        "Lara": { ciudades: ["Barquisimeto", "Cabudare", "Carora", "El Tocuyo", "Quíbor"], municipios: { "Iribarren": ["Catedral", "Concepción", "El Cují", "Juan de Villegas", "Santa Rosa", "Tamaca", "Unión"], "Palavecino": ["Cabudare", "José Gregorio Bastidas", "Agua Viva"], "Torres": ["Trinidad Samuel (Carora)"], "Morán": ["Bolívar (El Tocuyo)"], "Jiménez": ["Juan Bautista Rodríguez (Quíbor)"] } },
+        "Mérida": { ciudades: ["Mérida", "El Vigía", "Ejido", "Tovar", "Mucuchíes"], municipios: { "Libertador": ["Antonio Spinetti Dini", "Arias", "Caracciolo Parra Pérez", "Domingo Peña", "El Llano", "Gonzalo Picón Febres", "Jacinto Plaza", "Juan Rodríguez Suárez", "Lasso de la Vega", "Mariano Picón Salas", "Milla", "Osuna Rodríguez", "Sagrario"], "Alberto Adriani": ["Presidente Betancourt", "Presidente Páez", "Pulido Méndez"], "Campo Elías": ["Matriz", "Montalbán", "Fernández Peña"] } },
+        "Miranda": { ciudades: ["Los Teques", "Petare", "Guarenas", "Guatire", "Charallave", "Higuerote", "Baruta", "Chacao", "Ocumare del Tuy"], municipios: { "Guaicaipuro": ["Los Teques", "San Antonio de los Altos", "Carrizal", "Paracotos", "Tácata"], "Sucre": ["Petare", "Leoncio Martínez", "Caucagüita", "Filas de Mariche", "La Dolorita"], "Baruta": ["Nuestra Señora del Rosario de Baruta", "El Cafetal", "Las Minas"], "Chacao": ["Chacao"], "El Hatillo": ["Santa Rosalía de Palermo"], "Plaza": ["Guarenas"], "Zamora": ["Guatire", "Bolívar"], "Cristóbal Rojas": ["Charallave", "Las Brisas"], "Brión": ["Higuerote", "Curiepe", "Tacarigua"] } },
+        "Monagas": { ciudades: ["Maturín", "Punta de Mata", "Caripito", "Caripe"], municipios: { "Maturín": ["Alto de los Godos", "Boquerón", "Las Cocuizas", "San Simón", "Santa Cruz", "La Pica"], "Ezequiel Zamora": ["Punta de Mata", "El Tejero"], "Bolívar": ["Caripito"], "Caripe": ["Caripe", "El Guácharo"] } },
+        "Nueva Esparta": { ciudades: ["Porlamar", "La Asunción", "Pampatar", "Juan Griego", "Punta de Piedras"], municipios: { "Mariño": ["Porlamar"], "Arismendi": ["La Asunción"], "Maneiro": ["Pampatar", "Aguirre"], "Marcano": ["Juan Griego", "Adrián"], "Tubores": ["Punta de Piedras", "Los Barales"] } },
+        "Portuguesa": { ciudades: ["Guanare", "Acarigua", "Araure", "Biscucuy", "Villa Bruzual"], municipios: { "Guanare": ["Guanare", "Córdoba", "San José de la Montaña"], "Páez": ["Acarigua", "Payara", "Pimpinela"], "Araure": ["Araure", "Río Acarigua"], "Sucre": ["Biscucuy"] } },
+        "Sucre": { ciudades: ["Cumaná", "Carúpano", "Güiria", "Cumanacoa", "Cariaco", "Río Caribe", "Araya", "Irapa"], municipios: { "Sucre": ["Altagracia", "Ayacucho", "Santa Inés", "Valentín Valiente", "San Juan", "Raúl Leoni", "Gran Mariscal"], "Bermúdez": ["Santa Catalina", "Santa Rosa", "Santa Teresa", "Bolívar", "Macarapana"], "Valdez": ["Güiria", "Bideau", "Cristóbal Colón", "Punta de Piedras"], "Montes": ["Cumanacoa", "Arenas", "Aricagua", "Cocollar", "San Fernando", "San Lorenzo"], "Ribero": ["Cariaco", "Catuaro", "Rendón", "Santa Cruz", "Santa María"], "Arismendi": ["Río Caribe", "Antonio José de Sucre", "El Morro de Puerto Santo", "Puerto Santo", "San Juan de las Galdonas"], "Cruz Salmerón Acosta": ["Araya", "Chacopata", "Manicuare"], "Mariño": ["Irapa", "Campo Claro", "Marabal", "San Antonio de Irapa", "Soro"] } },
+        "Táchira": { ciudades: ["San Cristóbal", "Táriba", "San Antonio del Táchira", "Rubio", "La Grita", "La Fría", "Ureña"], municipios: { "San Cristóbal": ["La Concordia", "Pedro María Morantes", "San Juan Bautista", "San Sebastián"], "Cárdenas": ["Táriba", "Amenodoro Rangel Lamús"], "Bolívar": ["San Antonio del Táchira", "Palotal"], "Junín": ["Rubio", "Bramón"], "Pedro María Ureña": ["Ureña", "Nueva Arcadia"] } },
+        "Trujillo": { ciudades: ["Trujillo", "Valera", "Boconó", "Sabana de Mendoza"], municipios: { "Trujillo": ["Cristóbal Mendoza", "Chiquinquirá", "Matriz", "Monseñor Carrillo"], "Valera": ["Juan Ignacio Montilla", "La Beatriz", "Mercedes Díaz", "San Luis"], "Boconó": ["Boconó", "El Carmen", "Mosquey"] } },
+        "Yaracuy": { ciudades: ["San Felipe", "Yaritagua", "Chivacoa", "Nirgua", "Cocorote"], municipios: { "San Felipe": ["San Felipe", "Albarico", "San Javier"], "Peña": ["Yaritagua", "San Andrés"], "Bruzual": ["Chivacoa", "Campo Elías"], "Nirgua": ["Nirgua", "Salom"] } },
+        "Zulia": { ciudades: ["Maracaibo", "San Francisco", "Cabimas", "Ciudad Ojeda", "Machiques", "Santa Bárbara del Zulia"], municipios: { "Maracaibo": ["Bolívar", "Cacique Mara", "Carracciolo Parra Pérez", "Cecilio Acosta", "Cristo de Aranza", "Coquivacoa", "Chiquinquirá", "Francisco Eugenio Bustamante", "Idelfonso Vásquez", "Juana de Ávila", "Luis Hurtado Higuera", "Manuel Dagnino", "Olegario Villalobos", "Raúl Leoni", "Santa Lucía", "Venancio Pulgar"], "San Francisco": ["San Francisco", "El Bajo", "Domitila Flores", "Francisco Ochoa", "Los Cortijos", "Marcial Hernández"], "Cabimas": ["Ambrosio", "Carmen Herrera", "Germán Ríos Linares", "La Rosa"], "Lagunillas": ["Libertad (Ciudad Ojeda)", "Alonso de Ojeda", "Venezuela"] } },
+        "Dependencias Federales": { ciudades: ["Gran Roque", "La Orchila", "La Tortuga"], municipios: { "Archipiélago Los Roques": ["Gran Roque"], "Dependencias Insulares": ["La Orchila", "Isla La Tortuga", "Los Testigos"] } }
+    };
+
+    const ESTADOS_REDI_FILTRO = {
+        redi_capital: ["Distrito Capital", "Miranda", "La Guaira"],
+        redi_central: ["Aragua", "Carabobo", "Cojedes", "Yaracuy"],
+        redi_llanos: ["Apure", "Barinas", "Guárico", "Portuguesa"],
+        redi_occidental: ["Falcón", "Lara", "Zulia"],
+        redi_andes: ["Mérida", "Táchira", "Trujillo"],
+        redi_oriental: ["Anzoátegui", "Monagas", "Sucre"],
+        redi_guayana: ["Amazonas", "Bolívar", "Delta Amacuro"],
+        redi_maritima: ["Nueva Esparta", "Dependencias Federales"]
+    };
+
+    function construirFormularioExactoFotoPC() {
+        const vistaRep = document.getElementById("viewReporte");
+        if (!vistaRep || document.getElementById("formHomologadoFotoPC2026")) return;
+
+        vistaRep.innerHTML = `
+            <div class="utee-card-form-pc" id="formHomologadoFotoPC2026">
+                <div class="utee-titulo-form-pc">
+                    <i class="fas fa-book-medical" style="color:#38bdf8;"></i>
+                    <span>CARGA Y EMISIÓN DE REPORTES • DIVISIÓN POLÍTICO-TERRITORIAL NACIONAL</span>
+                </div>
+
+                <div id="cintilloJurisdiccionFotoPC" style="display:none;background:#0a223d;border:1px solid #00a8ff;color:#bae6fd;padding:7px 10px;border-radius:7px;font-size:0.7rem;font-weight:700;margin-bottom:10px;"></div>
+
+                <div class="utee-row-2-pc">
+                    <div>
+                        <label class="utee-lbl-pc">ESTADO</label>
+                        <select id="pcRepEstado" class="utee-inp-pc" onchange="window.onCambioEstadoFotoPC()">
+                            <option value="">Seleccione Estado...</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="utee-lbl-pc">CIUDAD PRINCIPAL</label>
+                        <select id="pcRepCiudad" class="utee-inp-pc">
+                            <option value="">Seleccione Ciudad...</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="utee-row-2-pc">
+                    <div>
+                        <label class="utee-lbl-pc">MUNICIPIO</label>
+                        <select id="pcRepMunicipio" class="utee-inp-pc" onchange="window.onCambioMunicipioFotoPC()">
+                            <option value="">Seleccione Municipio...</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="utee-lbl-pc">PARROQUIA</label>
+                        <select id="pcRepParroquia" class="utee-inp-pc" onchange="window.onCambioParroquiaFotoPC()">
+                            <option value="">Seleccione Parroquia...</option>
+                        </select>
+                    </div>
+                </div>
+
+                <label class="utee-lbl-pc">LOCALIDAD / SECTOR ESPECÍFICO (SELECCIÓN O MANUAL)</label>
+                <input type="text" id="pcRepLocalidad" list="pcListaSectoresSugeridos" class="utee-inp-pc" placeholder="Seleccione o escriba localidad / sector...">
+                <datalist id="pcListaSectoresSugeridos"></datalist>
+
+                <div class="utee-row-2-pc">
+                    <div>
+                        <label class="utee-lbl-pc">TIPO DE EVENTUALIDAD</label>
+                        <select id="pcRepTipo" class="utee-inp-pc">
+                            <option value="SISMO">🟡 Sismo</option>
+                            <option value="TERREMOTO">🔴 Terremoto</option>
+                            <option value="TSUNAMI">🔵 Tsunami</option>
+                            <option value="ONDAS / VAGUADAS">🌧️ Ondas / Vaguadas</option>
+                            <option value="INUNDACIÓN">🌊 Inundación</option>
+                            <option value="DESLIZAMIENTO">⛰️ Deslizamiento</option>
+                            <option value="INCENDIO">🔥 Incendio</option>
+                            <option value="CLIMA / EL NIÑO">🌡️ Clima / El Niño</option>
+                            <option value="VOLCÁN">🌋 Volcán</option>
+                            <option value="EPIDEMIOLOGÍA">🦠 Epidemiología / Brote</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="utee-lbl-pc">MAGNITUD / NIVEL DE ALERTA</label>
+                        <input type="text" id="pcRepMagnitudAlerta" class="utee-inp-pc" placeholder="Ej. M 4.2 / Alerta Amarilla o Roja">
+                    </div>
+                </div>
+
+                <div class="utee-row-2-pc" style="align-items:start;">
+                    <div>
+                        <label class="utee-lbl-pc">LESIONADOS</label>
+                        <input type="number" id="pcRepLesionados" class="utee-inp-pc" value="0" min="0">
+
+                        <label class="utee-lbl-amarillo-insarag">Destino de Vivos / Lesionados (Obligatorio si hay heridos/vivos &gt; 0)</label>
+                        <select id="pcRepDestinoVivos" class="utee-inp-pc">
+                            <option value="">-- Seleccione destino INSARAG --</option>
+                            <option value="HOSPITAL_CENTRAL">Hospital Central / Red Hospitalaria</option>
+                            <option value="CDI_AMBULATORIO">CDI / Ambulatorio / Puesto Médico Avanzado (PMA)</option>
+                            <option value="ATENCION_SITIO_ALTA">Atención Prehospitalaria en Sitio (Alta en Escena)</option>
+                            <option value="REFUGIO">Centro de Refugio / Albergue Temporal</option>
+                            <option value="EVACUACION_AEREA_MEDEVAC">Evacuación Aeromédica / MEDEVAC</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="utee-lbl-pc">FALLECIDOS</label>
+                        <input type="number" id="pcRepFallecidos" class="utee-inp-pc" value="0" min="0">
+
+                        <label class="utee-lbl-rojo-insarag">Registro Fallecidos NN — Código de Sector (Obligatorio si fallecidos &gt; 0)</label>
+                        <input type="text" id="pcRepCodigoSectorNN" class="utee-inp-pc" placeholder="Ej: SEC-01 / ZONA-N / EDIF-A">
+
+                        <label class="utee-lbl-rojo-insarag">Rasgos / Vestimenta / Señas Descriptivas (Obligatorio si fallecidos &gt; 0)</label>
+                        <input type="text" id="pcRepRasgosVestimentaNN" class="utee-inp-pc" placeholder="Ej: Sexo/edad aprox., contextura, vestimenta...">
+                    </div>
+                </div>
+
+                <div class="utee-row-2-pc">
+                    <div>
+                        <label class="utee-lbl-pc">DAMNIFICADOS</label>
+                        <input type="number" id="pcRepDamnificados" class="utee-inp-pc" value="0" min="0">
+                    </div>
+                    <div>
+                        <label class="utee-lbl-pc">INFRAESTRUCT.</label>
+                        <input type="number" id="pcRepInfra" class="utee-inp-pc" value="0" min="0">
+                    </div>
+                </div>
+
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                    <span class="utee-lbl-pc" style="margin:0;">COORDENADAS GEOGRÁFICAS (WGS84)</span>
+                    <button type="button" class="btn-mini" style="padding:3px 9px;font-size:0.65rem;" onclick="window.capturarGpsConAltitudFotoPC()">
+                        <i class="fas fa-location-crosshairs"></i> Capturar GPS + Altitud
+                    </button>
+                </div>
+                <div class="utee-row-3-coords-pc">
+                    <div>
+                        <label class="utee-lbl-pc">LATITUD</label>
+                        <input type="text" id="pcRepLat" class="utee-inp-pc" value="10.1750" placeholder="10.1750">
+                    </div>
+                    <div>
+                        <label class="utee-lbl-pc">LONGITUD</label>
+                        <input type="text" id="pcRepLon" class="utee-inp-pc" value="-67.5520" placeholder="-67.5520">
+                    </div>
+                    <div>
+                        <label class="utee-lbl-pc">ALTITUD (m)</label>
+                        <input type="text" id="pcRepAlt" class="utee-inp-pc" value="436" placeholder="436">
+                    </div>
+                </div>
+
+                <label class="utee-lbl-pc" style="color:#7dd3fc;">INSERTAR FOTOGRAFÍA DEL REPORTE (SOLO EN SALA)</label>
+                <div class="utee-file-box-pc">
+                    <input type="file" id="pcRepFotoArchivo" accept="image/*">
+                </div>
+
+                <button type="button" class="utee-btn-emitir-turquesa" onclick="window.emitirAlertaEnSalaFotoPC()">
+                    <i class="fas fa-broadcast-tower"></i> Emitir Alerta en Sala
+                </button>
+            </div>
+        `;
+
+        window.poblarEstadosFormularioFotoPC();
+        window.capturarGpsConAltitudFotoPC(true);
+    }
+
+    window.poblarEstadosFormularioFotoPC = function() {
+        const selEst = document.getElementById("pcRepEstado");
+        if (!selEst) return;
+        const ses = obtenerSesion();
+        const uKey = String(ses?.usuario || "").toLowerCase();
+        const permitidos = ESTADOS_REDI_FILTRO[uKey] || Object.keys(DIVISION_TERRITORIAL_VE);
+
+        const cint = document.getElementById("cintilloJurisdiccionFotoPC");
+        if (ESTADOS_REDI_FILTRO[uKey] && cint) {
+            cint.style.display = "block";
+            cint.textContent = `🛡️ Jurisdicción activa (${ses?.redi || uKey.toUpperCase()}): ${permitidos.join(", ")}.`;
+        } else if (cint) {
+            cint.style.display = "none";
+        }
+
+        const prev = selEst.value;
+        selEst.innerHTML = '<option value="">Seleccione Estado...</option>' +
+            permitidos.map(e => `<option value="${e}">${e}</option>`).join("");
+        if (permitidos.includes(prev)) selEst.value = prev;
+        window.onCambioEstadoFotoPC();
+    };
+
+    window.onCambioEstadoFotoPC = function() {
+        const est = document.getElementById("pcRepEstado")?.value || "";
+        const selCiu = document.getElementById("pcRepCiudad");
+        const selMun = document.getElementById("pcRepMunicipio");
+        const selPar = document.getElementById("pcRepParroquia");
+        const info = DIVISION_TERRITORIAL_VE[est] || { ciudades: [], municipios: {} };
+
+        if (selCiu) {
+            selCiu.innerHTML = '<option value="">Seleccione Ciudad...</option>' +
+                info.ciudades.map(c => `<option value="${c}">${c}</option>`).join("");
+        }
+        if (selMun) {
+            selMun.innerHTML = '<option value="">Seleccione Municipio...</option>' +
+                Object.keys(info.municipios).map(m => `<option value="${m}">${m}</option>`).join("");
+        }
+        if (selPar) selPar.innerHTML = '<option value="">Seleccione Parroquia...</option>';
+    };
+
+    window.onCambioMunicipioFotoPC = function() {
+        const est = document.getElementById("pcRepEstado")?.value || "";
+        const mun = document.getElementById("pcRepMunicipio")?.value || "";
+        const selPar = document.getElementById("pcRepParroquia");
+        const parroquias = (DIVISION_TERRITORIAL_VE[est]?.municipios || {})[mun] || [];
+        if (selPar) {
+            selPar.innerHTML = '<option value="">Seleccione Parroquia...</option>' +
+                parroquias.map(p => `<option value="${p}">${p}</option>`).join("");
+        }
+        window.onCambioParroquiaFotoPC();
+    };
+
+    window.onCambioParroquiaFotoPC = function() {
+        const ciu = document.getElementById("pcRepCiudad")?.value || "";
+        const mun = document.getElementById("pcRepMunicipio")?.value || "";
+        const par = document.getElementById("pcRepParroquia")?.value || "";
+        const dl = document.getElementById("pcListaSectoresSugeridos");
+        if (!dl) return;
+        const sugerencias = [par, ciu, mun].filter(Boolean).flatMap(base => [
+            `Casco Central ${base}`, `Zona Norte ${base}`, `Zona Sur ${base}`, `Sector Industrial ${base}`
+        ]);
+        dl.innerHTML = sugerencias.map(s => `<option value="${s}">`).join("");
+    };
+
+    window.capturarGpsConAltitudFotoPC = function(silencioso = false) {
+        if (!navigator.geolocation) {
+            if (!silencioso) alert("GPS no disponible en este equipo.");
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(pos => {
+            const iLa = document.getElementById("pcRepLat");
+            const iLo = document.getElementById("pcRepLon");
+            const iAl = document.getElementById("pcRepAlt");
+            if (iLa) iLa.value = pos.coords.latitude.toFixed(4);
+            if (iLo) iLo.value = pos.coords.longitude.toFixed(4);
+            if (iAl && pos.coords.altitude !== null && Number.isFinite(pos.coords.altitude)) {
+                iAl.value = String(Math.round(pos.coords.altitude));
+            }
+        }, () => {
+            if (!silencioso) alert("⚠️ Active la ubicación GPS del teléfono.");
+        }, { enableHighAccuracy: true, timeout: 8000 });
+    };
+
+    function leerFotoComoDataUrl(inputEl) {
+        return new Promise(resolve => {
+            const file = inputEl?.files?.[0];
+            if (!file) return resolve("");
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+            reader.onerror = () => resolve("");
+            reader.readAsDataURL(file);
+        });
+    }
+
+    window.emitirAlertaEnSalaFotoPC = async function() {
+        const ses = obtenerSesion();
+        const uLow = String(ses?.usuario || "").toLowerCase();
+        if (uLow === "sala_situacional" || String(ses?.rolReal || "").toLowerCase() === "sala_situacional") {
+            return alert("⛔ En teléfono, Sala Situacional opera en modo consulta.");
+        }
+
+        const estado = document.getElementById("pcRepEstado")?.value || "";
+        const ciudad = document.getElementById("pcRepCiudad")?.value || "";
+        const municipio = document.getElementById("pcRepMunicipio")?.value || "";
+        const parroquia = document.getElementById("pcRepParroquia")?.value || "";
+        const localidad = document.getElementById("pcRepLocalidad")?.value.trim() || "";
+        const tipo = document.getElementById("pcRepTipo")?.value || "SISMO";
+        const magTxt = document.getElementById("pcRepMagnitudAlerta")?.value.trim() || "Alerta en Sala";
+
+        const lesionados = Math.max(0, parseInt(document.getElementById("pcRepLesionados")?.value, 10) || 0);
+        const destinoVivos = document.getElementById("pcRepDestinoVivos")?.value || "";
+        const fallecidos = Math.max(0, parseInt(document.getElementById("pcRepFallecidos")?.value, 10) || 0);
+        const codigoSectorNN = document.getElementById("pcRepCodigoSectorNN")?.value.trim() || "";
+        const rasgosNN = document.getElementById("pcRepRasgosVestimentaNN")?.value.trim() || "";
+
+        const damnificados = Math.max(0, parseInt(document.getElementById("pcRepDamnificados")?.value, 10) || 0);
+        const infra = Math.max(0, parseInt(document.getElementById("pcRepInfra")?.value, 10) || 0);
+
+        const lat = Number(document.getElementById("pcRepLat")?.value);
+        const lon = Number(document.getElementById("pcRepLon")?.value);
+        const alt = document.getElementById("pcRepAlt")?.value.trim() || "0";
+
+        if (!estado) return alert("⚠️ Seleccione el Estado.");
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return alert("⚠️ Verifique Latitud y Longitud.");
+
+        if (lesionados > 0 && !destinoVivos) {
+            document.getElementById("pcRepDestinoVivos")?.focus();
+            return alert("⚠️ Protocolo INSARAG: Seleccione el Destino de Vivos / Lesionados (obligatorio si Lesionados > 0).");
+        }
+        if (fallecidos > 0 && (!codigoSectorNN || rasgosNN.length < 4)) {
+            document.getElementById("pcRepCodigoSectorNN")?.focus();
+            return alert("⛔ Protocolo INSARAG: Indique Código de Sector NN y Rasgos / Vestimenta / Señas Descriptivas (obligatorio si Fallecidos > 0).");
+        }
+
+        let nivel = "AMARILLA";
+        if (/roja/i.test(magTxt) || fallecidos > 0 || tipo === "TERREMOTO" || tipo === "TSUNAMI") nivel = "ROJA";
+        else if (/naranja/i.test(magTxt) || lesionados > 0 || damnificados > 0) nivel = "NARANJA";
+
+        const fotoBase64 = await leerFotoComoDataUrl(document.getElementById("pcRepFotoArchivo"));
+        const ubicacionCompleta = ["Venezuela", estado, ciudad, municipio ? `Mun. ${municipio}` : "", parroquia ? `Parr. ${parroquia}` : "", localidad].filter(Boolean).join(" • ");
+
+        const ahoraMs = Date.now();
+        const idEv = `sala_rep_${ahoraMs}`;
+        const fechaStr = new Date(ahoraMs).toLocaleString("es-VE", { timeZone: "America/Caracas", hour12: false }) + " HLV";
+        const operadorTxt = ses ? `${ses.jerarquia || ""} ${ses.nombres || ""} ${ses.apellidos || ""} (${ses.etiqueta || ses.usuario})`.trim() : "Operador Campo";
+
+        const nuevoEv = {
+            id: idEv,
+            idUnico: idEv,
+            ambito: "Nacional",
+            categoria: tipo,
+            nivel,
+            titulo: `${tipo} — ${magTxt}`,
+            ubicacion: ubicacionCompleta,
+            estado, ciudad, municipio, parroquia, localidad,
+            coordenadas: `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+            lat, lon,
+            altitud_m: alt,
+            magnitud: magTxt,
+            profundidad: `Alt. ${alt} m`,
+            worksite_id: codigoSectorNN || "N/A",
+            asr_nivel: fallecidos > 0 ? "ASR-4" : "ASR-2",
+            destino_vivos_insarag: destinoVivos,
+            rasgos_fallecidos_nn: rasgosNN,
+            lesionados, fallecidos,
+            fallecidos_id: 0, fallecidos_nn: fallecidos,
+            damnificados, infraestructuras: infra,
+            foto_reporte: fotoBase64 ? fotoBase64.slice(0, 180000) : "",
+            fuente: ses?.etiqueta || "Reporte de Campo UTEE",
+            operador: operadorTxt,
+            timestampMs: ahoraMs,
+            fechaHoraStr: fechaStr
+        };
+
+        // 1. Guardar en Servidor Central para que aparezca idéntico al instante en la PC y en todos los móviles
+        if (window.location.protocol !== "file:") {
+            if (fallecidos > 0) {
+                try {
+                    await enviarPeticionDirectaConToken("/api/victimas-insarag", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            worksite_id: codigoSectorNN.toUpperCase(),
+                            condicion: "FALLECIDO_NN",
+                            nombres: `NO IDENTIFICADO (${fallecidos})`,
+                            cedula: "PENDIENTE FORENSE",
+                            diagnostico_rasgos: rasgosNN,
+                            vestimenta_pertenencias: rasgosNN,
+                            tipo_destino: "CUSTODIA_FORENSE",
+                            sitio_destino: `${ubicacionCompleta} (${lat.toFixed(4)}, ${lon.toFixed(4)} • ${alt}m)`
+                        })
+                    });
+                } catch (_) {}
+            }
+            if (lesionados > 0) {
+                try {
+                    await enviarPeticionDirectaConToken("/api/victimas-insarag", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            worksite_id: (codigoSectorNN || "PMA-01").toUpperCase(),
+                            condicion: "VIVO_HERIDO",
+                            nombres: `LESIONADOS REPORTADOS (${lesionados})`,
+                            diagnostico_rasgos: `Destino INSARAG: ${destinoVivos}`,
+                            tipo_destino: destinoVivos === "REFUGIO" ? "REFUGIO" : "HOSPITAL",
+                            sitio_destino: destinoVivos
+                        })
+                    });
+                } catch (_) {}
+            }
+
+            try {
+                await enviarPeticionDirectaConToken("/api/reporte-manual-insarag", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        categoria: tipo, nivel, titulo: nuevoEv.titulo, ubicacion: ubicacionCompleta,
+                        lat, lon, magnitud: `${magTxt} • Alt. ${alt}m`,
+                        worksite_id: codigoSectorNN || "N/A", asr_nivel: nuevoEv.asr_nivel,
+                        lesionados, fallecidos_id: 0, fallecidos_nn: fallecidos,
+                        damnificados, infraestructura_afectada: infra
+                    })
+                });
+            } catch (_) {}
+
+            try {
+                await enviarPeticionDirectaConToken("/api/repliegue/compendio-eventos", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ evento: nuevoEv })
+                });
+            } catch (_) {}
+
+            // 2. REGLA ESTRICTA DE TELEGRAM DESDE TELÉFONO:
+            //    ÚNICAMENTE si el usuario que carga el reporte es una REDI o el Operador USAR, se publica en Telegram
+            if (esPerfilUsarORedi(ses)) {
+                const lineasTg = [
+                    `🚨 UTEE SUCRE — REPORTE OPERATIVO DE CAMPO (NACIONAL)`,
+                    `1. [${nivel}] ${nuevoEv.titulo}`,
+                    `Ubicación: ${ubicacionCompleta}`,
+                    `Coordenadas: ${nuevoEv.coordenadas} | Altitud: ${alt} m`
+                ];
+                if (lesionados || fallecidos || damnificados || infra) {
+                    lineasTg.push(`Balance: Lesionados: ${lesionados}${destinoVivos ? ` (Destino: ${destinoVivos})` : ""} | Fallecidos: ${fallecidos}${codigoSectorNN ? ` (Sector: ${codigoSectorNN})` : ""} | Damnificados: ${damnificados} | Infraestruct.: ${infra}`);
+                }
+                lineasTg.push(`Unidad Reportante: ${operadorTxt}`);
+                lineasTg.push(`Hora: ${fechaStr}`);
+
+                try {
+                    _tokenAutorizadoTgUsarRedi = true;
+                    await window.fetch("/api/alerta-telegram", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            mensaje: lineasTg.join("\n"),
+                            mensaje_markdown: lineasTg.join("\n")
+                        })
+                    });
+                } catch (_) {} finally {
+                    _tokenAutorizadoTgUsarRedi = false;
+                }
+            }
+        }
+
+        // 3. Actualizar vista local y espejo con servidor PC
+        huellasMostradas.add(idEv);
+        const nuevaLista = [nuevoEv, ...leerArr(CLAVE_VIGENTES)].slice(0, 600);
+        localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(nuevaLista));
+        localStorage.setItem(CLAVE_COMPENDIO, JSON.stringify(nuevaLista));
+
+        try {
+            const mod = JSON.parse(localStorage.getItem(CLAVE_MODELO) || "null") || { incidentes: [], red_salud_sen: [], familia_segura: [] };
+            if (lesionados || fallecidos || damnificados || infra) {
+                mod.incidentes = Array.isArray(mod.incidentes) ? mod.incidentes : [];
+                mod.incidentes.unshift({
+                    id: "inc_" + ahoraMs, tipo, ubicacion: ubicacionCompleta, coordenadas: nuevoEv.coordenadas,
+                    lesionados, fallecidos, damnificados, infraestructuras: infra, fecha_hora: fechaStr
+                });
+                localStorage.setItem(CLAVE_MODELO, JSON.stringify(mod));
+            }
+        } catch (_) {}
+
+        ["pcRepLocalidad", "pcRepMagnitudAlerta", "pcRepCodigoSectorNN", "pcRepRasgosVestimentaNN"].forEach(id => {
+            const el = document.getElementById(id); if (el) el.value = "";
+        });
+        ["pcRepLesionados", "pcRepFallecidos", "pcRepDamnificados", "pcRepInfra"].forEach(id => {
+            const el = document.getElementById(id); if (el) el.value = "0";
+        });
+        const selDest = document.getElementById("pcRepDestinoVivos");
+        if (selDest) selDest.value = "";
+        const inpFoto = document.getElementById("pcRepFotoArchivo");
+        if (inpFoto) inpFoto.value = "";
+
+        window.lanzarAlertaEnPantallaMovil(nuevoEv);
+        await window.forzarEspejoExactoDesdeServidorPC();
+        alert(esPerfilUsarORedi(ses)
+            ? "✅ Reporte de campo emitido a Sala Situacional PC y publicado en Telegram."
+            : "✅ Reporte registrado en Sala Situacional PC.");
+        window.volarAEventoMovil?.(nuevoEv);
+    };
+
+    const subH = document.getElementById("subtituloTerritorioHeader");
+    if (subH) subH.textContent = "Espejo 1:1 con PC • Reportes Telegram habilitados desde móvil solo para USAR y REDI";
+
+    // Arranque inmediato del espejo 1:1 con PC
+    setTimeout(() => {
+        mostrarPanelLocucionConInterruptor();
+        construirFormularioExactoFotoPC();
+        window.forzarEspejoExactoDesdeServidorPC();
+    }, 1000);
+
+    setInterval(() => {
+        mostrarPanelLocucionConInterruptor();
+    }, 4000);
+
+    // Ciclo de sincronización espejo 1:1 con el servidor de la PC cada 20s
+    setInterval(() => {
+        window.forzarEspejoExactoDesdeServidorPC();
+    }, 20000);
+
+    const _cvOrig = window.cambiarVista;
+    window.cambiarVista = function(vista) {
+        const out = typeof _cvOrig === "function" ? _cvOrig.apply(this, arguments) : undefined;
+        if (vista === "dashboard") {
+            window.forzarEspejoExactoDesdeServidorPC();
+        }
+        if (vista === "reporte") {
+            construirFormularioExactoFotoPC();
+            window.poblarEstadosFormularioFotoPC?.();
+        }
+        return out;
+    };
+})();
+</script>
+<!-- ==================== FIN ESPEJO EXACTO PC = MÓVIL + TELEGRAM USAR/REDI ==================== -->   
 </body>
 </html>
