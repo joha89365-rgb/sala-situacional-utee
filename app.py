@@ -4929,10 +4929,38 @@ async def _middleware_puente_login_y_compendio_movil_pc(request: Request, call_n
 
     return resp
 
-
 # 4. Reforzar deduplicación semántica en /api/alerta-telegram para que PC y Móvil NUNCA dupliquen el mismo evento físico
-_huella_alerta_estable_prev
-    
+_huella_alerta_estable_prev = _huella_alerta_estable
+
+
+def _huella_alerta_estable_cruzada_pc_movil(texto: str) -> tuple[str, int]:
+    t_low = (texto or "").lower()
+    es_corte_o_prueba = any(k in t_low for k in (
+        "reporte matutino", "reporte nocturno", "reporte diario", "monitoreo situacional utee", "prueba de enlace"
+    ))
+    es_manual = "reporte operativo" in t_low or "reporte en sala" in t_low
+
+    # Si trae coordenadas (ej. 10.4539, -64.1825), construir firma física por categoría + coords a 1 decimal
+    m_coord = re.search(r"(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)", t_low)
+    if m_coord and not es_corte_o_prueba and not es_manual:
+        lat_r = round(float(m_coord.group(1)), 1)
+        lon_r = round(float(m_coord.group(2)), 1)
+        cat_m = "evento"
+        for c_k in ("terremoto", "sismo", "tsunami", "inund", "desliz", "incend", "volc", "epidemiol", "onda", "vaguada", "clima"):
+            if c_k in t_low:
+                cat_m = c_k
+                break
+        m_mag = re.search(r"\bm\s*(\d+(?:\.\d+)?)", t_low)
+        mag_r = m_mag.group(1) if m_mag else ""
+        semilla_fisica = f"ev_fisico|{cat_m}|{lat_r},{lon_r}|{mag_r}"
+        return hashlib.sha256(semilla_fisica.encode("utf-8")).hexdigest()[:24], 43200
+
+    sin_guardia = re.sub(r"(👮?\s*guardia[^:\n]*:|responsable\s*:)\s*[^\n]*", "", t_low)
+    return _huella_alerta_estable_prev(sin_guardia)
+
+
+_huella_alerta_estable = _huella_alerta_estable_cruzada_pc_movil
+
 if __name__ == "__main__":
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
