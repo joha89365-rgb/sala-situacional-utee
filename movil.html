@@ -5733,44 +5733,57 @@
     }
 
     // Reemplaza al 100% el caché del móvil con el catálogo oficial del servidor de la PC (sin mezclar basura vieja local)
+    const _setItemNativoMov = Storage.prototype.setItem;
+    let _escribiendoEspejoAutorizado = false;
+    Storage.prototype.setItem = function(clave, valor) {
+        if (this === localStorage && (clave === CLAVE_VIGENTES || clave === CLAVE_COMPENDIO) && !_escribiendoEspejoAutorizado) {
+            return;
+        }
+        return _setItemNativoMov.call(this, clave, valor);
+    };
+
+    let _ultimoContadoresMaestroPC = null;
+    function fijarEtiquetasExactasDePC(c) {
+        if (!c || typeof c !== "object") return;
+        _ultimoContadoresMaestroPC = c;
+        [
+            "statusSismo", "statusTerremoto", "statusTsunami", "statusOndas",
+            "statusInundacion", "statusDeslizamiento", "statusIncendio",
+            "statusNino", "statusVolcan", "statusEpidemiologia",
+            "kpiLesionados", "kpiFallecidos", "kpiDamnificados", "kpiInfra"
+        ].forEach(id => {
+            const val = c[id];
+            const el = document.getElementById(id);
+            if (el && val && el.textContent !== String(val)) {
+                el.textContent = String(val);
+            }
+        });
+        if (c.totalCompendio != null) {
+            const pill = document.getElementById("pillCompendio");
+            if (pill) pill.textContent = String(c.totalCompendio);
+        }
+    }
+    setInterval(() => {
+        if (_ultimoContadoresMaestroPC) fijarEtiquetasExactasDePC(_ultimoContadoresMaestroPC);
+    }, 1200);
+
     window.forzarEspejoExactoDesdeServidorPC = async function() {
         if (window.location.protocol === "file:") return;
         try {
-            const UN_MES_MS = 30 * 24 * 60 * 60 * 1000;
-            const canonIgualAPC = (cat = "", tit = "") => {
-                const c = `${cat} ${tit}`.toUpperCase();
-                if (c.includes("TERREMOTO")) return "TERREMOTO";
-                if (c.includes("SISMO")) return "SISMO";
-                if (c.includes("TSUNAMI") || c.includes("MAREMOTO")) return "TSUNAMI";
-                if (c.includes("INUND")) return "INUNDACIÓN";
-                if (c.includes("DESLIZ")) return "DESLIZAMIENTO";
-                if (c.includes("INCEND")) return "INCENDIO";
-                if (c.includes("VOLC")) return "VOLCÁN";
-                if (c.includes("EL NIÑO") || c.includes("CLIMA") || c.includes("TEMPERATURA")) return "CLIMA / EL NIÑO";
-                if (/(EPIDEM|BROTE|OUTBREAK|OMS|OPS|WHO|PAHO|EBOLA|ÉBOLA|MARBURG|COLERA|CÓLERA|CHOLERA|MPOX|DENGUE|SARAMPION|SARAMPIÓN|MEASLES|INFLUENZA|H5N1|FIEBRE AMARILLA|YELLOW FEVER|OROPOUCHE|ZIKA|CHIKUNGUNYA)/.test(c)) return "EPIDEMIOLOGÍA";
-                return "ONDAS / VAGUADAS";
-            };
-
             const r = await enviarPeticionDirectaConToken("/api/espejo-vivo-pc-movil", { cache: "no-store" }).catch(() => null);
             const d = (r && r.ok) ? await r.json().catch(() => null) : null;
-            let listaServidor = Array.isArray(d?.eventos) ? d.eventos : [];
+            if (!d || !d.ok) return;
 
-            // Si el espejo aún no ha recibido el primer push de la PC, tomar respaldo de monitoreo-nacional
-            if (!listaServidor.length) {
-                const rMon = await enviarPeticionDirectaConToken("/api/monitoreo-nacional", { cache: "no-store" }).catch(() => null);
-                const dm = (rMon && rMon.ok) ? await rMon.json().catch(() => ({})) : {};
-                listaServidor = [
-                    ...(dm.sismos || []), ...(dm.sismos_globalquake || []),
-                    ...(dm.volcanes_discovery || []), ...(dm.eventos_gdacs || []),
-                    ...(dm.eventos_eonet || []), ...(dm.eventos_epidemiologicos || []),
-                    ...(dm.eventos_nhc || []), ...(dm.alertas_hidro_ve || [])
-                ];
+            if (d.contadores_pc && Object.keys(d.contadores_pc).length > 0) {
+                fijarEtiquetasExactasDePC(d.contadores_pc);
             }
+
+            const listaServidor = Array.isArray(d.eventos) ? d.eventos : [];
             if (!listaServidor.length) return;
 
             const espejoExacto = listaServidor.map(ev => {
                 const ts = Number(ev.timestampMs || (ev.timestamp ? Number(ev.timestamp) * 1000 : Date.now()));
-                const cat = canonIgualAPC(ev.categoria || ev.categoriaCanon, ev.titulo);
+                const cat = canonCategoriaExactaPC(ev);
                 const ubi = String(ev.ubicacion || "Monitoreo").replace(/^📍\s*/, "").trim();
                 const esNac = /^nac/i.test(String(ev.ambito || "")) || (/\bvenezuela\b/i.test(ubi) && !/^internacional/i.test(ubi));
                 const par = obtenerCoordsExactasPC(ev);
@@ -5779,7 +5792,6 @@
                     id: String(ev.id || ev.idUnico || `${cat}_${ts}`),
                     idUnico: String(ev.idUnico || ev.id || `${cat}_${ts}`),
                     categoria: cat,
-                    categoriaCanon: cat,
                     nivel: String(ev.nivel || "AMARILLA").toUpperCase(),
                     ambito: esNac ? "Nacional" : "Internacional",
                     ubicacion: ubi,
@@ -5791,33 +5803,18 @@
                 };
             }).sort((a, b) => b.timestampMs - a.timestampMs);
 
-            localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(espejoExacto));
-            localStorage.setItem(CLAVE_COMPENDIO, JSON.stringify(espejoExacto));
+            _escribiendoEspejoAutorizado = true;
+            try {
+                localStorage.setItem(CLAVE_VIGENTES, JSON.stringify(espejoExacto));
+                localStorage.setItem(CLAVE_COMPENDIO, JSON.stringify(espejoExacto));
+            } finally {
+                _escribiendoEspejoAutorizado = false;
+            }
 
-            // Calcular exactamente los mismos números (1M) que muestra la PC
-            const ahoraMs = Date.now();
-            const conteo = {};
-            espejoExacto.forEach(e => {
-                if ((ahoraMs - e.timestampMs) <= UN_MES_MS) {
-                    conteo[e.categoria] = (conteo[e.categoria] || 0) + 1;
-                }
-            });
-            const ponerCat = (id, n) => {
-                const el = document.getElementById(id);
-                if (el) el.textContent = `${n} ${n === 1 ? "REGISTRO (1M)" : "REGISTROS (1M)"}`;
-            };
-            ponerCat("statusSismo", conteo["SISMO"] || 0);
-            ponerCat("statusTerremoto", conteo["TERREMOTO"] || 0);
-            ponerCat("statusTsunami", conteo["TSUNAMI"] || 0);
-            ponerCat("statusOndas", conteo["ONDAS / VAGUADAS"] || 0);
-            ponerCat("statusInundacion", conteo["INUNDACIÓN"] || 0);
-            ponerCat("statusDeslizamiento", conteo["DESLIZAMIENTO"] || 0);
-            ponerCat("statusIncendio", conteo["INCENDIO"] || 0);
-            ponerCat("statusVolcan", conteo["VOLCÁN"] || 0);
-            ponerCat("statusEpidemiologia", conteo["EPIDEMIOLOGÍA"] || 0);
+            if (d.contadores_pc && Object.keys(d.contadores_pc).length > 0) {
+                fijarEtiquetasExactasDePC(d.contadores_pc);
+            }
 
-            const pill = document.getElementById("pillCompendio");
-            if (pill) pill.textContent = String(espejoExacto.length);
             const syncEl = document.getElementById("syncTimer");
             if (syncEl) syncEl.textContent = `EN VIVO PC=MÓVIL: ${espejoExacto.length}`;
 
@@ -5826,7 +5823,6 @@
             revisarEventosNuevosParaBannerYVoz();
         } catch (_) {}
     };
-
     // =========================================================================
     // 3. VOZ (ON/OFF CONFERENCIA) + BANNER E ILUMINACIÓN EN PANTALLA
     // =========================================================================
