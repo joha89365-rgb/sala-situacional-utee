@@ -345,11 +345,11 @@ def _cargar_estado_mapa_inameh() -> dict:
 def _guardar_estado_mapa_inameh(estado: dict) -> None:
     _guardar_json_persistente(ARCHIVO_MAPA_INAMEH_STATE, estado)
 
-
 async def obtener_imagen_mapa_riesgo_inameh() -> tuple[bytes, str, str] | None:
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) UTEE-Sala-Situacional/1.0",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36",
         "Referer": "http://inameh.gob.ve/web/",
+        "Cache-Control": "no-cache",
     }
     try:
         async with httpx.AsyncClient(timeout=20.0, follow_redirects=True, verify=False) as client:
@@ -360,31 +360,35 @@ async def obtener_imagen_mapa_riesgo_inameh() -> tuple[bytes, str, str] | None:
             m_validez = re.search(r"V[aá]lido para:\s*([^<\n|]+)", html_txt, flags=re.I)
             validez = html_lib.unescape(m_validez.group(1)).strip() if m_validez else ""
 
-            candidatos = re.findall(r'<img[^>]+src=["\']([^"\']+)["\'][^>]*>', html_txt, flags=re.I)
-            img_url = None
-            for src in candidatos:
+            candidatas = []
+            secundarias = []
+            for tag in re.findall(r"<img\b[^>]*>", html_txt, flags=re.I):
+                m_src = re.search(r'\bsrc=["\']([^"\']+)["\']', tag, flags=re.I)
+                if not m_src:
+                    continue
+                src = html_lib.unescape(m_src.group(1)).strip()
+                m_alt = re.search(r'\balt=["\']([^"\']*)["\']', tag, flags=re.I)
+                alt = html_lib.unescape(m_alt.group(1)).lower() if m_alt else ""
                 low = src.lower()
-                if any(k in low for k in ("riesgo", "incendio", "foco", "viirs", "mapariesgo")):
-                    img_url = urljoin(INAMEH_MAPA_RIESGO_URL, src)
-                    break
-            if not img_url:
-                for src in candidatos:
-                    low = src.lower()
-                    if not any(k in low for k in ("logo", "escudo", "banner", "facebook", "instagram", "youtube", "icon")):
-                        img_url = urljoin(INAMEH_MAPA_RIESGO_URL, src)
-                        break
-            if not img_url:
-                return None
 
-            img_resp = await client.get(img_url, headers=headers)
-            img_resp.raise_for_status()
-            if "image" not in (img_resp.headers.get("content-type") or "").lower():
-                return None
+                if "no se cargo" in alt or any(k in low for k in ("logo", "escudo", "banner", "facebook", "instagram", "youtube", "icon", "menu")):
+                    continue
 
-            return img_resp.content, img_url, validez
+                full_url = urljoin(INAMEH_MAPA_RIESGO_URL, src)
+                if "riesgo de incendio" in alt or any(k in low for k in ("riesgo", "incendio", "foco", "viirs", "mapariesgo")):
+                    candidatas.append(full_url)
+                else:
+                    secundarias.append(full_url)
+
+            for img_url in (candidatas + secundarias):
+                img_resp = await client.get(img_url, headers=headers)
+                if img_resp.status_code == 200 and "image" in (img_resp.headers.get("content-type") or "").lower() and len(img_resp.content) > 15000:
+                    return img_resp.content, img_url, validez
+            return None
     except Exception as e:
         print(f"[INAMEH Mapa Riesgo] {e}")
         return None
+
 
 async def _enviar_foto_mapa_inameh_telegram(img_bytes: bytes, caption: str) -> tuple[bool, str]:
     if not TELEGRAM_TOKEN or not TELEGRAM_CHAT_ID:
@@ -4627,7 +4631,7 @@ async def _middleware_persistir_cambio_vinculacion_bot(request: Request, call_ne
 async def _bucle_mantener_bot_activo_en_nube():
     await asyncio.sleep(12)
     await _sincronizar_vinculacion_bot_gist(None)
-    url_propia = (os.getenv("RENDER_EXTERNAL_URL") or "https://sala-situacional-utee.onrender.com").rstrip("/") + "/favicon.ico"
+    url_propia = (os.getenv("RENDER_EXTERNAL_URL") or "https://sala-situacional-utee-lfjy.onrender.com").rstrip("/") + "/favicon.ico"
     while True:
         try:
             # Mantiene vivo el contenedor en la nube sin depender de ninguna PC abierta
@@ -5237,451 +5241,6 @@ async def api_publicar_espejo_vivo_desde_pc(request: Request):
             asyncio.create_task(_persistir())
 
     return {"ok": True, "total": len(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"])}
-# ================= PARCHE ADITIVO UNIFICADO: MAPA RIESGO INAMEH + PUENTE MAPAS SAM-AT TELEGRAM =================
-SAM_AT_CHANNEL_ENV = (os.getenv("SAM_AT_CHANNEL") or os.getenv("SAM_AT_USERNAME") or "").strip()
-_LOCK_SAM_AT_STATE = asyncio.Lock()
-ARCHIVO_SAM_AT_STATE = BASE_DIR / "sam_at_mapas_state.json"
-
-
-async def _cargar_hashes_mapas_enviados_global() -> dict:
-    """Comparte historial de hashes SHA-256 entre INAMEH web y SAM-AT para cero duplicados."""
-    estado_ina = await _recuperar_json_github_si_falta(ARCHIVO_MAPA_INAMEH_STATE, {})
-    estado_sam = await _recuperar_json_github_si_falta(ARCHIVO_SAM_AT_STATE, {})
-    if not isinstance(estado_ina, dict):
-        estado_ina = {}
-    if not isinstance(estado_sam, dict):
-        estado_sam = {}
-
-    if not estado_ina.get("ultimo_sha_enviado") or not estado_sam.get("hashes_recientes"):
-        rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
-        if isinstance(rem, dict):
-            if isinstance(rem.get("inameh_mapa_riesgo_state"), dict) and not estado_ina.get("ultimo_sha_enviado"):
-                estado_ina.update(rem["inameh_mapa_riesgo_state"])
-            if isinstance(rem.get("sam_at_mapas_state"), dict) and not estado_sam.get("hashes_recientes"):
-                estado_sam.update(rem["sam_at_mapas_state"])
-
-    hashes = list(estado_sam.get("hashes_recientes") or [])
-    if estado_ina.get("ultimo_sha_enviado") and estado_ina["ultimo_sha_enviado"] not in hashes:
-        hashes.append(str(estado_ina["ultimo_sha_enviado"]))
-
-    return {"ina": estado_ina, "sam": estado_sam, "hashes": hashes[-120:]}
-
-
-async def _registrar_hash_mapa_enviado_global(sha_img: str, origen: str, meta_extra: dict | None = None):
-    datos = await _cargar_hashes_mapas_enviados_global()
-    estado_sam = datos["sam"]
-    hashes = datos["hashes"]
-    if sha_img not in hashes:
-        hashes.append(sha_img)
-    estado_sam["hashes_recientes"] = hashes[-120:]
-    estado_sam["ultimo_origen"] = origen
-    estado_sam["ultimo_envio_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-    if isinstance(meta_extra, dict):
-        estado_sam.update(meta_extra)
-
-    _guardar_json_persistente(ARCHIVO_SAM_AT_STATE, estado_sam, sync_gh=False)
-
-    async def _sync_gist_mapas(sam_copy: dict):
-        rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
-        if not isinstance(rem, dict):
-            rem = {}
-        rem["sam_at_mapas_state"] = sam_copy
-        await asyncio.to_thread(_guardar_estado_gist_global_sync, rem)
-
-    asyncio.create_task(_sync_gist_mapas(dict(estado_sam)))
-
-
-# 1. CAPTURA PRECISA DEL MAPA EN PÁGINA WEB INAMEH (mapariesgo.php)
-async def obtener_imagen_mapa_riesgo_inameh() -> tuple[bytes, str, str] | None:
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-        ),
-        "Referer": "http://inameh.gob.ve/web/",
-        "Cache-Control": "no-cache, no-store, must-revalidate",
-        "Pragma": "no-cache",
-    }
-    try:
-        async with httpx.AsyncClient(timeout=25.0, follow_redirects=True, verify=False) as client:
-            resp = await client.get(INAMEH_MAPA_RIESGO_URL, headers=headers)
-            resp.raise_for_status()
-            html_txt = _decodificar_html(resp)
-
-            m_validez = re.search(r"V[aá]lido para:\s*([^<\n|]+)", html_txt, flags=re.I)
-            validez = html_lib.unescape(m_validez.group(1)).strip() if m_validez else ""
-
-            etiquetas_img = re.findall(r"<img\b[^>]*>", html_txt, flags=re.I)
-            candidatas_priorizadas = []
-            candidatas_secundarias = []
-
-            for tag in etiquetas_img:
-                m_src = re.search(r'\bsrc=["\']([^"\']+)["\']', tag, flags=re.I)
-                if not m_src:
-                    continue
-                src_raw = html_lib.unescape(m_src.group(1)).strip()
-                if not src_raw or src_raw.startswith("data:"):
-                    continue
-
-                m_alt = re.search(r'\balt=["\']([^"\']*)["\']', tag, flags=re.I)
-                alt_txt = html_lib.unescape(m_alt.group(1)).strip().lower() if m_alt else ""
-                src_low = src_raw.lower()
-
-                if "no se cargo" in alt_txt or any(
-                    ign in src_low for ign in ("facebook", "instagram", "youtube", "logo", "escudo", "icon", "menu", "banner")
-                ):
-                    continue
-
-                url_abs = urljoin(INAMEH_MAPA_RIESGO_URL, src_raw)
-                if (
-                    "riesgo de incendio" in alt_txt
-                    or "mapa de riesgo" in alt_txt
-                    or any(k in src_low for k in ("riesgo", "incendio", "foco", "viirs", "angstrom", "mapariesgo"))
-                ):
-                    candidatas_priorizadas.append(url_abs)
-                else:
-                    candidatas_secundarias.append(url_abs)
-
-            for img_url in (candidatas_priorizadas + candidatas_secundarias):
-                try:
-                    sep = "&" if "?" in img_url else "?"
-                    url_nocache = f"{img_url}{sep}_t={int(time.time() // 300)}"
-                    img_resp = await client.get(url_nocache, headers=headers)
-                    if img_resp.status_code != 200:
-                        img_resp = await client.get(img_url, headers=headers)
-                    if img_resp.status_code != 200:
-                        continue
-
-                    ctype = (img_resp.headers.get("content-type") or "").lower()
-                    img_bytes = img_resp.content
-                    if ("image" in ctype or img_bytes[:3] == b"\xff\xd8\xff" or img_bytes[:4] == b"\x89PNG") and len(img_bytes) > 15_000:
-                        if not validez:
-                            last_mod = img_resp.headers.get("last-modified")
-                            if last_mod:
-                                try:
-                                    dt_mod = parsedate_to_datetime(last_mod).astimezone(timezone(timedelta(hours=-4)))
-                                    validez = f"Actualizado en INAMEH: {dt_mod.strftime('%d/%m/%Y %H:%M HLV')}"
-                                except Exception:
-                                    pass
-                        return img_bytes, img_url, validez
-                except Exception:
-                    continue
-            return None
-    except Exception as e:
-        print(f"[INAMEH Mapa Riesgo] {e}")
-        return None
-
-
-async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
-    async with _lock_mapa_inameh:
-        datos_glob = await _cargar_hashes_mapas_enviados_global()
-        estado = datos_glob["ina"]
-        hashes_previos = set(datos_glob["hashes"])
-
-        hallazgo = await obtener_imagen_mapa_riesgo_inameh()
-        if not hallazgo:
-            return {"ok": False, "enviado": False, "motivo": "No se pudo localizar la imagen válida del mapa en INAMEH"}
-
-        img_bytes, img_url, validez = hallazgo
-        img_url_limpia = img_url.split("?_t=")[0].split("&_t=")[0]
-        huella = hashlib.sha256(img_bytes).hexdigest()
-        ya_enviado = (huella == estado.get("ultimo_sha_enviado")) or (huella in hashes_previos)
-
-        tz_ve = timezone(timedelta(hours=-4))
-        ahora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M HLV")
-        ahora_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        ARCHIVO_MAPA_INAMEH_IMG.write_bytes(img_bytes)
-
-        if ya_enviado and not forzar:
-            estado["ultima_revision_utc"] = ahora_utc
-            _guardar_json_persistente(ARCHIVO_MAPA_INAMEH_STATE, estado, sync_gh=False)
-            return {
-                "ok": True,
-                "enviado": False,
-                "motivo": "El mapa actual de INAMEH ya fue enviado previamente",
-                "sha256": huella,
-                "img_url": img_url_limpia,
-            }
-
-        caption = (
-            "🔥 UTEE SUCRE — MAPA DE RIESGO DE INCENDIOS (INAMEH)\n"
-            "Pronóstico de Riesgo para la Propagación de Incendios Forestales y de Vegetación "
-            "(Índice B de Angstrom / Focos VIIRS)\n"
-            + (f"📅 {validez}\n" if validez else "")
-            + f"🛰️ Fuente: {INAMEH_MAPA_RIESGO_URL}\n"
-            + f"🕒 Hora HLV: {ahora_ve}"
-        )
-        ok_tg, detalle_tg = await _enviar_foto_mapa_inameh_telegram(img_bytes, caption)
-        if not ok_tg:
-            return {"ok": False, "enviado": False, "motivo": detalle_tg, "sha256": huella}
-
-        estado.update({
-            "sha256": huella,
-            "ultimo_sha_enviado": huella,
-            "validez": validez,
-            "img_url": img_url_limpia,
-            "ultima_revision_utc": ahora_utc,
-            "ultimo_envio_utc": ahora_utc,
-            "ultimo_envio_ts": time.time(),
-        })
-        _guardar_json_persistente(ARCHIVO_MAPA_INAMEH_STATE, estado, sync_gh=True, msg="Estado Mapa INAMEH [skip ci]")
-        await _registrar_hash_mapa_enviado_global(huella, "INAMEH_WEB")
-
-        async def _sync_ina_gist(est_c: dict):
-            rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
-            if not isinstance(rem, dict):
-                rem = {}
-            rem["inameh_mapa_riesgo_state"] = est_c
-            await asyncio.to_thread(_guardar_estado_gist_global_sync, rem)
-
-        asyncio.create_task(_sync_ina_gist(dict(estado)))
-        return {"ok": True, "enviado": True, "sha256": huella, "img_url": img_url_limpia}
-
-
-# 2. DESPACHO UNIFICADO DE CUALQUIER MAPA NUEVO DE SAM-AT HACIA EL GRUPO UTEE VÍA BOT API
-async def _procesar_y_despachar_mapa_sam_at(img_bytes: bytes, texto_original: str, msg_id_ref: str = "") -> bool:
-    if not img_bytes or len(img_bytes) < 12_000:
-        return False
-
-    async with _LOCK_SAM_AT_STATE:
-        huella = hashlib.sha256(img_bytes).hexdigest()
-        datos_glob = await _cargar_hashes_mapas_enviados_global()
-        if huella in set(datos_glob["hashes"]):
-            return False
-
-        ids_vistos = list(datos_glob["sam"].get("msg_ids_enviados") or [])
-        if msg_id_ref and msg_id_ref in ids_vistos:
-            return False
-
-        tz_ve = timezone(timedelta(hours=-4))
-        ahora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M HLV")
-        limpio_txt = (texto_original or "").strip()
-        encabezado = limpio_txt if limpio_txt else "🗺️ ACTUALIZACIÓN DE MAPA METEOROLÓGICO / HIDROMETEOROLÓGICO (SAM-AT • INAMEH)"
-
-        caption = (
-            f"{encabezado[:820]}\n\n"
-            f"📡 Fuente: SAM-AT / INAMEH • Sala Situacional UTEE Sucre\n"
-            f"🕒 Recepción: {ahora_ve}"
-        )
-        ok_tg, motivo = await _enviar_foto_mapa_inameh_telegram(img_bytes, caption)
-        if ok_tg:
-            if msg_id_ref:
-                ids_vistos.append(msg_id_ref)
-            await _registrar_hash_mapa_enviado_global(
-                huella,
-                "SAM_AT_TELEGRAM",
-                {"msg_ids_enviados": ids_vistos[-150:], "ultimo_msg_id": msg_id_ref},
-            )
-            print(f"[SAM-AT] Mapa nuevo despachado al grupo UTEE ({msg_id_ref or huella[:10]}).")
-            return True
-
-        print(f"[SAM-AT] Error al enviar foto a Telegram: {motivo}")
-        return False
-
-
-# 3A. LECTOR WEB PÚBLICO DE TELEGRAM (https://t.me/s/...) PARA SAM-AT (FUNCIONA SIN TELETHON SI EL CANAL ES PÚBLICO)
-def _normalizar_slug_canal_telegram(valor: str) -> str:
-    s = (valor or "").strip()
-    if not s or s.lstrip("-").isdigit():
-        return ""
-    s = re.sub(r"^https?://(?:www\.)?(?:t\.me|telegram\.me)/(?:s/)?", "", s, flags=re.I)
-    s = s.lstrip("@").split("/")[0].split("?")[0].strip()
-    return s if re.match(r"^[A-Za-z0-9_]{4,64}$", s) else ""
-
-
-async def _verificar_sam_at_por_web_publica(slug_canal: str) -> int:
-    slug = _normalizar_slug_canal_telegram(slug_canal)
-    if not slug:
-        return 0
-
-    url_web = f"https://t.me/s/{slug}"
-    enviados = 0
-    try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True, headers=HEADERS_NAVEGADOR) as client:
-            r = await client.get(url_web)
-            if r.status_code != 200 or "tgme_widget_message" not in r.text:
-                return 0
-
-            bloques = r.text.split('data-post="')[1:]
-            # Revisar únicamente los últimos 4 mensajes publicados en la página de Telegram
-            for b in bloques[-4:]:
-                post_id = b.split('"', 1)[0].strip()
-                m_foto = re.search(
-                    r'tgme_widget_message_photo_wrap[^>]+style=["\'][^"\']*background-image:url\(["\']?(https://[^"\')\s]+)',
-                    b,
-                    flags=re.I,
-                )
-                if not m_foto:
-                    continue
-                foto_url = html_lib.unescape(m_foto.group(1))
-
-                m_txt = re.search(r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', b, flags=re.I | re.S)
-                texto_msg = ""
-                if m_txt:
-                    br_nl = re.sub(r"<br\s*/?>", "\n", m_txt.group(1), flags=re.I)
-                    texto_msg = html_lib.unescape(re.sub(r"<[^>]+>", "", br_nl)).strip()
-
-                rf = await client.get(foto_url)
-                if rf.status_code == 200 and len(rf.content) > 12_000:
-                    if await _procesar_y_despachar_mapa_sam_at(rf.content, texto_msg, msg_id_ref=f"web:{post_id}"):
-                        enviados += 1
-    except Exception as e:
-        print(f"[SAM-AT Web t.me/s/{slug}] {e}")
-    return enviados
-
-
-# 3B. PUENTE TELETHON RECONECTABLE 24/7 + RECUPERACIÓN DE MENSAJES RECIENTES AL INICIAR
-def _coincide_dialogo_sam_at(dialog, objetivo_env: str) -> bool:
-    nombre = (getattr(dialog, "name", "") or "").lower()
-    ent = getattr(dialog, "entity", None)
-    username = (getattr(ent, "username", "") or "").lower()
-    did = str(getattr(dialog, "id", ""))
-
-    if objetivo_env:
-        obj_low = objetivo_env.lower().lstrip("@")
-        if objetivo_env == did or obj_low == username or obj_low in nombre:
-            return True
-
-    variantes = ("sam-at", "sam at", "sam_at", "samat", "sistema de alerta meteorol")
-    return any(v in nombre or v in username for v in variantes)
-
-
-async def _iniciar_puente_sam_at_en_nube():
-    tg_api_id = os.getenv("TG_API_ID", "").strip()
-    tg_api_hash = os.getenv("TG_API_HASH", "").strip()
-    tg_session = os.getenv("TG_STRING_SESSION", "").strip()
-
-    if not (tg_api_id and tg_api_hash and tg_session):
-        print("[SAM-AT Telethon] Variables TG_API_ID/TG_API_HASH/TG_STRING_SESSION no definidas; activo modo Web/INAMEH.")
-        return
-
-    while True:
-        client = None
-        try:
-            from telethon import TelegramClient, events
-            from telethon.sessions import StringSession
-
-            client = TelegramClient(StringSession(tg_session), int(tg_api_id), tg_api_hash)
-            await client.connect()
-
-            if not await client.is_user_authorized():
-                print("[SAM-AT Telethon] TG_STRING_SESSION no autorizada o vencida.")
-                return
-
-            canal_origen = None
-            slug_detectado = ""
-
-            if SAM_AT_CHANNEL_ENV:
-                try:
-                    ref = int(SAM_AT_CHANNEL_ENV) if SAM_AT_CHANNEL_ENV.lstrip("-").isdigit() else SAM_AT_CHANNEL_ENV
-                    canal_origen = await client.get_entity(ref)
-                except Exception:
-                    canal_origen = None
-
-            if not canal_origen:
-                async for dialog in client.iter_dialogs():
-                    if _coincide_dialogo_sam_at(dialog, SAM_AT_CHANNEL_ENV):
-                        canal_origen = dialog.entity
-                        slug_detectado = getattr(canal_origen, "username", "") or ""
-                        print(f"[SAM-AT Telethon] Escuchando mapas de: {dialog.name} (ID: {dialog.id} | @{slug_detectado})")
-                        break
-
-            if not canal_origen:
-                print("[SAM-AT Telethon] No se halló el canal SAM-AT en los diálogos de la cuenta. Reintentando en 5 min...")
-                await client.disconnect()
-                await asyncio.sleep(300)
-                continue
-
-            async def _extraer_y_enviar_msg_telethon(msg):
-                if not (getattr(msg, "photo", None) or getattr(msg, "document", None)):
-                    return
-                if getattr(msg, "document", None):
-                    mime = (getattr(msg.document, "mime_type", "") or "").lower()
-                    if not mime.startswith("image/"):
-                        return
-                img_bytes = await client.download_media(msg, file=bytes)
-                if img_bytes:
-                    await _procesar_y_despachar_mapa_sam_at(
-                        img_bytes,
-                        getattr(msg, "raw_text", "") or "",
-                        msg_id_ref=f"tg:{getattr(canal_origen, 'id', 'sam')}:{msg.id}",
-                    )
-
-            # Al conectar, revisar los últimos 3 mensajes de las últimas 12 horas por si salió un mapa mientras reiniciaba
-            ahora_utc = datetime.now(timezone.utc)
-            ultimos = await client.get_messages(canal_origen, limit=3)
-            for m in reversed(ultimos or []):
-                dt_m = getattr(m, "date", None)
-                if dt_m and (ahora_utc - dt_m.astimezone(timezone.utc)) <= timedelta(hours=12):
-                    await _extraer_y_enviar_msg_telethon(m)
-
-            @client.on(events.NewMessage(chats=canal_origen))
-            async def _handler_nuevo_mapa_sam_at(event):
-                try:
-                    await _extraer_y_enviar_msg_telethon(event.message)
-                except Exception as ex_ev:
-                    print(f"[SAM-AT Evento] {ex_ev}")
-
-            await client.run_until_disconnected()
-        except Exception as e:
-            print(f"[SAM-AT Telethon] Reconectando en 60s tras desconexión: {e}")
-        finally:
-            if client:
-                try:
-                    await client.disconnect()
-                except Exception:
-                    pass
-        await asyncio.sleep(60)
-
-
-async def _bucle_respaldo_web_sam_at():
-    await asyncio.sleep(45)
-    while True:
-        try:
-            if SAM_AT_CHANNEL_ENV:
-                await _verificar_sam_at_por_web_publica(SAM_AT_CHANNEL_ENV)
-        except Exception as e:
-            print(f"[Bucle Web SAM-AT] {e}")
-        await asyncio.sleep(600)  # Cada 10 minutos
-
-
-@app.on_event("startup")
-async def _arrancar_respaldo_web_sam_at():
-    asyncio.create_task(_bucle_respaldo_web_sam_at())
-
-
-@app.get("/api/inameh-mapa-riesgo/ultimo.jpg")
-async def servir_ultimo_mapa_riesgo_inameh():
-    if not ARCHIVO_MAPA_INAMEH_IMG.exists():
-        hallazgo = await obtener_imagen_mapa_riesgo_inameh()
-        if hallazgo:
-            ARCHIVO_MAPA_INAMEH_IMG.write_bytes(hallazgo[0])
-    if ARCHIVO_MAPA_INAMEH_IMG.exists():
-        return FileResponse(ARCHIVO_MAPA_INAMEH_IMG, media_type="image/jpeg", headers=HEADERS_NO_CACHE)
-    return JSONResponse({"ok": False, "error": "Mapa INAMEH aún no disponible"}, status_code=404)
-
-
-@app.api_route("/api/inameh-mapa-riesgo/verificar", methods=["GET", "POST"])
-async def api_verificar_mapas_inameh_y_sam_at(request: Request, forzar: bool = False, canal_sam_at: str = ""):
-    if forzar:
-        user = _verificar_sesion_unificada_utee(request)
-        if not user or user.get("rol") not in ROLES_ADMIN_SEGURIDAD:
-            return JSONResponse({"ok": False, "error": "Solo Creadora o Comandante pueden forzar reenvío."}, status_code=403)
-
-    res_inameh = await verificar_y_enviar_mapa_inameh(forzar=forzar)
-    slug = canal_sam_at or SAM_AT_CHANNEL_ENV
-    enviados_sam_web = await _verificar_sam_at_por_web_publica(slug) if slug else 0
-    datos_glob = await _cargar_hashes_mapas_enviados_global()
-
-    return {
-        "ok": True,
-        "inameh_web": res_inameh,
-        "sam_at_web_enviados": enviados_sam_web,
-        "sam_at_channel_configurado": slug or "(usando búsqueda automática en diálogos Telethon)",
-        "telethon_configurado": bool(os.getenv("TG_API_ID") and os.getenv("TG_API_HASH") and os.getenv("TG_STRING_SESSION")),
-        "ultimo_origen_registrado": datos_glob["sam"].get("ultimo_origen", "N/D"),
-        "ultimo_envio_utc": datos_glob["sam"].get("ultimo_envio_utc", "N/D"),
-    }
 
 if __name__ == "__main__":
     import uvicorn
