@@ -2840,9 +2840,22 @@ async def _bucle_cortes_diarios_telegram():
     tz_ve = timezone(timedelta(hours=-4))
     enviados_hoy = set()
     reinicios_anio = set()
+    ultimo_monitoreo_autonomo_ts = 0.0
+    regiones_clima_cache = []
 
     while True:
         try:
+            ahora_ts = time.time()
+            # 1. Monitoreo autónomo en la nube cada 10 min (mantiene datos frescos aunque todas las PCs estén apagadas)
+            if (ahora_ts - ultimo_monitoreo_autonomo_ts) >= 600:
+                ultimo_monitoreo_autonomo_ts = ahora_ts
+                try:
+                    datos_mon = await monitoreo_nacional()
+                    if isinstance(datos_mon, dict) and isinstance(datos_mon.get("clima_regiones"), list):
+                        regiones_clima_cache = datos_mon["clima_regiones"]
+                except Exception as ex_m:
+                    print(f"[Monitoreo Autónomo 24/7] {ex_m}")
+
             ahora = datetime.now(tz_ve)
             clave_dia = ahora.strftime("%Y-%m-%d")
             hora_min = ahora.strftime("%H:%M")
@@ -2850,31 +2863,169 @@ async def _bucle_cortes_diarios_telegram():
             if ahora.hour == 0 and ahora.minute == 1:
                 enviados_hoy = {k for k in enviados_hoy if k.startswith(clave_dia)}
 
-            for corte_hm, etiqueta in (("06:00", "MATUTINO (06:00 HLV)"), ("21:00", "NOCTURNO (21:00 HLV)")):
-                marca = f"{clave_dia}_{corte_hm}"
-                if hora_min == corte_hm and marca not in enviados_hoy:
+            # 2. Cortes programados 06:00 HLV y 21:00 HLV (ventana de seguridad de 3 min + candado en Gist)
+            for h_obj, corte_lbl, encabezado in (
+                (6, "CORTE 06:00", "🌅🛡️ REPORTE MATUTINO UTEE — CORTE 06:00"),
+                (21, "CORTE 21:00", "🌙🛡️ REPORTE NOCTURNO UTEE — CORTE 21:00"),
+            ):
+                marca = f"{clave_dia}_{corte_lbl}"
+                if ahora.hour == h_obj and 0 <= ahora.minute <= 2 and marca not in enviados_hoy:
+                    rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
+                    if not isinstance(rem, dict):
+                        rem = {}
+                    cortes_gist = rem.get("cortes_diarios_enviados") if isinstance(rem.get("cortes_diarios_enviados"), dict) else {}
+                    if cortes_gist.get(marca):
+                        enviados_hoy.add(marca)
+                        continue
+
                     enviados_hoy.add(marca)
+
+                    # Refrescar monitoreo justo antes de armar el parte oficial
+                    try:
+                        datos_frescos = await monitoreo_nacional()
+                        if isinstance(datos_frescos, dict) and isinstance(datos_frescos.get("clima_regiones"), list):
+                            regiones_clima_cache = datos_frescos["clima_regiones"]
+                    except Exception:
+                        pass
+
                     base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
                     todos = base.get("eventos", []) if isinstance(base, dict) else base
-                    hace_24h = datetime.now(timezone.utc).timestamp() - 86400
-                    recientes = [e for e in todos if float(e.get("timestamp", 0)) >= hace_24h]
+                    corte_24h = datetime.now(timezone.utc).timestamp() - 86400
+                    recientes = [
+                        e for e in todos
+                        if isinstance(e, dict) and (
+                            float(e.get("timestamp") or (float(e.get("timestampMs") or 0) / 1000.0)) >= corte_24h
+                        )
+                    ]
 
-                    por_cat = {}
-                    for ev in recientes:
-                        c = ev.get("categoria", "OTRO")
-                        por_cat[c] = por_cat.get(c, 0) + 1
-                    lineas_cat = (
-                        "\n".join(f"- {k}: {v}" for k, v in sorted(por_cat.items(), key=lambda x: x[1], reverse=True))
-                        or "- Sin eventos recientes"
+                    # KPIs de impacto sincronizados con Modelo Central (Master PC / Sala)
+                    estado_mc = await _cargar_modelo_central_desde_nube()
+                    mod_c = estado_mc.get("modelo") if isinstance(estado_mc.get("modelo"), dict) else {}
+                    incs = mod_c.get("incidentes") if isinstance(mod_c.get("incidentes"), list) else []
+                    k_les = sum(int(x.get("lesionados") or 0) for x in incs if isinstance(x, dict))
+                    k_fal = sum(int(x.get("fallecidos") or 0) for x in incs if isinstance(x, dict))
+                    k_dam = sum(int(x.get("damnificados") or 0) for x in incs if isinstance(x, dict))
+                    k_inf = sum(int(x.get("infraestructuras") or 0) for x in incs if isinstance(x, dict))
+
+                    def _es_nac(ev: dict) -> bool:
+                        amb = str(ev.get("ambito") or "").upper()
+                        ubi = str(ev.get("ubicacion") or "").lower()
+                        return "NACIONAL" in amb or ("venezuela" in ubi and not ubi.startswith("internacional"))
+
+                    def _cat_norm(ev: dict) -> str:
+                        c = f"{ev.get('categoria', '')} {ev.get('titulo', '')}".upper()
+                        if "TERREMOTO" in c:
+                            return "TERREMOTO"
+                        if "SISMO" in c:
+                            return "SISMO"
+                        if "TSUNAMI" in c or "MAREMOTO" in c:
+                            return "TSUNAMI"
+                        if "INUND" in c:
+                            return "INUNDACIÓN"
+                        if "DESLIZ" in c or "DERRUMB" in c:
+                            return "DESLIZAMIENTO"
+                        if "INCEND" in c:
+                            return "INCENDIO"
+                        if "VOLC" in c:
+                            return "VOLCÁN"
+                        if any(k in c for k in ("EPIDEM", "BROTE", "OMS", "OPS", "DENGUE", "MPOX", "H5N1")):
+                            return "EPIDEMIOLOGÍA"
+                        if "NIÑO" in c or "CLIMA" in c:
+                            return "CLIMA / EL NIÑO"
+                        return "ONDAS / VAGUADAS"
+
+                    def _fmt_ev(ev: dict, ico: str) -> str:
+                        niv = str(ev.get("nivel") or "AMARILLA").upper()
+                        sem = "🔴" if "ROJ" in niv else ("🟠" if "NARAN" in niv else "🟡")
+                        amb_txt = "🇻🇪 Nacional" if _es_nac(ev) else "🌎 Internacional"
+                        tit = str(ev.get("titulo") or "Evento").strip()
+                        ubi = re.sub(r"^(Internacional|Nacional)\s*•\s*", "", str(ev.get("ubicacion") or "Monitoreo"), flags=re.I).strip()
+                        return f"- {ico}{sem} [{amb_txt}] {tit} | 📍 {ubi}"
+
+                    def _seccion(num: int, ico: str, titulo_s: str, cat_key: str, vacio_nac: str, vacio_int: str) -> str:
+                        items = [e for e in recientes if _cat_norm(e) == cat_key]
+                        nac = [e for e in items if _es_nac(e)]
+                        intl = [e for e in items if not _es_nac(e)]
+                        t_nac = "\n".join(_fmt_ev(x, ico) for x in nac[:10]) if nac else f"- 🟢 [🇻🇪 Nacional] {vacio_nac}"
+                        t_int = "\n".join(_fmt_ev(x, ico) for x in intl[:10]) if intl else f"- 🟢 [🌎 Internacional] {vacio_int}"
+                        return (
+                            f"{num}. {ico} {titulo_s} (🇻🇪 Nac: {len(nac)} | 🌎 Int: {len(intl)}):\n"
+                            f"  • Nacional:\n{t_nac}\n\n"
+                            f"  • Internacional:\n{t_int}"
+                        )
+
+                    if regiones_clima_cache:
+                        lineas_clima_ve = "\n".join(
+                            f"- 🌡️ [🇻🇪 Nacional] {r.get('region')} ({r.get('estados', '')}): {r.get('condicion', 'Variable')} | "
+                            f"{r.get('temp', 0)}°C | Lluvia {r.get('lluvia', 0)} mm (prob. {r.get('prob_lluvia_max', 0)}%) | Viento {r.get('viento', 0)} km/h"
+                            for r in regiones_clima_cache
+                        )
+                    else:
+                        lineas_clima_ve = "- 🌡️ [🇻🇪 Nacional] Monitoreo meteorológico regional activo (8 REDI)."
+
+                    clima_int = [e for e in recientes if _cat_norm(e) == "CLIMA / EL NIÑO" and not _es_nac(e)]
+                    lineas_clima_int = (
+                        "\n".join(_fmt_ev(x, "🌡️") for x in clima_int[:8])
+                        if clima_int
+                        else "- 🟢 [🌎 Internacional] Sin anomalías internacionales de clima / El Niño registradas."
                     )
 
-                    mensaje_corte = (
-                        f"🕒 REPORTE DIARIO {etiqueta} — UTEE SUCRE\n"
-                        f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}\n"
-                        f"Eventos últimas 24h: {len(recientes)}\n"
-                        f"Cuadro por categoría:\n{lineas_cat}"
-                    )
-                    await despachar_mensaje_telegram(mensaje_corte)
+                    guardia_viva = _obtener_guardia_sala_vigente_servidor()
+                    bloques_parte = [
+                        encabezado,
+                        f"🗓️ Fecha/Hora HLV: {ahora.strftime('%d/%m/%Y %H:%M HLV')} | 👮 Guardia: {guardia_viva}",
+                        f"📊 Impacto INSARAG (24h) -> 🚑 Lesionados: {k_les} | 🖤 Fallecidos: {k_fal} | ⛺ Damnificados: {k_dam} | 🏗️ Infraestructuras: {k_inf}",
+                        "========================================",
+                        _seccion(1, "🟡", "SISMOS", "SISMO", "Sin sismos nacionales registrados.", "Sin sismos internacionales registrados."),
+                        "",
+                        _seccion(2, "🔴", "TERREMOTOS", "TERREMOTO", "Sin terremotos nacionales registrados.", "Sin terremotos internacionales registrados."),
+                        "",
+                        _seccion(3, "🌊", "TSUNAMIS", "TSUNAMI", "Sin alertas de tsunamis nacionales.", "Sin alertas de tsunamis internacionales."),
+                        "",
+                        _seccion(4, "⛈️", "ONDAS / VAGUADAS", "ONDAS / VAGUADAS", "Sin ondas ni vaguadas nacionales registradas.", "Sin ondas ni vaguadas internacionales registradas."),
+                        "",
+                        _seccion(5, "💧", "INUNDACIONES", "INUNDACIÓN", "Sin inundaciones nacionales registradas.", "Sin inundaciones internacionales registradas."),
+                        "",
+                        _seccion(6, "🏔️", "DESLIZAMIENTOS", "DESLIZAMIENTO", "Sin deslizamientos nacionales registrados.", "Sin deslizamientos internacionales registradas."),
+                        "",
+                        _seccion(7, "🔥", "INCENDIOS", "INCENDIO", "Sin incendios nacionales registrados.", "Sin incendios internacionales registrados."),
+                        "",
+                        f"8. 🌡️ CLIMA POR REGIONES (8 REDI):\n  • Nacional:\n{lineas_clima_ve}\n\n  • Internacional:\n{lineas_clima_int}",
+                        "",
+                        _seccion(9, "🌋", "VOLCANES", "VOLCÁN", "Sin actividad volcánica nacional.", "Sin actividad volcánica internacional registrada."),
+                        "",
+                        _seccion(10, "🦠", "EPIDEMIOLOGÍA (OMS / OPS)", "EPIDEMIOLOGÍA", "Sin alertas epidemiológicas nacionales.", "Sin alertas epidemiológicas internacionales registradas."),
+                        "========================================",
+                        "✅ FIN DEL PARTE — Segundos para actuar... Vidas para salvar.",
+                    ]
+                    texto_completo = "\n".join(bloques_parte)
+
+                    # Dividir limpiamente si supera los 3900 caracteres de límite de Telegram
+                    lineas_env = texto_completo.split("\n")
+                    partes_tg, actual_p = [], ""
+                    for ln in lineas_env:
+                        cand = f"{actual_p}\n{ln}" if actual_p else ln
+                        if len(cand) > 3800:
+                            partes_tg.append(actual_p)
+                            actual_p = ln
+                        else:
+                            actual_p = cand
+                    if actual_p:
+                        partes_tg.append(actual_p)
+
+                    ok_alguna = False
+                    for idx_p, p_txt in enumerate(partes_tg, start=1):
+                        pref = f"📄 [Parte {idx_p}/{len(partes_tg)}]\n" if len(partes_tg) > 1 else ""
+                        res_tg = await despachar_mensaje_telegram(pref + p_txt)
+                        if res_tg.get("telegram_ok"):
+                            ok_alguna = True
+
+                    if ok_alguna:
+                        cortes_gist[marca] = ahora.isoformat()
+                        # Conservar solo las últimas 20 marcas en el Gist
+                        ultimas_k = sorted(cortes_gist.keys())[-20:]
+                        rem["cortes_diarios_enviados"] = {k: cortes_gist[k] for k in ultimas_k}
+                        await asyncio.to_thread(_guardar_estado_gist_global_sync, rem)
 
             clave_reset_anio = f"RESET_{ahora.year}"
             if ahora.month == 1 and ahora.day == 1 and ahora.hour == 0 and ahora.minute == 0 and clave_reset_anio not in reinicios_anio:
