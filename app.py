@@ -4050,32 +4050,42 @@ def _leer_estado_gist_global_sync() -> dict:
         return {}
 
 
+import threading
+_LOCK_GIST_PATCH_SYNC = threading.Lock()
+
+
 def _guardar_estado_gist_global_sync(payload_dict: dict) -> None:
-    try:
-        from modulo_repliegue import GIST_DESC_NOMINA, GIST_TOKEN_NOMINA, _buscar_o_crear_gist_nomina_sync
-        import urllib.request
-        if not GIST_TOKEN_NOMINA:
-            return
-        gid = _buscar_o_crear_gist_nomina_sync("{}")
-        if not gid:
-            return
-        hdrs = {
-            "Authorization": f"Bearer {GIST_TOKEN_NOMINA}",
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "UTEE-SalaSituacional/1.0",
-            "Content-Type": "application/json",
-        }
-        cuerpo = json.dumps(
-            {
-                "description": GIST_DESC_NOMINA,
-                "files": {GIST_FILE_ESTADO_GLOBAL: {"content": json.dumps(payload_dict, ensure_ascii=False, indent=2)}},
-            }
-        ).encode("utf-8")
-        req = urllib.request.Request(f"https://api.github.com/gists/{gid}", data=cuerpo, headers=hdrs, method="PATCH")
-        with urllib.request.urlopen(req, timeout=12) as resp:
-            resp.read()
-    except Exception as e:
-        print(f"[Gist Sync Global Guardar] {e}")
+    with _LOCK_GIST_PATCH_SYNC:
+        for intento in range(2):
+            try:
+                from modulo_repliegue import GIST_DESC_NOMINA, GIST_TOKEN_NOMINA, _buscar_o_crear_gist_nomina_sync
+                import urllib.request
+                if not GIST_TOKEN_NOMINA:
+                    return
+                gid = _buscar_o_crear_gist_nomina_sync("{}")
+                if not gid:
+                    return
+                hdrs = {
+                    "Authorization": f"Bearer {GIST_TOKEN_NOMINA}",
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "UTEE-SalaSituacional/1.0",
+                    "Content-Type": "application/json",
+                }
+                cuerpo = json.dumps(
+                    {
+                        "description": GIST_DESC_NOMINA,
+                        "files": {GIST_FILE_ESTADO_GLOBAL: {"content": json.dumps(payload_dict, ensure_ascii=False, indent=2)}},
+                    }
+                ).encode("utf-8")
+                req = urllib.request.Request(f"https://api.github.com/gists/{gid}", data=cuerpo, headers=hdrs, method="PATCH")
+                with urllib.request.urlopen(req, timeout=12) as resp:
+                    resp.read()
+                return
+            except Exception as e:
+                if "409" in str(e) and intento == 0:
+                    time.sleep(1.2)
+                    continue
+                print(f"[Gist Sync Global Guardar] {e}")
 
 
 def _id_unico_sesion_global(reg: dict) -> str:
