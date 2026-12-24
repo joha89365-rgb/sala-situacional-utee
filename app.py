@@ -2237,6 +2237,10 @@ async def servir_sw_limpio():
         "      .then(() => self.clients.claim())\n"
         "  );\n"
         "});\n"
+        "self.addEventListener('fetch', (e) => {\n"
+        "  if (e.request.method !== 'GET') return;\n"
+        "  e.respondWith(fetch(e.request));\n"
+        "});\n"
     )
     return Response(content=js_limpio, media_type="application/javascript", headers=HEADERS_NO_CACHE)
 
