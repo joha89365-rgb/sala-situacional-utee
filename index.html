@@ -4511,7 +4511,20 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
             }
         }
 
-        async function vigilarClimaRespaldoLocal() {
+       async function vigilarClimaRespaldoLocal() {
+            const CLAVE_CLIMA_CACHE = "utee_open_meteo_cache_v1";
+            const ahoraMs = Date.now();
+            let cacheClima = null;
+            try { cacheClima = JSON.parse(localStorage.getItem(CLAVE_CLIMA_CACHE) || "null"); } catch (_) {}
+
+            if (cacheClima?.cooldownHastaMs && ahoraMs < cacheClima.cooldownHastaMs) {
+                actualizarBadgeIndividual("dotMeteo", "txtMeteo", false, "Activo", "Caché (429)");
+                if (Array.isArray(cacheClima.regiones) && cacheClima.regiones.length) {
+                    await procesarClimaNacionalPorRegiones(cacheClima.regiones, "Open-Meteo (Caché)");
+                }
+                return;
+            }
+
             const lats = "10.4806,10.1750,8.9242,10.6545,8.5897,10.2140,8.3114,10.9577";
             const lons = "-66.9036,-67.5520,-67.4293,-71.6406,-71.1561,-64.6328,-62.7116,-63.8491";
             const nombres = [
@@ -4526,6 +4539,17 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
             ];
             try {
                 const resp = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=temperature_2m,precipitation,weather_code,wind_speed_10m`);
+                if (resp.status === 429) {
+                    const previo = cacheClima && typeof cacheClima === "object" ? cacheClima : {};
+                    try {
+                        localStorage.setItem(CLAVE_CLIMA_CACHE, JSON.stringify({
+                            regiones: previo.regiones || climaRegionesCache || [],
+                            cooldownHastaMs: Date.now() + 30 * 60 * 1000
+                        }));
+                    } catch (_) {}
+                    actualizarBadgeIndividual("dotMeteo", "txtMeteo", false, "Activo", "Espera (429)");
+                    return;
+                }
                 if (!resp.ok) throw new Error("Open-Meteo HTTP " + resp.status);
                 actualizarBadgeIndividual("dotMeteo", "txtMeteo", true);
                 const lista = await resp.json();
@@ -4541,6 +4565,12 @@ for (const nhc of (data.eventos_nhc || []).slice(0, 5).reverse()) {
                         prob_lluvia_max: 0
                     };
                 });
+                try {
+                    localStorage.setItem(CLAVE_CLIMA_CACHE, JSON.stringify({
+                        regiones: armadas,
+                        cooldownHastaMs: Date.now() + 15 * 60 * 1000
+                    }));
+                } catch (_) {}
                 await procesarClimaNacionalPorRegiones(armadas, "Open-Meteo Nacional");
             } catch (_) {
                 actualizarBadgeIndividual("dotMeteo", "txtMeteo", false);
@@ -7064,10 +7094,18 @@ if (!coords) {
         };
     }
 
-    function obtenerInstanciaMapa() {
-        try { if (typeof map !== "undefined" && map && typeof map.eachLayer === "function") return map; } catch (_) {}
-        return window.mapaUTEE || window.map || null;
+   function obtenerInstanciaMapa() {
+    try {
+        if (typeof map !== "undefined" && map && typeof map.eachLayer === "function" && typeof map.addLayer === "function") {
+            return map;
+        }
+    } catch (_) {}
+    const cand = window.mapaUTEE || window.map || null;
+    if (cand && typeof cand.eachLayer === "function" && typeof cand.addLayer === "function") {
+        return cand;
     }
+    return null;
+}
 
     function esCapaDeRepliegue(layer) {
         if (!layer) return false;
@@ -7179,18 +7217,20 @@ if (!coords) {
             }
         }
 
-        if (!m) return;
-        m.eachLayer((layer) => {
-            if (typeof L !== "undefined" && layer instanceof L.TileLayer) return;
-            const el = layer.getElement ? layer.getElement() : (layer._path || null);
-            if (!el) return;
+        if (!m || typeof m.eachLayer !== "function") return;
+try {
+    m.eachLayer((layer) => {
+        if (typeof L !== "undefined" && layer instanceof L.TileLayer) return;
+        const el = layer.getElement ? layer.getElement() : (layer._path || null);
+        if (!el) return;
 
-            if (esCapaDeRepliegue(layer)) {
-                el.style.display = mostrarRepliegue ? "" : "none";
-            } else if (esCapaEventoDesastre(layer)) {
-                el.style.display = mostrarRepliegue ? "none" : "";
-            }
-        });
+        if (esCapaDeRepliegue(layer)) {
+            el.style.display = mostrarRepliegue ? "" : "none";
+        } else if (esCapaEventoDesastre(layer)) {
+            el.style.display = mostrarRepliegue ? "none" : "";
+        }
+    });
+} catch (_) {}
 
         if (mostrarRepliegue) {
             try { m.closePopup(); } catch (_) {}
