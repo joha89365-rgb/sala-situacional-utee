@@ -255,7 +255,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
+from fastapi.middleware.gzip import GZipMiddleware
+app.add_middleware(GZipMiddleware, minimum_size=800)
 
 @app.middleware("http")
 async def middleware_seguridad_http(request: Request, call_next):
@@ -5153,15 +5154,24 @@ async def _hidratar_espejo_vivo_desde_disco_y_gist() -> list[dict]:
 
 
 @app.get("/api/espejo-vivo-pc-movil")
-async def api_obtener_espejo_vivo_pc_movil():
+async def api_obtener_espejo_vivo_pc_movil(desde_ts: float = 0.0):
     await _hidratar_espejo_vivo_desde_disco_y_gist()
+    v_actual = float(_CACHE_ESPEJO_EVENTOS_VIVOS["version_ts"] or 0.0)
+    if desde_ts > 0 and abs(v_actual - desde_ts) < 0.001:
+        return {
+            "ok": True,
+            "sin_cambios": True,
+            "version_ts": v_actual,
+            "total": len(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"]),
+            "contadores_pc": _CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"],
+        }
     return {
         "ok": True,
-        "version_ts": _CACHE_ESPEJO_EVENTOS_VIVOS["version_ts"],
+        "version_ts": v_actual,
         "total": len(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"]),
         "contadores_pc": _CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"],
         "eventos_eliminados": sorted(_SET_EVENTOS_ELIMINADOS_GLOBAL),
-        "eventos": _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"],
+        "eventos": _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"][:400],
     }
 
 
