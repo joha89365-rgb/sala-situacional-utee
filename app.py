@@ -2669,106 +2669,6 @@ async def descargar_excel_compendio(
         },
     )
 
-@app.post("/api/compendio-telegram-archivo")
-@app.get("/api/compendio-telegram-archivo")
-async def enviar_compendio_telegram_archivo(request: Request):
-    user = _verificar_token_sesion(request)
-    if not user or user.get("rol") not in ROLES_LECTURA_COMPENDIO:
-        return JSONResponse({"ok": False, "telegram_ok": False, "error": "No autorizado."}, status_code=403)
-
-    payload = {}
-    if request.method == "POST":
-        try:
-            payload = await request.json()
-        except Exception:
-            payload = {}
-
-    periodo = str(payload.get("periodo") or request.query_params.get("modo") or "semanal").lower().strip()
-    ambito = str(payload.get("ambito") or request.query_params.get("ambito") or "TODOS").upper().strip()
-    filas_front = payload.get("filas") if isinstance(payload.get("filas"), list) else []
-
-    tz_ve = timezone(timedelta(hours=-4))
-    ahora_ve = datetime.now(tz_ve)
-    anio_actual, mes_actual, semana_actual = _obtener_semana_mes_hlv(ahora_ve)
-
-    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
-    todos = base.get("eventos", []) if isinstance(base, dict) else (base if isinstance(base, list) else [])
-
-    def _anio_seguro(ev: dict) -> int:
-        try:
-            return int(ev.get("anio", anio_actual))
-        except (TypeError, ValueError):
-            return anio_actual
-
-    if periodo == "anual":
-        seleccion = [e for e in todos if _anio_seguro(e) == anio_actual]
-        titulo = f"Compendio Anual {anio_actual} ({ambito})"
-        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Anual_{anio_actual}_{ambito}.xlsx"
-    elif periodo == "semanal":
-        hace_7d = datetime.now(timezone.utc).timestamp() - (7 * 86400)
-        seleccion = [e for e in todos if float(e.get("timestamp", 0) or 0) >= hace_7d]
-        titulo = f"Compendio Semanal 7d ({ambito})"
-        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Semanal_7d_{ambito}.xlsx"
-    else:
-        seleccion = [
-            e for e in todos
-            if str(e.get("mes", "")).strip() == mes_actual and _anio_seguro(e) == anio_actual
-        ]
-        titulo = f"Compendio Mensual {mes_actual} {anio_actual} ({ambito})"
-        nombre_archivo = f"Compendio_y_Cuadros_INSARAG_Mensual_{mes_actual}_{anio_actual}_{ambito}.xlsx"
-
-    if filas_front:
-        huellas_existentes = {
-            f"{str(e.get('titulo', '')).strip().lower()}|{str(e.get('ubicacion', '')).strip().lower()}"
-            for e in seleccion
-        }
-        for f in filas_front:
-            tit_f = str(f.get("Evento / Título") or "").strip()
-            ubi_f = str(f.get("Ubicación") or "").strip()
-            huella_f = f"{tit_f.lower()}|{ubi_f.lower()}"
-            if huella_f in huellas_existentes:
-                continue
-            huellas_existentes.add(huella_f)
-            seleccion.append({
-                "ref_osocc": f"UTEE-{anio_actual}-{len(seleccion) + 1:04d}",
-                "fecha_hlv": str(f.get("Hora Local (HLV)") or ahora_ve.strftime("%d/%m/%Y %H:%M HLV")),
-                "fecha_utc": str(f.get("Hora Universal (UTC)") or ""),
-                "mes": mes_actual,
-                "semana": semana_actual,
-                "ambito": str(f.get("Ámbito") or "INTERNACIONAL").upper(),
-                "categoria": str(f.get("Categoría") or "EVENTO").upper(),
-                "nivel": str(f.get("Nivel Alerta") or "AMARILLA").upper(),
-                "titulo": tit_f,
-                "ubicacion": ubi_f,
-                "lat": "",
-                "lon": "",
-                "magnitud": "",
-                "worksite_id": "N/A",
-                "asr_nivel": "ASR-1",
-                "lesionados": int(f.get("Lesionados / Vivos") or 0),
-                "fallecidos_id": int(f.get("Fallecidos") or 0),
-                "fallecidos_nn": 0,
-                "damnificados": int(f.get("Damnificados") or 0),
-                "infraestructura_afectada": int(f.get("Infraestructuras") or 0),
-                "fuente": str(f.get("Fuente") or "Sala Situacional UTEE"),
-                "operador": "Sala Situacional UTEE",
-            })
-
-    if ambito == "NACIONAL":
-        seleccion = [e for e in seleccion if "NACIONAL" in str(e.get("ambito", "")).upper()]
-    elif ambito == "INTERNACIONAL":
-        seleccion = [e for e in seleccion if "INTERNACIONAL" in str(e.get("ambito", "")).upper()]
-
-    generado = _generar_excel_insarag(seleccion, titulo, modo=periodo)
-    excel_bytes = generado.getvalue() if hasattr(generado, "getvalue") else generado
-    caption = (
-        f"📊 {titulo.upper()} • Estándar INSARAG\n"
-        f"Incluye: Hoja de Cuadros Estadísticos + Detalle Completo ({len(seleccion)} registro(s))\n"
-        f"Emitido: {ahora_ve.strftime('%d/%m/%Y %H:%M HLV')}"
-    )
-    res = await _enviar_documento_telegram(nombre_archivo, bytes(excel_bytes), caption)
-    return JSONResponse({"ok": bool(res.get("telegram_ok")), **res}, status_code=200 if res.get("telegram_ok") else 502)
-
 @app.post("/api/reporte-manual-insarag")
 async def guardar_reporte_manual_insarag(request: Request):
     user = _verificar_token_sesion(request)
@@ -2819,7 +2719,6 @@ async def guardar_reporte_manual_insarag(request: Request):
 
     return {"ok": True, "evento": evento_nuevo}
 
-
 @app.get("/api/victimas-insarag")
 async def listar_victimas_insarag(request: Request):
     user = _verificar_token_sesion(request)
@@ -2863,49 +2762,6 @@ async def registrar_victima_insarag(request: Request):
     victimas.insert(0, ficha)
     _guardar_json_persistente(ARCHIVO_VICTIMAS, victimas[:1000], sync_gh=True)
     return {"ok": True, "ficha": ficha}
-
-import time
-
-_TG_DEDUP_LOCK = asyncio.Lock()
-_TG_DEDUP_CACHE: dict[str, float] = {}
-_TG_DEDUP_TTL_SEG = 900  # 15 minutos
-
-
-def _huella_telegram_texto(texto: str) -> str:
-    limpio = re.sub(r"hora\s*(hlv|utc|local)?\s*:?\s*[^\n]*", "", texto.lower())
-    limpio = re.sub(r"\[parte\s+\d+/\d+\]", "", limpio)
-    limpio = " ".join(limpio.split())
-    return hashlib.sha256(limpio.encode("utf-8")).hexdigest()
-
-
-def _es_duplicado_telegram(clave: str, ttl_seg: int = _TG_DEDUP_TTL_SEG) -> bool:
-    ahora = time.monotonic()
-    expiradas = [k for k, exp in _TG_DEDUP_CACHE.items() if exp <= ahora]
-    for k in expiradas:
-        del _TG_DEDUP_CACHE[k]
-    if clave in _TG_DEDUP_CACHE:
-        return True
-    _TG_DEDUP_CACHE[clave] = ahora + ttl_seg
-    return False
-
-
-@app.post("/api/alerta-telegram")
-async def enviar_alerta_telegram(request: Request):
-    try:
-        payload = await request.json()
-    except Exception:
-        return JSONResponse({"telegram_ok": False, "error": "JSON inválido"}, status_code=400)
-
-    texto = str(payload.get("mensaje") or payload.get("mensaje_markdown") or payload.get("texto") or "").strip()
-    if not texto:
-        return JSONResponse({"telegram_ok": False, "error": "Mensaje vacío"}, status_code=400)
-
-    huella = _huella_telegram_texto(texto)
-    async with _TG_DEDUP_LOCK:
-        if _es_duplicado_telegram(f"msg:{huella}"):
-            return {"telegram_ok": True, "deduplicado": True}
-
-    return await despachar_mensaje_telegram(texto)
 
 @app.get("/api/probar-telegram")
 async def probar_telegram(request: Request):
@@ -2969,7 +2825,6 @@ def _es_ultimo_dia_mes_hlv(dt_ve: datetime) -> bool:
     manana = dt_ve + timedelta(days=1)
     return manana.day == 1
 
-
 def _reiniciar_sistema_inicio_anio_hlv(ahora_ve: datetime) -> None:
     fecha_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     _guardar_json_persistente(
@@ -2980,7 +2835,6 @@ def _reiniciar_sistema_inicio_anio_hlv(ahora_ve: datetime) -> None:
     )
     _guardar_json_persistente(ARCHIVO_VICTIMAS, [], sync_gh=True, msg=f"Reinicio víctimas {ahora_ve.year}")
     _guardar_json_persistente(ARCHIVO_WORKSITES, [], sync_gh=True, msg=f"Reinicio worksites {ahora_ve.year}")
-
 
 async def _bucle_cortes_diarios_telegram():
     tz_ve = timezone(timedelta(hours=-4))
@@ -3022,57 +2876,6 @@ async def _bucle_cortes_diarios_telegram():
                     )
                     await despachar_mensaje_telegram(mensaje_corte)
 
-            marca_sem = f"{clave_dia}_CIERRE_SEMANAL"
-            if ahora.weekday() == 6 and hora_min == "21:00" and marca_sem not in enviados_hoy:
-                enviados_hoy.add(marca_sem)
-                base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
-                todos = base.get("eventos", []) if isinstance(base, dict) else base
-                hace_7d = datetime.now(timezone.utc).timestamp() - (7 * 86400)
-                sel_sem = [e for e in todos if float(e.get("timestamp", 0)) >= hace_7d]
-                titulo_sem = f"Cierre Semanal {ahora.strftime('%d/%m/%Y')}"
-                nombre_sem = f"Compendio_y_Cuadros_INSARAG_Semanal_{clave_dia}.xlsx"
-                xlsx_sem = _generar_excel_insarag(sel_sem, titulo_sem, modo="semanal")
-                cap_sem = (
-                    f"📊 CIERRE SEMANAL AUTOMÁTICO • Estándar INSARAG\n"
-                    f"Registros auditados (7d): {len(sel_sem)}\n"
-                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
-                )
-                await _enviar_documento_telegram(nombre_sem, xlsx_sem, cap_sem)
-
-            marca_mes = f"{clave_dia}_CIERRE_MENSUAL"
-            if _es_ultimo_dia_mes_hlv(ahora) and hora_min == "21:00" and marca_mes not in enviados_hoy:
-                enviados_hoy.add(marca_mes)
-                anio_act, mes_act, _ = _obtener_semana_mes_hlv(ahora)
-                base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
-                todos = base.get("eventos", []) if isinstance(base, dict) else base
-                sel_mes = [e for e in todos if e.get("mes") == mes_act and int(e.get("anio", anio_act)) == anio_act]
-                titulo_mes = f"Cierre Mensual {mes_act} {anio_act}"
-                nombre_mes = f"Compendio_y_Cuadros_INSARAG_Mensual_{mes_act}_{anio_act}.xlsx"
-                xlsx_mes = _generar_excel_insarag(sel_mes, titulo_mes, modo="mensual")
-                cap_mes = (
-                    f"📊 CIERRE MENSUAL AUTOMÁTICO • Estándar INSARAG\n"
-                    f"Período: {mes_act} {anio_act} | Registros: {len(sel_mes)}\n"
-                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
-                )
-                await _enviar_documento_telegram(nombre_mes, xlsx_mes, cap_mes)
-
-            marca_anio = f"{clave_dia}_CIERRE_ANUAL"
-            if ahora.month == 12 and ahora.day == 31 and hora_min == "23:55" and marca_anio not in enviados_hoy:
-                enviados_hoy.add(marca_anio)
-                anio_cierre = ahora.year
-                base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
-                todos = base.get("eventos", []) if isinstance(base, dict) else base
-                sel_anio = [e for e in todos if int(e.get("anio", anio_cierre)) == anio_cierre]
-                titulo_anio = f"Cierre Anual {anio_cierre}"
-                nombre_anio = f"Compendio_y_Cuadros_INSARAG_Anual_{anio_cierre}.xlsx"
-                xlsx_anio = _generar_excel_insarag(sel_anio, titulo_anio, modo="anual")
-                cap_anio = (
-                    f"📊 CIERRE ANUAL AUTOMÁTICO • Estándar INSARAG\n"
-                    f"Año: {anio_cierre} | Registros totales: {len(sel_anio)}\n"
-                    f"Fecha/Hora: {ahora.strftime('%d/%m/%Y %H:%M HLV')}"
-                )
-                await _enviar_documento_telegram(nombre_anio, xlsx_anio, cap_anio)
-
             clave_reset_anio = f"RESET_{ahora.year}"
             if ahora.month == 1 and ahora.day == 1 and ahora.hour == 0 and ahora.minute == 0 and clave_reset_anio not in reinicios_anio:
                 reinicios_anio.add(clave_reset_anio)
@@ -3085,73 +2888,8 @@ async def _bucle_cortes_diarios_telegram():
             print(f"[Cron Diario Telegram] {e}")
         await asyncio.sleep(30)
 
-
-async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
-    async with _lock_mapa_inameh:
-        estado = _cargar_estado_mapa_inameh()
-        hallazgo = await obtener_imagen_mapa_riesgo_inameh()
-        if not hallazgo:
-            return {"ok": False, "enviado": False, "motivo": "No se pudo localizar la imagen del mapa en INAMEH"}
-
-        img_bytes, img_url, validez = hallazgo
-        huella = hashlib.sha256(img_bytes).hexdigest()
-        cambio_detectado = huella != estado.get("sha256", "")
-
-        tz_ve = timezone(timedelta(hours=-4))
-        ahora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M HLV")
-        ahora_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        ARCHIVO_MAPA_INAMEH_IMG.write_bytes(img_bytes)
-
-        ahora_ts = datetime.now(timezone.utc).timestamp()
-        ultimo_envio_ts = float(estado.get("ultimo_envio_ts") or 0)
-        ultimo_sha_enviado = str(estado.get("ultimo_sha_enviado") or estado.get("sha256") or "")
-
-        cooldown_seg = 7200 if not cambio_detectado else 1800
-        en_cooldown = (ahora_ts - ultimo_envio_ts) < cooldown_seg
-
-        if huella == ultimo_sha_enviado and (ahora_ts - ultimo_envio_ts) < 3600:
-            return {
-                "ok": True,
-                "enviado": False,
-                "motivo": "Mapa idéntico ya enviado recientemente (deduplicado)",
-                "sha256": huella,
-            }
-
-        if not cambio_detectado and (not forzar or en_cooldown):
-            estado["ultima_revision_utc"] = ahora_utc
-            _guardar_estado_mapa_inameh(estado)
-            return {
-                "ok": True,
-                "enviado": False,
-                "motivo": "Cooldown activo / sin cambios",
-                "sha256": huella,
-            }
-
-        caption = (
-            "🔥 UTEE SUCRE — MAPA DE RIESGO DE INCENDIOS (INAMEH)\n"
-            + (f"📅 Validez: {validez}\n" if validez else "")
-            + f"🛰️ Fuente: {INAMEH_MAPA_RIESGO_URL}\n"
-            + f"🕒 Hora HLV: {ahora_ve}"
-        )
-        ok_tg, detalle_tg = await _enviar_foto_mapa_inameh_telegram(img_bytes, caption)
-        if not ok_tg:
-            return {"ok": False, "enviado": False, "motivo": detalle_tg, "sha256": huella}
-
-        estado.update({
-            "sha256": huella,
-            "ultimo_sha_enviado": huella,
-            "img_url": img_url,
-            "validez": validez,
-            "ultima_revision_utc": ahora_utc,
-            "ultimo_envio_utc": ahora_utc,
-            "ultimo_envio_ts": ahora_ts,
-        })
-        _guardar_estado_mapa_inameh(estado)
-        return {"ok": True, "enviado": True, "cambio_detectado": cambio_detectado, "sha256": huella, "img_url": img_url}
-
-
 async def _bucle_vigilancia_mapa_inameh(intervalo_segundos: int = 1800):
-    await asyncio.sleep(60)
+    await asyncio.sleep(20)
     while True:
         try:
             await verificar_y_enviar_mapa_inameh(forzar=False)
@@ -3159,144 +2897,91 @@ async def _bucle_vigilancia_mapa_inameh(intervalo_segundos: int = 1800):
             print(f"[Vigilancia Mapa INAMEH] {e}")
         await asyncio.sleep(intervalo_segundos)
 
-
-# --- PUENTE AUTOMÁTICO SAM-AT (TELETHON EN LA NUBE) ---
 async def _iniciar_puente_sam_at_en_nube():
     tg_api_id = os.getenv("TG_API_ID", "").strip()
     tg_api_hash = os.getenv("TG_API_HASH", "").strip()
     tg_session = os.getenv("TG_STRING_SESSION", "").strip()
-    canal_destino = int(os.getenv("TELEGRAM_CHAT_ID", "-1004378764314"))
+    canal_env = (os.getenv("SAM_AT_CHANNEL") or "").strip().lower().lstrip("@")
 
     if not (tg_api_id and tg_api_hash and tg_session):
-        print("[SAM-AT] Faltan variables TG_API_ID / TG_API_HASH / TG_STRING_SESSION. Puente desactivado.")
+        print("[SAM-AT] Faltan TG_API_ID / TG_API_HASH / TG_STRING_SESSION. Puente desactivado.")
         return
 
-    try:
-        from telethon import TelegramClient, events
-        from telethon.sessions import StringSession
+    while True:
+        client = None
+        try:
+            from telethon import TelegramClient, events
+            from telethon.sessions import StringSession
 
-        client = TelegramClient(StringSession(tg_session), int(tg_api_id), tg_api_hash)
-        await client.connect()
+            client = TelegramClient(StringSession(tg_session), int(tg_api_id), tg_api_hash)
+            await client.connect()
 
-        if not await client.is_user_authorized():
-            print("[SAM-AT] La sesión StringSession no está autorizada.")
-            return
-
-        canal_origen = None
-        async for dialog in client.iter_dialogs():
-            if "sam-at" in (dialog.name or "").lower():
-                canal_origen = dialog.entity
-                print(f"[SAM-AT] Conectado en la nube a: {dialog.name} | ID: {dialog.id}")
-                break
-
-        if not canal_origen:
-            print("[SAM-AT] No se encontró el canal SAM-AT en los diálogos.")
-            return
-
-        sam_at_vistos = set()
-
-        @client.on(events.NewMessage(chats=canal_origen))
-        async def _reenviar_mapa_sam_at(event):
-            if event.id in sam_at_vistos:
+            if not await client.is_user_authorized():
+                print("[SAM-AT] StringSession no autorizada.")
                 return
-            if event.photo or event.document:
-                sam_at_vistos.add(event.id)
-                if len(sam_at_vistos) > 500:
-                    sam_at_vistos.clear()
-                caption = event.raw_text or "🔥 Mapa actualizado desde SAM-AT (INAMEH)"
-                await client.send_file(
-                    canal_destino,
-                    event.media,
-                    caption=f"{caption}\n\n📡 Fuente: SAM-AT • UTEE Sucre",
-                )
-                print(f"[SAM-AT] Mapa {event.id} reenviado al canal UTEE.")
 
-        await client.run_until_disconnected()
-    except Exception as e:
-        print(f"[SAM-AT] Error en puente nube: {e}")
+            canal_origen = None
+            async for dialog in client.iter_dialogs():
+                nom = (dialog.name or "").lower()
+                usr = (getattr(dialog.entity, "username", "") or "").lower()
+                if (canal_env and (canal_env in nom or canal_env == usr or canal_env == str(dialog.id))) or any(
+                    v in nom or v in usr for v in ("sam-at", "sam at", "sam_at", "samat")
+                ):
+                    canal_origen = dialog.entity
+                    print(f"[SAM-AT] Conectado en la nube a: {dialog.name} | ID: {dialog.id}")
+                    break
 
+            if not canal_origen:
+                print("[SAM-AT] No se encontró el canal SAM-AT. Reintentando en 5 min...")
+                await client.disconnect()
+                await asyncio.sleep(300)
+                continue
+
+            @client.on(events.NewMessage(chats=canal_origen))
+            async def _reenviar_mapa_sam_at(event):
+                if not (event.photo or (event.document and (getattr(event.document, "mime_type", "") or "").startswith("image/"))):
+                    return
+                img_bytes = await client.download_media(event.message, file=bytes)
+                if not img_bytes or len(img_bytes) < 12000:
+                    return
+
+                huella = hashlib.sha256(img_bytes).hexdigest()
+                rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
+                if not isinstance(rem, dict):
+                    rem = {}
+                hashes_vistos = list(rem.get("sam_at_hashes", []))
+                sha_inameh = str((rem.get("inameh_mapa_riesgo_state") or {}).get("ultimo_sha_enviado") or "")
+                if huella in hashes_vistos or (sha_inameh and huella == sha_inameh):
+                    return
+
+                tz_ve = timezone(timedelta(hours=-4))
+                ahora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M HLV")
+                texto_base = (event.raw_text or "🔥 Mapa actualizado desde SAM-AT (INAMEH)").strip()
+                caption = f"{texto_base[:850]}\n\n📡 Fuente: SAM-AT • UTEE Sucre\n🕒 Hora HLV: {ahora_ve}"
+
+                ok_tg, _ = await _enviar_foto_mapa_inameh_telegram(img_bytes, caption)
+                if ok_tg:
+                    hashes_vistos.append(huella)
+                    rem["sam_at_hashes"] = hashes_vistos[-100:]
+                    await asyncio.to_thread(_guardar_estado_gist_global_sync, rem)
+                    print(f"[SAM-AT] Mapa {event.id} enviado por Bot al grupo UTEE.")
+
+            await client.run_until_disconnected()
+        except Exception as e:
+            print(f"[SAM-AT] Reconectando en 90s tras error: {e}")
+        finally:
+            if client:
+                try:
+                    await client.disconnect()
+                except Exception:
+                    pass
+        await asyncio.sleep(90)
 
 @app.on_event("startup")
 async def iniciar_tareas_programadas_utee():
     asyncio.create_task(_bucle_cortes_diarios_telegram())
     asyncio.create_task(_bucle_vigilancia_mapa_inameh(1800))
     asyncio.create_task(_iniciar_puente_sam_at_en_nube())
-
-rss_router = APIRouter()
-
-RSS_SOURCES = [
-    {
-        "nombre": "Prensa ES (Emergencias 24h)",
-        "categoria": "emergencia",
-        "url": "https://news.google.com/rss/search?q=(inundaci%C3%B3n+OR+inundaciones+OR+temporal+OR+desborde+OR+derrumbe+OR+evacuados)+when:1d&hl=es-419&gl=US&ceid=US:es-419",
-    },
-    {
-        "nombre": "Prensa EN (Global 24h)",
-        "categoria": "emergencia",
-        "url": "https://news.google.com/rss/search?q=(flood+OR+flooding+OR+landslide+OR+storm+OR+emergency)+when:1d&hl=en-US&gl=US&ceid=US:en",
-    },
-    {
-        "nombre": "ReliefWeb (ONU Desastres)",
-        "categoria": "emergencia",
-        "url": "https://reliefweb.int/disasters/rss.xml",
-    },
-    {
-        "nombre": "OMS / WHO Disease Outbreak News",
-        "categoria": "sanitario",
-        "url": "https://www.who.int/feeds/entity/csr/don/en/rss.xml",
-    },
-    {
-        "nombre": "Prensa ES (Brotes y Salud 24h)",
-        "categoria": "sanitario",
-        "url": "https://news.google.com/rss/search?q=(brote+OR+epidemia+OR+dengue+OR+leptospirosis+OR+c%C3%B3lera+OR+%22viruela+s%C3%ADmica%22+OR+mpox)+when:1d&hl=es-419&gl=US&ceid=US:es-419",
-    },
-    {
-        "nombre": "Prensa EN (Outbreaks 24h)",
-        "categoria": "sanitario",
-        "url": "https://news.google.com/rss/search?q=(outbreak+OR+epidemic+OR+WHO+OR+PAHO+OR+cholera+OR+mpox)+when:1d&hl=en-US&gl=US&ceid=US:en",
-    },
-]
-
-_rss_cache = {"timestamp": 0, "items": []}
-RSS_CACHE_TTL = 600
-
-
-@rss_router.get("/api/alertas-rss")
-def obtener_alertas_rss(pais: str = "", categoria: str = ""):
-    ahora = time.time()
-    if ahora - _rss_cache["timestamp"] > RSS_CACHE_TTL or not _rss_cache["items"]:
-        vistos = set()
-        items = []
-        for src in RSS_SOURCES:
-            try:
-                feed = feedparser.parse(src["url"])
-                for entry in feed.entries[:25]:
-                    titulo = getattr(entry, "title", "").strip()
-                    enlace = getattr(entry, "link", "").strip()
-                    if not titulo or enlace in vistos:
-                        continue
-                    vistos.add(enlace)
-                    items.append({
-                        "fuente": src["nombre"],
-                        "categoria": src.get("categoria", "emergencia"),
-                        "titulo": titulo,
-                        "enlace": enlace,
-                        "fecha": getattr(entry, "published", ""),
-                        "ambito": "internacional",
-                    })
-            except Exception as e:
-                print(f"Error leyendo RSS {src['nombre']}: {e}")
-        _rss_cache["items"] = items
-        _rss_cache["timestamp"] = ahora
-
-    resultados = _rss_cache["items"]
-    if categoria:
-        cat = categoria.strip().lower()
-        resultados = [i for i in resultados if i.get("categoria", "").lower() == cat]
-    if pais:
-        p = pais.strip().lower()
-        resultados = [i for i in resultados if p in i["titulo"].lower()]
-    return {"total": len(resultados), "items": resultados}
 
 # ================= TRAMO FINAL CONSOLIDADO UTEE (CERO FUNCIONES DUPLICADAS NI CHOQUES) =================
 from email.utils import parsedate_to_datetime
@@ -3396,13 +3081,17 @@ async def _recuperar_json_github_si_falta(ruta_local: Path, defecto):
         print(f"[GitHub Restore {ruta_local.name}] {e}")
     return defecto
 
-
 # 2. MAPA INAMEH: SOLO ENVIAR CUANDO LA PÁGINA OFICIAL DE INAMEH REALMENTE ACTUALICE LA IMAGEN O VALIDEZ
 async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
     async with _lock_mapa_inameh:
-        estado = await _recuperar_json_github_si_falta(ARCHIVO_MAPA_INAMEH_STATE, {})
-        if not isinstance(estado, dict):
-            estado = {}
+        remoto = await asyncio.to_thread(_leer_estado_gist_global_sync)
+        if not isinstance(remoto, dict):
+            remoto = {}
+        estado = remoto.get("inameh_mapa_riesgo_state")
+        if not isinstance(estado, dict) or not estado:
+            estado = await _recuperar_json_github_si_falta(ARCHIVO_MAPA_INAMEH_STATE, {})
+            if not isinstance(estado, dict):
+                estado = {}
 
         hallazgo = await obtener_imagen_mapa_riesgo_inameh()
         if not hallazgo:
@@ -3410,37 +3099,15 @@ async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
 
         img_bytes, img_url, validez = hallazgo
         huella = hashlib.sha256(img_bytes).hexdigest()
-        validez_norm = re.sub(r"\s+", " ", (validez or "")).strip().lower()
+        ARCHIVO_MAPA_INAMEH_IMG.write_bytes(img_bytes)
 
         ultimo_sha = str(estado.get("ultimo_sha_enviado") or estado.get("sha256") or "")
-        ultima_validez = str(estado.get("validez_norm") or "")
-        ultima_url = str(estado.get("img_url") or "")
-
-        misma_imagen = bool(ultimo_sha and huella == ultimo_sha)
-        misma_edicion = bool(validez_norm and ultima_validez and validez_norm == ultima_validez and img_url == ultima_url)
-        cambio_real_en_fuente = not (misma_imagen or misma_edicion)
+        if ultimo_sha and huella == ultimo_sha and not forzar:
+            return {"ok": True, "enviado": False, "motivo": "Mismo mapa ya enviado (Gist verificado)", "sha256": huella}
 
         tz_ve = timezone(timedelta(hours=-4))
         ahora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M HLV")
         ahora_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
-        ahora_ts = datetime.now(timezone.utc).timestamp()
-        ARCHIVO_MAPA_INAMEH_IMG.write_bytes(img_bytes)
-
-        if not cambio_real_en_fuente and not forzar:
-            return {
-                "ok": True,
-                "enviado": False,
-                "motivo": "Sin actualización nueva en la página de INAMEH",
-                "sha256": huella,
-            }
-
-        if misma_imagen and (ahora_ts - float(estado.get("ultimo_envio_ts") or 0)) < 21600:
-            return {
-                "ok": True,
-                "enviado": False,
-                "motivo": "Esta edición del mapa INAMEH ya fue enviada al grupo",
-                "sha256": huella,
-            }
 
         caption = (
             "🔥 UTEE SUCRE — MAPA DE RIESGO DE INCENDIOS (INAMEH)\n"
@@ -3452,35 +3119,19 @@ async def verificar_y_enviar_mapa_inameh(forzar: bool = False) -> dict:
         if not ok_tg:
             return {"ok": False, "enviado": False, "motivo": detalle_tg, "sha256": huella}
 
-        estado.update({
+        nuevo_estado = {
             "sha256": huella,
             "ultimo_sha_enviado": huella,
             "validez": validez,
-            "validez_norm": validez_norm,
             "img_url": img_url,
-            "ultima_revision_utc": ahora_utc,
             "ultimo_envio_utc": ahora_utc,
-            "ultimo_envio_ts": ahora_ts,
-        })
-        _guardar_json_persistente(ARCHIVO_MAPA_INAMEH_STATE, estado, sync_gh=True, msg="Estado Mapa INAMEH [skip ci]")
-        return {"ok": True, "enviado": True, "cambio_detectado": cambio_real_en_fuente, "sha256": huella}
+            "ultimo_envio_ts": time.time(),
+        }
+        _guardar_json_persistente(ARCHIVO_MAPA_INAMEH_STATE, nuevo_estado, sync_gh=False)
+        remoto["inameh_mapa_riesgo_state"] = nuevo_estado
+        await asyncio.to_thread(_guardar_estado_gist_global_sync, remoto)
+        return {"ok": True, "enviado": True, "sha256": huella}
 
-
-# Limpiar rutas previas una sola vez para evitar cualquier duplicidad en FastAPI
-app.router.routes = [
-    r for r in app.router.routes
-    if getattr(r, "path", "") not in {
-        "/api/alerta-telegram",
-        "/api/alertas-rss",
-        "/api/compendio-telegram-archivo",
-        "/api/compendio-descargar-xlsx",
-        "/api/compendio-eliminar-evento",
-        "/api/sesiones-bitacora-permanente",
-        "/api/sesiones-eliminar-registro",
-        "/api/sesiones-exportar-xlsx",
-        "/api/estado-sincronizado-utee",
-    }
-]
 
 
 # 3. DEDUPLICACIÓN PERSISTENTE DE ALERTAS AUTOMÁTICAS EN TELEGRAM
@@ -3496,7 +3147,6 @@ def _huella_alerta_estable(texto: str) -> tuple[str, int]:
     sin_hora = " ".join(sin_hora.split())
     ttl = 90 if es_manual_o_corte else 43200
     return hashlib.sha256(sin_hora.encode("utf-8")).hexdigest()[:24], ttl
-
 
 @app.post("/api/alerta-telegram")
 async def enviar_alerta_telegram_persistente(request: Request):
@@ -3514,7 +3164,9 @@ async def enviar_alerta_telegram_persistente(request: Request):
 
     async with _LOCK_DEDUP_PERSIST:
         if not _CACHE_DEDUP_MEM:
-            guardado = await _recuperar_json_github_si_falta(ARCHIVO_TG_DEDUP_PERSIST, {})
+            remoto = await asyncio.to_thread(_leer_estado_gist_global_sync)
+            desde_gist = remoto.get("telegram_alertas_dedup", {}) if isinstance(remoto, dict) else {}
+            guardado = desde_gist or await _recuperar_json_github_si_falta(ARCHIVO_TG_DEDUP_PERSIST, {})
             if isinstance(guardado, dict):
                 _CACHE_DEDUP_MEM.update({k: float(v) for k, v in guardado.items() if float(v) > ahora_ts})
 
@@ -3525,10 +3177,19 @@ async def enviar_alerta_telegram_persistente(request: Request):
             return {"telegram_ok": True, "deduplicado": True}
 
         _CACHE_DEDUP_MEM[huella] = ahora_ts + ttl
-        _guardar_json_persistente(ARCHIVO_TG_DEDUP_PERSIST, _CACHE_DEDUP_MEM, sync_gh=False)
+        copia_dedup = dict(_CACHE_DEDUP_MEM)
+        _guardar_json_persistente(ARCHIVO_TG_DEDUP_PERSIST, copia_dedup, sync_gh=False)
+
+        async def _respaldar_dedup_en_gist(d_copy: dict):
+            rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
+            if not isinstance(rem, dict):
+                rem = {}
+            rem["telegram_alertas_dedup"] = d_copy
+            await asyncio.to_thread(_guardar_estado_gist_global_sync, rem)
+
+        asyncio.create_task(_respaldar_dedup_en_gist(copia_dedup))
 
     return await despachar_mensaje_telegram(texto)
-
 
 # 4. COMPENDIO EXCEL (.XLSX) + ENVÍO MANUAL Y CIERRES AUTOMÁTICOS A TELEGRAM (UNA SOLA INSTANCIA)
 async def _enviar_xlsx_compendio_telegram_utee(nombre_archivo: str, contenido_bytes: bytes, caption: str) -> dict:
@@ -5192,7 +4853,6 @@ async def api_obtener_espejo_vivo_pc_movil(desde_ts: float = 0.0):
         "eventos": _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"][:400],
     }
 
-
 @app.post("/api/espejo-vivo-pc-movil")
 async def api_publicar_espejo_vivo_desde_pc(request: Request):
     try:
@@ -5200,21 +4860,32 @@ async def api_publicar_espejo_vivo_desde_pc(request: Request):
     except Exception:
         return JSONResponse({"ok": False, "error": "JSON inválido"}, status_code=400)
 
+    user = _verificar_sesion_unificada_utee(request)
+    rol_actual = str((user or {}).get("rol") or body.get("rol") or "").lower().strip()
+    es_pc_master_creadora = rol_actual in ROLES_SOLO_CREADORA
+
     entrantes = body.get("eventos")
     contadores_in = body.get("contadores_pc")
-    es_autoridad_pc = bool(body.get("es_autoridad_pc"))
+    es_autoridad_pc = bool(body.get("es_autoridad_pc")) and es_pc_master_creadora
 
     async with _LOCK_ESPEJO_VIVO:
         await _hidratar_espejo_vivo_desde_disco_y_gist()
 
+        now_ts = time.time()
+        if es_pc_master_creadora:
+            _CACHE_ESPEJO_EVENTOS_VIVOS["ultimo_pulso_master_ts"] = now_ts
+
+        master_activo = (now_ts - float(_CACHE_ESPEJO_EVENTOS_VIVOS.get("ultimo_pulso_master_ts") or 0)) < 180
+
+        # Los contadores oficiales los dicta la PC Master (Creadora); la PC Secundaria solo actualiza si el Master lleva >3 min apagado
         if isinstance(contadores_in, dict) and contadores_in:
-            _CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"] = contadores_in
+            if es_pc_master_creadora or not master_activo or not _CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"]:
+                _CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"] = contadores_in
 
         if isinstance(entrantes, list):
             if es_autoridad_pc and len(entrantes) > 0:
                 _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"] = _deduplicar_eventos_unificado_utee(entrantes)[:1500]
             else:
-                # Primero los entrantes y luego los previos, deduplicando por huella física (sin chocar idUnico vs id)
                 fusionados = _deduplicar_eventos_unificado_utee(entrantes + _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"])
                 _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"] = sorted(
                     fusionados,
@@ -5222,25 +4893,32 @@ async def api_publicar_espejo_vivo_desde_pc(request: Request):
                     reverse=True,
                 )[:1500]
 
-        _CACHE_ESPEJO_EVENTOS_VIVOS["version_ts"] = time.time()
+        _CACHE_ESPEJO_EVENTOS_VIVOS["version_ts"] = now_ts
 
         ultimo_save = float(_CACHE_ESPEJO_EVENTOS_VIVOS.get("ultimo_gist_ts") or 0)
-        if (time.time() - ultimo_save) > 60:
-            _CACHE_ESPEJO_EVENTOS_VIVOS["ultimo_gist_ts"] = time.time()
-            evs_copy = list(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"][:900])
-            cnt_copy = dict(_CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"])
+        if (now_ts - ultimo_save) > 60 or es_pc_master_creadora:
+            if (now_ts - ultimo_save) > 25:
+                _CACHE_ESPEJO_EVENTOS_VIVOS["ultimo_gist_ts"] = now_ts
+                evs_copy = list(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"][:900])
+                cnt_copy = dict(_CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"])
 
-            async def _persistir():
-                rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
-                if not isinstance(rem, dict):
-                    rem = {}
-                rem["espejo_eventos_pc"] = evs_copy
-                rem["contadores_etiquetas_pc"] = cnt_copy
-                await asyncio.to_thread(_guardar_estado_gist_global_sync, rem)
+                async def _persistir():
+                    rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
+                    if not isinstance(rem, dict):
+                        rem = {}
+                    rem["espejo_eventos_pc"] = evs_copy
+                    rem["contadores_etiquetas_pc"] = cnt_copy
+                    await asyncio.to_thread(_guardar_estado_gist_global_sync, rem)
 
-            asyncio.create_task(_persistir())
+                asyncio.create_task(_persistir())
 
-    return {"ok": True, "total": len(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"])}
+    return {
+        "ok": True,
+        "master_activo": master_activo,
+        "es_master": es_pc_master_creadora,
+        "total": len(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"]),
+    }
+
 
 if __name__ == "__main__":
     import uvicorn
