@@ -2825,3 +2825,193 @@ async def ordenar_repliegue_con_auditoria_entrega(
         "fallidos_o_bloqueados": fallidos,
         "sin_vincular": sin_vincular,
     }
+
+# ==============================================================================
+# ACELERADOR RAM DE NÓMINA, AUTH Y GIST (REFRESH INSTANTÁNEO < 0.02s Y AHORRO RED)
+# ==============================================================================
+_CACHE_NOMINA_RAM: Optional[Dict[str, Any]] = None
+_CACHE_NOMINA_SYNC_TS: float = 0.0
+_LOCK_GIST_NOMINA_BG = False
+_ULTIMO_HASH_PERSONAL_GIST: str = ""
+_CACHE_AUTH_RAPIDA: Dict[str, tuple] = {}  # {llave_hash: (ts_expira, dict_sesion)}
+_ULTIMO_PUSH_SESIONES_GIST_TS: float = 0.0
+
+
+def _firma_personal_nomina(data: Dict[str, Any]) -> str:
+    """Detecta si cambió algún dato real de personal o vinculación (ignorando last_update_id)."""
+    resumen = {
+        "v": bool(data.get("vinculacion_abierta", False)),
+        "p": [
+            (
+                p.get("numero"),
+                p.get("cedula"),
+                p.get("nombre"),
+                p.get("grado"),
+                p.get("redi"),
+                p.get("cuadrilla"),
+                p.get("chat_id"),
+                p.get("activo", True),
+            )
+            for p in (data.get("personal") or [])
+            if isinstance(p, dict)
+        ],
+    }
+    return _hashlib_ses.md5(json.dumps(resumen, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+# 1) Cachear validación de credenciales en RAM (evita 120,000 rondas PBKDF2 en cada clic de Refresh)
+_validar_credencial_orig_lenta = _validar_credencial_unificada
+
+
+def _validar_credencial_unificada_rapida(usr_key: str, password: str, cedula: str = "") -> Optional[Dict[str, str]]:
+    ahora = time.time()
+    k_cache = _hashlib_ses.sha256(f"{usr_key}|{password}|{cedula}".encode("utf-8")).hexdigest()
+    item = _CACHE_AUTH_RAPIDA.get(k_cache)
+    if item and item[0] > ahora:
+        return item[1]
+    res = _validar_credencial_orig_lenta(usr_key, password, cedula)
+    if res:
+        _CACHE_AUTH_RAPIDA[k_cache] = (ahora + 300.0, res)
+    return res
+
+
+_validar_credencial_unificada = _validar_credencial_unificada_rapida
+
+
+# 2) Nómina 100% en RAM + Hidratación no bloqueante en segundo plano
+def _refrescar_nomina_desde_gist_bg() -> None:
+    global _CACHE_NOMINA_RAM, _CACHE_NOMINA_SYNC_TS, _LOCK_GIST_NOMINA_BG, _ULTIMO_HASH_PERSONAL_GIST
+    if _LOCK_GIST_NOMINA_BG or not GIST_TOKEN_NOMINA:
+        return
+    _LOCK_GIST_NOMINA_BG = True
+    try:
+        remota = _leer_nomina_desde_gist_sync()
+        _CACHE_NOMINA_SYNC_TS = time.time()
+        if remota and isinstance(remota.get("personal"), list):
+            actual = _CACHE_NOMINA_RAM or {"vinculacion_abierta": False, "last_update_id": 0, "personal": []}
+            rem_por_ced = {
+                limpiar_cedula(p.get("cedula", "")): p
+                for p in remota["personal"]
+                if isinstance(p, dict) and limpiar_cedula(p.get("cedula", ""))
+            }
+            rem_por_num = {str(p.get("numero")): p for p in remota["personal"] if isinstance(p, dict)}
+            base_lista = actual.get("personal") if actual.get("personal") else remota["personal"]
+
+            fusion = []
+            vistos_num = set()
+            for item in base_lista:
+                if not isinstance(item, dict):
+                    continue
+                ced_k = limpiar_cedula(item.get("cedula", ""))
+                num_k = str(item.get("numero", ""))
+                r_item = rem_por_ced.get(ced_k) or rem_por_num.get(num_k) or {}
+                copia = {**r_item, **item}
+                if not copia.get("chat_id") and r_item.get("chat_id"):
+                    copia["chat_id"] = r_item["chat_id"]
+                fusion.append(copia)
+                vistos_num.add(str(copia.get("numero")))
+
+            for r_item in remota["personal"]:
+                if isinstance(r_item, dict) and str(r_item.get("numero")) not in vistos_num:
+                    fusion.append(r_item)
+
+            nuevo_estado = {
+                "vinculacion_abierta": bool(actual.get("vinculacion_abierta", remota.get("vinculacion_abierta", False))),
+                "last_update_id": max(int(actual.get("last_update_id") or 0), int(remota.get("last_update_id") or 0)),
+                "personal": sorted(fusion, key=lambda x: int(x.get("numero", 9999))),
+            }
+            _CACHE_NOMINA_RAM = nuevo_estado
+            _ULTIMO_HASH_PERSONAL_GIST = _firma_personal_nomina(nuevo_estado)
+            ARCHIVO_NOMINA.write_text(json.dumps(nuevo_estado, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as e:
+        print(f"[Sync Nómina BG] {e}")
+    finally:
+        _LOCK_GIST_NOMINA_BG = False
+
+
+def cargar_nomina() -> Dict[str, Any]:
+    global _CACHE_NOMINA_RAM, _NOMINA_HIDRATADA_DESDE_NUBE, _ULTIMO_HASH_PERSONAL_GIST
+    if _CACHE_NOMINA_RAM is not None:
+        # Si pasaron más de 45s, verificar Gist en segundo plano SIN hacer esperar al usuario
+        if GIST_TOKEN_NOMINA and (time.time() - _CACHE_NOMINA_SYNC_TS) > 45.0 and not _LOCK_GIST_NOMINA_BG:
+            try:
+                asyncio.get_running_loop().run_in_executor(None, _refrescar_nomina_desde_gist_bg)
+            except RuntimeError:
+                pass
+        return _CACHE_NOMINA_RAM
+
+    local_data = {"vinculacion_abierta": False, "last_update_id": 0, "personal": []}
+    if ARCHIVO_NOMINA.exists():
+        try:
+            leido = json.loads(ARCHIVO_NOMINA.read_text(encoding="utf-8"))
+            if isinstance(leido, dict):
+                local_data = leido
+        except Exception:
+            pass
+
+    _CACHE_NOMINA_RAM = local_data
+    _ULTIMO_HASH_PERSONAL_GIST = _firma_personal_nomina(local_data)
+
+    if not _NOMINA_HIDRATADA_DESDE_NUBE and GIST_TOKEN_NOMINA:
+        _NOMINA_HIDRATADA_DESDE_NUBE = True
+        try:
+            asyncio.get_running_loop().run_in_executor(None, _refrescar_nomina_desde_gist_bg)
+        except RuntimeError:
+            _refrescar_nomina_desde_gist_bg()
+
+    return _CACHE_NOMINA_RAM
+
+
+def guardar_nomina(data: Dict[str, Any]) -> None:
+    global _CACHE_NOMINA_RAM, _ULTIMO_HASH_PERSONAL_GIST
+    personal = [p for p in data.get("personal", []) if isinstance(p, dict)]
+    for i, p in enumerate(personal, start=1):
+        try:
+            p["numero"] = int(p.get("numero") or i)
+        except Exception:
+            p["numero"] = i
+    data["personal"] = sorted(personal, key=lambda x: int(x["numero"]))
+    _CACHE_NOMINA_RAM = data
+
+    texto_json = json.dumps(data, ensure_ascii=False, indent=2)
+    tmp_path = ARCHIVO_NOMINA.with_suffix(".json.tmp")
+    tmp_path.write_text(texto_json, encoding="utf-8")
+    os.replace(tmp_path, ARCHIVO_NOMINA)
+
+    # Solo subir al Gist si realmente cambió el personal o el estado de vinculación (NO cada 4s por last_update_id)
+    firma_nueva = _firma_personal_nomina(data)
+    if GIST_TOKEN_NOMINA and firma_nueva != _ULTIMO_HASH_PERSONAL_GIST:
+        _ULTIMO_HASH_PERSONAL_GIST = firma_nueva
+        try:
+            asyncio.get_running_loop().run_in_executor(None, _subir_nomina_a_gist_sync, texto_json)
+        except RuntimeError:
+            _subir_nomina_a_gist_sync(texto_json)
+
+
+# 3) Evitar que los pulsos de sesión suban al Gist cada pocos segundos saturando la red
+_guardar_bitacora_orig_frecuente = guardar_bitacora_sesiones
+
+
+def guardar_bitacora_sesiones(lista: List[Dict[str, Any]]) -> None:
+    global _ULTIMO_PUSH_SESIONES_GIST_TS
+    limpia = []
+    vistos = set()
+    for item in lista:
+        if not isinstance(item, dict):
+            continue
+        rid = _id_historico_sesion(item)
+        if rid in _CACHE_BORRADOS_SESIONES or rid in vistos:
+            continue
+        vistos.add(rid)
+        item["id_registro"] = rid
+        limpia.append(item)
+
+    ARCHIVO_BITACORA_SESIONES.write_text(json.dumps(limpia, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    ahora = time.time()
+    if GIST_TOKEN_NOMINA and (ahora - _ULTIMO_PUSH_SESIONES_GIST_TS) >= 60.0:
+        _ULTIMO_PUSH_SESIONES_GIST_TS = ahora
+        try:
+            asyncio.get_running_loop().run_in_executor(None, _subir_sesiones_a_gist_sync, limpia)
+        except RuntimeError:
+            pass
