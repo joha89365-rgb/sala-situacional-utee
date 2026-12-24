@@ -4929,39 +4929,192 @@ async def _middleware_puente_login_y_compendio_movil_pc(request: Request, call_n
 
     return resp
 
-# 4. Reforzar deduplicación semántica en /api/alerta-telegram para que PC y Móvil NUNCA dupliquen el mismo evento físico
+# 4. DEDUPLICACIÓN SEMÁNTICA UNIFICADA (TELEGRAM + COMPENDIO + ESPEJO PC <-> MÓVIL)
+import unicodedata
+
+
+def _quitar_acentos_utee(txt: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", str(txt or ""))
+    return "".join(c for c in nfkd if not unicodedata.combining(c))
+
+
+def _huella_semantica_evento_utee(ev: dict) -> str:
+    """Firma única del evento físico real aunque venga con 'id' (Python) o 'idUnico' (JS PC/Móvil)."""
+    if not isinstance(ev, dict):
+        return ""
+
+    cat_raw = _quitar_acentos_utee(ev.get("categoria") or ev.get("tipo") or "EVENTO").upper().strip()
+    if "TERREMOTO" in cat_raw or "SISMO" in cat_raw:
+        cat = "SISMO"
+    elif "INUND" in cat_raw:
+        cat = "INUNDACION"
+    elif any(k in cat_raw for k in ("ONDA", "VAGUADA", "HURACAN", "TORMENTA")):
+        cat = "ONDAS_VAGUADAS"
+    elif "VOLC" in cat_raw:
+        cat = "VOLCAN"
+    elif "EPIDEM" in cat_raw or "SANIT" in cat_raw:
+        cat = "EPIDEMIOLOGIA"
+    elif "INCEND" in cat_raw:
+        cat = "INCENDIO"
+    elif "DESLIZ" in cat_raw or "DERRUMB" in cat_raw:
+        cat = "DESLIZAMIENTO"
+    else:
+        cat = re.sub(r"\W+", "_", cat_raw)[:20]
+
+    tit = _quitar_acentos_utee(ev.get("titulo") or "").lower()
+    ubi = _quitar_acentos_utee(ev.get("ubicacion") or "").lower()
+
+    lat_f = _a_float_seguro(ev.get("lat"))
+    lon_f = _a_float_seguro(ev.get("lon"))
+    if (lat_f is None or lon_f is None) and ev.get("coordenadas"):
+        m_c = re.search(r"(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)", str(ev.get("coordenadas")))
+        if m_c:
+            lat_f, lon_f = float(m_c.group(1)), float(m_c.group(2))
+
+    # A) Sismos: misma fecha + magnitud redondeada + coordenadas (~22 km) = mismo sismo aunque venga de 2 fuentes
+    if cat == "SISMO":
+        mag_f = _a_float_seguro(ev.get("mag_num") or ev.get("magnitud") or tit)
+        mag_k = f"{round(mag_f, 1):.1f}" if mag_f is not None else ""
+        if lat_f is not None and lon_f is not None:
+            lat_g = round(lat_f * 5) / 5.0
+            lon_g = round(lon_f * 5) / 5.0
+            fh_s = str(ev.get("hora_hlv") or ev.get("fecha_hlv") or ev.get("fechaHoraStr") or "")
+            m_dia = re.search(r"(\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})", fh_s)
+            dia_k = m_dia.group(1).replace("-", "/") if m_dia else datetime.now(timezone(timedelta(hours=-4))).strftime("%d/%m/%Y")
+            return f"sem|SISMO|{dia_k}|{mag_k}|{lat_g:.1f},{lon_g:.1f}"
+
+    # B) Lluvias / Vaguadas regionales VE: 1 registro por REDI cada bloque de 6h (evita duplicar al cambiar de hora)
+    ev_id_raw = str(ev.get("id") or "")
+    for id_reg, nom_redi, _, _, _ in REGIONALES_CLIMA_VE:
+        nom_clean = _quitar_acentos_utee(nom_redi).lower()
+        if nom_clean in ubi or nom_clean in tit or f"hidro_vag_{id_reg}" in ev_id_raw or f"hidro_inund_{id_reg}" in ev_id_raw:
+            ahora_ve = datetime.now(timezone(timedelta(hours=-4)))
+            return f"sem|{cat}|REDI_{id_reg}|{ahora_ve.strftime('%Y%m%d')}_B{ahora_ve.hour // 6}"
+
+    # C) Resto de eventos (GDACS, Volcanes, OMS/OPS, NHC, EONET, Manuales)
+    tit_base = re.sub(r"\([^)]*\d+[^)]*\)", "", tit)
+    tit_base = re.sub(r"[^a-z0-9]+", " ", tit_base).strip()
+    ubi_base = re.sub(r"^(venezuela|internacional|monitoreo\s+\w+)\s*", "", ubi)
+    ubi_base = re.sub(r"[^a-z0-9]+", " ", ubi_base).strip()
+
+    if lat_f is not None and lon_f is not None and not tit_base:
+        return f"sem|{cat}|{round(lat_f, 1)},{round(lon_f, 1)}"
+
+    return f"sem|{cat}|{tit_base[:55]}|{ubi_base[:35]}"
+
+
+def _deduplicar_eventos_unificado_utee(lista: list) -> list:
+    """Elimina duplicados por ID exacto, por idUnico y por huella semántica física."""
+    vistos_id: set[str] = set()
+    vistos_sem: dict[str, int] = {}
+    salida: list[dict] = []
+
+    for ev in lista:
+        if not isinstance(ev, dict):
+            continue
+        eid = str(ev.get("id") or "").strip().lower()
+        eunico = str(ev.get("idUnico") or "").strip().lower()
+        tit_l = str(ev.get("titulo") or "").strip().lower()
+        ubi_l = str(ev.get("ubicacion") or "").strip().lower()
+
+        if (eid and f"id:{eid}" in _SET_EVENTOS_ELIMINADOS_GLOBAL) or (eunico and f"id:{eunico}" in _SET_EVENTOS_ELIMINADOS_GLOBAL):
+            continue
+        if f"par:{tit_l}|{ubi_l}" in _SET_EVENTOS_ELIMINADOS_GLOBAL:
+            continue
+        if (eid and eid in vistos_id) or (eunico and eunico in vistos_id):
+            continue
+
+        h_sem = _huella_semantica_evento_utee(ev)
+        if h_sem and h_sem in vistos_sem:
+            idx_prev = vistos_sem[h_sem]
+            prev = salida[idx_prev]
+            if ev.get("idUnico") and not prev.get("idUnico"):
+                salida[idx_prev] = {**prev, **ev}
+            if eid:
+                vistos_id.add(eid)
+            if eunico:
+                vistos_id.add(eunico)
+            continue
+
+        if eid:
+            vistos_id.add(eid)
+        if eunico:
+            vistos_id.add(eunico)
+        if h_sem:
+            vistos_sem[h_sem] = len(salida)
+        salida.append(ev)
+
+    return salida
+
+
+# Aplicar filtro semántico directo al guardar en Compendio INSARAG
+_registrar_eventos_compendio_base = _registrar_eventos_compendio_insarag
+
+
+def _registrar_eventos_compendio_sin_duplicados(lista_eventos: list, operador_firma: str = "Sistema Automático UTEE"):
+    if not lista_eventos:
+        return
+    base = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": [], "meses_cerrados": []})
+    existentes_lista = base.get("eventos", []) if isinstance(base, dict) else (base if isinstance(base, list) else [])
+    huellas_existentes = {_huella_semantica_evento_utee(e) for e in existentes_lista if isinstance(e, dict)}
+    huellas_existentes.discard("")
+
+    nuevos_reales = []
+    for ev in _deduplicar_eventos_unificado_utee(lista_eventos):
+        h = _huella_semantica_evento_utee(ev)
+        if h and h in huellas_existentes:
+            continue
+        if h:
+            huellas_existentes.add(h)
+        nuevos_reales.append(ev)
+
+    if nuevos_reales:
+        _registrar_eventos_compendio_base(nuevos_reales, operador_firma=operador_firma)
+
+
+_registrar_eventos_compendio_insarag = _registrar_eventos_compendio_sin_duplicados
+
+
+# Huella única de Telegram (con y sin coordenadas) para que al iniciar sesión en PC o Móvil nunca reenvíe el mismo evento
 _huella_alerta_estable_prev = _huella_alerta_estable
 
 
 def _huella_alerta_estable_cruzada_pc_movil(texto: str) -> tuple[str, int]:
-    t_low = (texto or "").lower()
+    t_low = _quitar_acentos_utee(texto or "").lower()
     es_corte_o_prueba = any(k in t_low for k in (
         "reporte matutino", "reporte nocturno", "reporte diario", "monitoreo situacional utee", "prueba de enlace"
     ))
     es_manual = "reporte operativo" in t_low or "reporte en sala" in t_low
 
-    m_coord = re.search(r"(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)", t_low)
-    if m_coord and not es_corte_o_prueba and not es_manual:
-        lat_r = round(float(m_coord.group(1)), 1)
-        lon_r = round(float(m_coord.group(2)), 1)
-        cat_m = "evento"
-        for c_k in ("terremoto", "sismo", "tsunami", "inund", "desliz", "incend", "volc", "epidemiol", "onda", "vaguada", "clima"):
-            if c_k in t_low:
-                cat_m = c_k
-                break
-        m_mag = re.search(r"\bm\s*(\d+(?:\.\d+)?)", t_low)
-        mag_r = m_mag.group(1) if m_mag else ""
-        semilla_fisica = f"ev_fisico|{cat_m}|{lat_r},{lon_r}|{mag_r}"
-        return hashlib.sha256(semilla_fisica.encode("utf-8")).hexdigest()[:24], 43200
+    if not es_corte_o_prueba and not es_manual:
+        m_coord = re.search(r"(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)", t_low)
+        if m_coord:
+            lat_r = round(float(m_coord.group(1)), 1)
+            lon_r = round(float(m_coord.group(2)), 1)
+            cat_m = "evento"
+            for c_k in ("terremoto", "sismo", "tsunami", "inund", "desliz", "incend", "volc", "epidemiol", "onda", "vaguada", "clima"):
+                if c_k in t_low:
+                    cat_m = c_k
+                    break
+            m_mag = re.search(r"\bm\s*(\d+(?:\.\d+)?)", t_low)
+            mag_r = m_mag.group(1) if m_mag else ""
+            semilla_fisica = f"ev_fisico|{cat_m}|{lat_r},{lon_r}|{mag_r}"
+            return hashlib.sha256(semilla_fisica.encode("utf-8")).hexdigest()[:24], 43200
 
-    sin_guardia = re.sub(r"(👮?\s*guardia[^:\n]*:|responsable\s*:)\s*[^\n]*", "", t_low)
+        limpio = re.sub(r"(hora|emitido|fecha|guardia|responsable|fuente|enlace|link)\s*[^:\n]*:\s*[^\n]*", "", t_low)
+        limpio = re.sub(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b|\b\d{1,2}:\d{2}(:\d{2})?\b", "", limpio)
+        limpio = re.sub(r"[^a-z0-9]+", " ", limpio).strip()
+        if len(limpio) >= 18:
+            return hashlib.sha256(f"tg_sem|{limpio[:140]}".encode("utf-8")).hexdigest()[:24], 43200
+
+    sin_guardia = re.sub(r"(guardia[^:\n]*:|responsable\s*:)\s*[^\n]*", "", t_low)
     return _huella_alerta_estable_prev(sin_guardia)
 
 
 _huella_alerta_estable = _huella_alerta_estable_cruzada_pc_movil
 
 
-# ================= ESPEJO MAESTRO EN TIEMPO REAL PC <-> MÓVIL (CONTEOS Y EVENTOS 100% IDÉNTICOS) =================
+# ================= ESPEJO MAESTRO EN TIEMPO REAL PC <-> MÓVIL (CONTEOS Y EVENTOS 100% IDÉNTICOS SIN DUPLICADOS) =================
 _CACHE_ESPEJO_EVENTOS_VIVOS: dict = {
     "version_ts": 0.0,
     "eventos": [],
@@ -4986,22 +5139,13 @@ async def _hidratar_espejo_vivo_desde_disco_y_gist() -> list[dict]:
     base_comp = _cargar_json_seguro(ARCHIVO_COMPENDIO, {"eventos": []})
     evs_comp = base_comp.get("eventos", []) if isinstance(base_comp, dict) else base_comp
 
-    mapa: dict[str, dict] = {}
-    for lote in (evs_gist if isinstance(evs_gist, list) else [], evs_comp if isinstance(evs_comp, list) else []):
-        for e in lote:
-            if not isinstance(e, dict):
-                continue
-            k = str(e.get("idUnico") or e.get("id") or f"{e.get('categoria','')}|{e.get('titulo','')}|{e.get('ubicacion','')}|{e.get('timestampMs') or ''}")
-            if not k or f"id:{k.lower()}" in _SET_EVENTOS_ELIMINADOS_GLOBAL:
-                continue
-            if k not in mapa:
-                mapa[k] = e
-
+    combinados = (evs_gist if isinstance(evs_gist, list) else []) + (evs_comp if isinstance(evs_comp, list) else [])
     lista = sorted(
-        mapa.values(),
+        _deduplicar_eventos_unificado_utee(combinados),
         key=lambda x: float(x.get("timestampMs") or (float(x.get("timestamp") or 0) * 1000)),
         reverse=True,
     )[:1500]
+
     _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"] = lista
     _CACHE_ESPEJO_EVENTOS_VIVOS["version_ts"] = time.time()
     _CACHE_ESPEJO_EVENTOS_VIVOS["hidratado"] = True
@@ -5040,28 +5184,13 @@ async def api_publicar_espejo_vivo_desde_pc(request: Request):
 
         if isinstance(entrantes, list):
             if es_autoridad_pc and len(entrantes) > 0:
-                limpios = []
-                for e in entrantes[:1500]:
-                    if not isinstance(e, dict):
-                        continue
-                    eid = str(e.get("idUnico") or e.get("id") or "").strip()
-                    tit = str(e.get("titulo") or "").strip().lower()
-                    ubi = str(e.get("ubicacion") or "").strip().lower()
-                    if eid and f"id:{eid.lower()}" in _SET_EVENTOS_ELIMINADOS_GLOBAL:
-                        continue
-                    if f"par:{tit}|{ubi}" in _SET_EVENTOS_ELIMINADOS_GLOBAL:
-                        continue
-                    limpios.append(e)
-                _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"] = limpios
+                _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"] = _deduplicar_eventos_unificado_utee(entrantes)[:1500]
             else:
-                mapa = {str(x.get("idUnico") or x.get("id") or i): x for i, x in enumerate(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"])}
-                for e in entrantes:
-                    if isinstance(e, dict):
-                        k = str(e.get("idUnico") or e.get("id") or f"mov_{time.time()}")
-                        mapa[k] = e
+                # Primero los entrantes y luego los previos, deduplicando por huella física (sin chocar idUnico vs id)
+                fusionados = _deduplicar_eventos_unificado_utee(entrantes + _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"])
                 _CACHE_ESPEJO_EVENTOS_VIVOS["eventos"] = sorted(
-                    mapa.values(),
-                    key=lambda x: float(x.get("timestampMs") or 0),
+                    fusionados,
+                    key=lambda x: float(x.get("timestampMs") or (float(x.get("timestamp") or 0) * 1000)),
                     reverse=True,
                 )[:1500]
 
