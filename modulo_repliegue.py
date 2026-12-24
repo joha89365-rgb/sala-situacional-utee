@@ -135,82 +135,6 @@ def _subir_nomina_a_gist_sync(texto_json: str) -> None:
     except Exception as e:
         print(f"[Gist Guardar Nómina] {e}")
 
-
-def cargar_nomina() -> Dict[str, Any]:
-    global _NOMINA_HIDRATADA_DESDE_NUBE
-    local_data = {"vinculacion_abierta": False, "last_update_id": 0, "personal": []}
-    if ARCHIVO_NOMINA.exists():
-        try:
-            local_data = json.loads(ARCHIVO_NOMINA.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-
-    # Al arrancar Render, fusiona automáticamente los chat_id respaldados en el Gist secreto
-    if not _NOMINA_HIDRATADA_DESDE_NUBE and GIST_TOKEN_NOMINA:
-        _NOMINA_HIDRATADA_DESDE_NUBE = True
-        remota = _leer_nomina_desde_gist_sync()
-        if remota and isinstance(remota.get("personal"), list):
-            # Si la nube tiene más registros o vínculos, combinamos sin perder ningún chat_id
-            rem_por_ced = {
-                "".join(c for c in str(p.get("cedula", "")) if c.isdigit()): p
-                for p in remota["personal"] if isinstance(p, dict)
-            }
-            rem_por_num = {str(p.get("numero")): p for p in remota["personal"] if isinstance(p, dict)}
-
-            base_lista = local_data.get("personal") if local_data.get("personal") else remota["personal"]
-            fusion = []
-            vistos_num = set()
-            for item in base_lista:
-                if not isinstance(item, dict):
-                    continue
-                ced_k = "".join(c for c in str(item.get("cedula", "")) if c.isdigit())
-                num_k = str(item.get("numero", ""))
-                r_item = rem_por_ced.get(ced_k) or rem_por_num.get(num_k) or {}
-                copia = {**r_item, **item}
-                if not copia.get("chat_id") and r_item.get("chat_id"):
-                    copia["chat_id"] = r_item["chat_id"]
-                fusion.append(copia)
-                vistos_num.add(str(copia.get("numero")))
-
-            for r_item in remota["personal"]:
-                if isinstance(r_item, dict) and str(r_item.get("numero")) not in vistos_num:
-                    fusion.append(r_item)
-
-            local_data["personal"] = sorted(fusion, key=lambda x: int(x.get("numero", 9999)))
-            local_data["vinculacion_abierta"] = bool(
-                remota.get("vinculacion_abierta", local_data.get("vinculacion_abierta", False))
-            )
-            local_data["last_update_id"] = max(
-                int(local_data.get("last_update_id") or 0),
-                int(remota.get("last_update_id") or 0),
-            )
-            ARCHIVO_NOMINA.write_text(json.dumps(local_data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    return local_data
-
-
-def guardar_nomina(data: Dict[str, Any]) -> None:
-    personal = [p for p in data.get("personal", []) if isinstance(p, dict)]
-    for i, p in enumerate(personal, start=1):
-        try:
-            p["numero"] = int(p.get("numero") or i)
-        except Exception:
-            p["numero"] = i
-    data["personal"] = sorted(personal, key=lambda x: int(x["numero"]))
-
-    texto_json = json.dumps(data, ensure_ascii=False, indent=2)
-    tmp_path = ARCHIVO_NOMINA.with_suffix(".json.tmp")
-    tmp_path.write_text(texto_json, encoding="utf-8")
-    os.replace(tmp_path, ARCHIVO_NOMINA)
-
-    # Respaldo automático en segundo plano hacia el Gist secreto (sin bloquear ni reiniciar Render)
-    if GIST_TOKEN_NOMINA:
-        try:
-            loop = asyncio.get_running_loop()
-            loop.run_in_executor(None, _subir_nomina_a_gist_sync, texto_json)
-        except RuntimeError:
-            _subir_nomina_a_gist_sync(texto_json)
-
 def cargar_estado() -> Dict[str, Any]:
     if ARCHIVO_ESTADO.exists():
         try:
@@ -408,6 +332,10 @@ async def _ciclo_escucha_telegram() -> None:
 
 def despertar_bot_si_requerido() -> None:
     global _tarea_bot
+    en_render = bool(os.getenv("RENDER") or os.getenv("RENDER_EXTERNAL_URL"))
+    if not en_render and os.getenv("FORZAR_BOT_REPLIEGUE_LOCAL", "0") != "1":
+        # En PC local delegamos la escucha getUpdates a Render 24/7 para evitar choque HTTP 409 en Telegram
+        return
     nomina = cargar_nomina()
     estado = cargar_estado()
     if nomina.get("vinculacion_abierta") or estado.get("activo"):
@@ -749,25 +677,6 @@ def verificar_comandante(clave: Optional[str]) -> None:
     if clave not in (CLAVE_COMANDANTE, CLAVE_CREADOR):
         raise HTTPException(status_code=403, detail="Orden reservada exclusivamente al Comandante.")
 
-
-def cargar_bitacora_sesiones() -> List[Dict[str, Any]]:
-    if ARCHIVO_BITACORA_SESIONES.exists():
-        try:
-            datos = json.loads(ARCHIVO_BITACORA_SESIONES.read_text(encoding="utf-8"))
-            if isinstance(datos, list):
-                return datos
-        except Exception:
-            pass
-    return []
-
-
-def guardar_bitacora_sesiones(lista: List[Dict[str, Any]]) -> None:
-    ARCHIVO_BITACORA_SESIONES.write_text(
-        json.dumps(lista[:600], ensure_ascii=False, indent=2),
-        encoding="utf-8"
-    )
-
-
 def describir_dispositivo_ua(ua: str) -> str:
     u = (ua or "").lower()
     if "android" in u:
@@ -807,68 +716,6 @@ TTL_SESION_ACTIVA_SEG = 180
 def _generar_sid_dispositivo(usr_key: str, cedula: str, disp_tag: str, ip_cliente: str) -> str:
     semilla = f"{usr_key}|{limpiar_cedula(cedula)}|{disp_tag}|{ip_cliente}"
     return "SID-" + _hashlib_ses.sha256(semilla.encode("utf-8")).hexdigest()[:14].upper()
-
-
-def _registrar_o_actualizar_sesion_bitacora(
-    *,
-    sid: str,
-    usr_key: str,
-    rol: str,
-    rol_etiqueta: str,
-    redi: str,
-    jerarquia: str,
-    nombres: str,
-    apellidos: str,
-    cedula: str,
-    equipo: str,
-    ip_cliente: str,
-    disp_tag: str,
-    coord_txt: str = "",
-    es_pulso: bool = False,
-) -> Dict[str, Any]:
-    tz_ve = timezone(timedelta(hours=-4))
-    ahora_ts = int(time.time())
-    fecha_hora_ve = datetime.now(tz_ve).strftime("%d/%m/%Y %H:%M:%S")
-
-    bitacora = cargar_bitacora_sesiones()
-    existente = next((x for x in bitacora if str(x.get("sid") or "") == sid), None)
-
-    if existente and bool(existente.get("revocada")):
-        SESIONES_VIVAS_MEM[sid] = {**existente, "revocada": True, "ultimo_pulso_ts": ahora_ts}
-        return existente
-
-    dispositivo_str = f"{equipo} • [{disp_tag}]{coord_txt}"
-    if existente and es_pulso:
-        existente["ultimoAccesoHLV"] = fecha_hora_ve
-        existente["ultimo_pulso_ts"] = ahora_ts
-        existente["ip"] = ip_cliente
-        existente["dispositivo"] = dispositivo_str
-        registro = existente
-    else:
-        registro = {
-            "sid": sid,
-            "usuario": usr_key,
-            "rol": rol,
-            "rol_etiqueta": rol_etiqueta,
-            "redi": redi,
-            "jerarquia": jerarquia,
-            "nombres": nombres,
-            "apellidos": apellidos,
-            "cedula": cedula,
-            "fechaHora": existente["fechaHora"] if (existente and es_pulso) else fecha_hora_ve,
-            "ultimoAccesoHLV": fecha_hora_ve,
-            "ultimo_pulso_ts": ahora_ts,
-            "ip": ip_cliente,
-            "dispositivo": dispositivo_str,
-            "revocada": False,
-        }
-        bitacora = [x for x in bitacora if str(x.get("sid") or "") != sid]
-        bitacora.insert(0, registro)
-
-    guardar_bitacora_sesiones(bitacora)
-    SESIONES_VIVAS_MEM[sid] = registro
-    return registro
-
 
 @router_repliegue.post("/sesiones/login")
 async def iniciar_sesion_utee(datos: SolicitudLoginUTEE, request: Request):
@@ -1101,32 +948,6 @@ async def obtener_bitacora_sesiones(
         "bloqueos_activos": bloqueos,
     }
 
-
-@router_repliegue.post("/sesiones/revocar")
-async def revocar_sesion_por_sid(
-    request: Request,
-    x_usuario_utee: Optional[str] = Header(default=None),
-    x_clave_utee: Optional[str] = Header(default=None)
-):
-    sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
-    if not sesion or sesion["rol"] not in ("creador", "comandante"):
-        raise HTTPException(status_code=403, detail="Solo Creadora y Comandante pueden revocar sesiones.")
-    body = await request.json()
-    sid = str(body.get("sid") or "").strip()
-    if not sid:
-        raise HTTPException(status_code=400, detail="Falta SID de sesión.")
-    bitacora = cargar_bitacora_sesiones()
-    encontrada = False
-    for r in bitacora:
-        if str(r.get("sid") or "") == sid:
-            r["revocada"] = True
-            encontrada = True
-    guardar_bitacora_sesiones(bitacora)
-    if sid in SESIONES_VIVAS_MEM:
-        SESIONES_VIVAS_MEM[sid]["revocada"] = True
-    return {"ok": True, "revocada": encontrada}
-
-
 @router_repliegue.get("/nomina")
 async def obtener_nomina_repliegue(
     x_usuario_utee: Optional[str] = Header(default=None),
@@ -1227,72 +1048,6 @@ async def actualizar_nomina_repliegue(
 async def obtener_estado_repliegue():
     est = cargar_estado()
     return {"ok": True, **est, "repliegue_activo_reserva": bool(est.get("activo"))}
-
-@router_repliegue.post("/ordenar")
-async def ordenar_repliegue_comandante(
-    orden: OrdenRepliegue,
-    x_usuario_utee: Optional[str] = Header(default=None),
-    x_clave_utee: Optional[str] = Header(default=None),
-):
-    sesion = _autenticar_headers(x_usuario_utee, x_clave_utee)
-    if not sesion or sesion["rol"] not in ("comandante", "creador"):
-        raise HTTPException(
-            status_code=403,
-            detail="Orden de repliegue reservada exclusivamente al Comandante y Creadora."
-        )
-
-    estado = cargar_estado()
-    estado["activo"] = True
-    estado["inicio_ts"] = int(time.time())
-    estado["punto_encuentro"] = {
-        "lat": float(orden.lat),
-        "lng": float(orden.lng),
-        "precision_m": float(orden.precision_m or 15.0),
-    }
-    estado["posiciones"] = {}
-    guardar_estado(estado)
-    despertar_bot_si_requerido()
-
-    nomina = cargar_nomina()
-    enviados = 0
-    reply_markup_repliegue = {
-        "keyboard": [
-            [{"text": "✅ CONFIRMAR REPLIEGUE", "request_location": True}]
-        ],
-        "resize_keyboard": True,
-        "one_time_keyboard": False,
-        "is_persistent": True,
-    }
-    for p in nomina.get("personal", []):
-        cid = p.get("chat_id")
-        if not cid:
-            continue
-        texto_orden = (
-            "🚨 ORDEN DE REPLIEGUE INMEDIATO — UTEE SUCRE\n"
-            f"Unidad: #{p.get('numero')} · {p.get('nombre')}\n\n"
-            f"Diríjase al Punto de Encuentro ({orden.lat:.5f}, {orden.lng:.5f}).\n"
-            f"🗺️ Mapa: https://maps.google.com/?q={orden.lat:.6f},{orden.lng:.6f}\n\n"
-            "1️⃣ Pulse abajo '✅ CONFIRMAR REPLIEGUE' para enviar su ubicación inmediata.\n"
-            "2️⃣ En desplazamiento: clip (📎) → Ubicación → Tiempo real (1 h) y guarde el teléfono."
-        )
-        res = await tg_api(
-            "sendMessage",
-            {
-                "chat_id": cid,
-                "text": texto_orden,
-                "reply_markup": reply_markup_repliegue,
-            },
-        )
-        if res.get("ok"):
-            enviados += 1
-
-    return {
-        "ok": True,
-        "activo": True,
-        "punto_encuentro": estado["punto_encuentro"],
-        "notificados": enviados,
-    }
-
 
 @router_repliegue.post("/finalizar")
 async def finalizar_repliegue_comandante(
@@ -2191,15 +1946,8 @@ async def cambiar_estado_vinculacion_nomina(estado: int, request: Request):
 
 @router_repliegue.get("/nomina/vinculacion")
 async def obtener_estado_vinculacion_nomina():
-    base_dir = Path(__file__).resolve().parent
-    ruta_estado = base_dir / "vinculacion_estado.json"
-    if ruta_estado.exists():
-        try:
-            data = json.loads(ruta_estado.read_text(encoding="utf-8"))
-            return {"ok": True, "vinculacion_abierta": bool(data.get("vinculacion_abierta"))}
-        except Exception:
-            pass
-    return {"ok": True, "vinculacion_abierta": False}
+    nom = cargar_nomina()
+    return {"ok": True, "vinculacion_abierta": bool(nom.get("vinculacion_abierta", False))}
 
 if "PARCHE_UI_MAPA_REPLIEGUE_JS" in globals():
     PARCHE_UI_MAPA_REPLIEGUE_JS = PARCHE_UI_MAPA_REPLIEGUE_JS + "\n;\n" + PARCHE_PWA_INSTALABLE_UTEE_JS
@@ -2333,31 +2081,7 @@ def cargar_bitacora_sesiones() -> List[Dict[str, Any]]:
         salida.append(item)
     return salida
 
-
-def guardar_bitacora_sesiones(lista: List[Dict[str, Any]]) -> None:
-    limpia = []
-    vistos = set()
-    for item in lista:
-        if not isinstance(item, dict):
-            continue
-        rid = _id_historico_sesion(item)
-        if rid in _CACHE_BORRADOS_SESIONES or rid in vistos:
-            continue
-        vistos.add(rid)
-        item["id_registro"] = rid
-        limpia.append(item)
-
-    # Sin recorte [:600]: se conserva el 100% del historial desde la apertura
-    ARCHIVO_BITACORA_SESIONES.write_text(json.dumps(limpia, ensure_ascii=False, indent=2), encoding="utf-8")
-    if GIST_TOKEN_NOMINA:
-        try:
-            loop = asyncio.get_running_loop()
-            loop.run_in_executor(None, _subir_sesiones_a_gist_sync, limpia)
-        except RuntimeError:
-            _subir_sesiones_a_gist_sync(limpia)
-
-
-# Sobrescribir registro para que cada nuevo login cree una entrada histórica propia sin pisar inicios anteriores
+   # Sobrescribir registro para que cada nuevo login cree una entrada histórica propia sin pisar inicios anteriores
 def _registrar_o_actualizar_sesion_bitacora(
     *,
     sid: str,
@@ -2421,14 +2145,6 @@ def _registrar_o_actualizar_sesion_bitacora(
     guardar_bitacora_sesiones(bitacora)
     SESIONES_VIVAS_MEM[sid] = registro
     return registro
-
-
-# Bloquear revocación y eliminación de sesiones exclusivamente para la CREADORA
-router_repliegue.routes = [
-    r for r in router_repliegue.routes
-    if getattr(r, "path", "") not in {"/api/repliegue/sesiones/revocar", "/sesiones/revocar"}
-]
-
 
 @router_repliegue.post("/sesiones/revocar")
 async def revocar_sesion_solo_creadora(
@@ -2616,23 +2332,27 @@ def _guardar_compendio_disco(eventos: List[Dict[str, Any]], sync_ts: Optional[in
         if eid:
             mapa_extras[eid] = {
                 k: ev[k]
-                for k in ("profundidad", "descripcion", "operador", "estado", "municipio",
-                          "localidad", "lesionados", "fallecidos", "damnificados", "infraestructuras")
+                for k in (
+                    "ref_osocc", "fecha_hlv", "fecha_utc", "timestamp", "anio", "mes", "semana",
+                    "lat", "lon", "worksite_id", "asr_nivel", "lesionados", "fallecidos",
+                    "fallecidos_id", "fallecidos_nn", "damnificados", "infraestructuras",
+                    "infraestructura_afectada", "profundidad", "descripcion", "operador",
+                    "estado", "municipio", "localidad",
+                )
                 if k in ev and ev[k] not in (None, "")
             }
 
     guardados = _guardar_compendio_disco_orig(eventos, sync_ts)
-    modificado = False
     for item in guardados:
         ext = mapa_extras.get(str(item.get("id") or ""))
         if ext:
             item.update(ext)
-            modificado = True
+        if "timestamp" not in item and item.get("timestampMs"):
+            item["timestamp"] = round(float(item["timestampMs"]) / 1000.0, 3)
 
-    if modificado:
-        actual = _cargar_compendio_disco()
-        actual["eventos"] = guardados
-        ARCHIVO_COMPENDIO_EVENTOS.write_text(json.dumps(actual, ensure_ascii=False, indent=2), encoding="utf-8")
+    actual = _cargar_compendio_disco()
+    actual["eventos"] = guardados
+    ARCHIVO_COMPENDIO_EVENTOS.write_text(json.dumps(actual, ensure_ascii=False, indent=2), encoding="utf-8")
     return guardados
 
 
@@ -2713,12 +2433,6 @@ async def obtener_estado_sincronia_pc_movil():
 # ==============================================================================
 # AUDITORÍA EXACTA DE ENTREGA DE ORDEN DE REPLIEGUE vs RESPUESTA DE UBICACIÓN GPS
 # ==============================================================================
-router_repliegue.routes = [
-    r for r in router_repliegue.routes
-    if getattr(r, "path", "") not in {"/api/repliegue/ordenar", "/ordenar"}
-]
-
-
 @router_repliegue.post("/ordenar")
 async def ordenar_repliegue_con_auditoria_entrega(
     orden: OrdenRepliegue,
@@ -2961,7 +2675,6 @@ def cargar_nomina() -> Dict[str, Any]:
 
     return _CACHE_NOMINA_RAM
 
-
 def guardar_nomina(data: Dict[str, Any]) -> None:
     global _CACHE_NOMINA_RAM, _ULTIMO_HASH_PERSONAL_GIST
     personal = [p for p in data.get("personal", []) if isinstance(p, dict)]
@@ -2986,11 +2699,6 @@ def guardar_nomina(data: Dict[str, Any]) -> None:
             asyncio.get_running_loop().run_in_executor(None, _subir_nomina_a_gist_sync, texto_json)
         except RuntimeError:
             _subir_nomina_a_gist_sync(texto_json)
-
-
-# 3) Evitar que los pulsos de sesión suban al Gist cada pocos segundos saturando la red
-_guardar_bitacora_orig_frecuente = guardar_bitacora_sesiones
-
 
 def guardar_bitacora_sesiones(lista: List[Dict[str, Any]]) -> None:
     global _ULTIMO_PUSH_SESIONES_GIST_TS
