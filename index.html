@@ -4129,22 +4129,8 @@
 
         function iniciarRelojCronAutomatico() {
             actualizarRelojYProximoCorte();
-            setInterval(() => {
-                actualizarRelojYProximoCorte();
-                const ahora = new Date();
-                if (ahora.getHours() === 6 && ahora.getMinutes() === 0 && !enviadoHoy06) {
-                    enviarReporteManual("0600");
-                    enviadoHoy06 = true;
-                }
-                if (ahora.getHours() === 21 && ahora.getMinutes() === 0 && !enviadoHoy21) {
-                    enviarReporteManual("2100");
-                    enviadoHoy21 = true;
-                }
-                if (ahora.getHours() === 0 && ahora.getMinutes() === 1) {
-                    enviadoHoy06 = false;
-                    enviadoHoy21 = false;
-                }
-            }, 30000);
+            // Los cortes automáticos 06:00 y 21:00 HLV los emite Render 24/7 en el servidor (cero dependencia de PC encendida y cero duplicados)
+            setInterval(actualizarRelojYProximoCorte, 30000);
         }
 
         let estadoClimaPorRegion = {};
