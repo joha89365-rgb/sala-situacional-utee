@@ -141,7 +141,7 @@ def _leer_nomina_desde_gist_sync() -> Optional[Dict[str, Any]]:
 
 
 def _subir_nomina_a_gist_sync(texto_json: str) -> None:
-    if not GIST_TOKEN_NOMINA:
+    if not GIST_TOKEN_NOMINA or _gist_en_cooldown():
         return
     gist_id = _buscar_o_crear_gist_nomina_sync(texto_json)
     if not gist_id:
@@ -157,9 +157,17 @@ def _subir_nomina_a_gist_sync(texto_json: str) -> None:
             "description": GIST_DESC_NOMINA,
             "files": {GIST_FILENAME_NOMINA: {"content": texto_json}},
         }).encode("utf-8")
-        req = urllib.request.Request(f"https://api.github.com/gists/{gist_id}", data=body, headers=headers, method="PATCH")
+        req = urllib.request.Request(
+            f"https://api.github.com/gists/{gist_id}",
+            data=body,
+            headers=headers,
+            method="PATCH",
+        )
         with urllib.request.urlopen(req, timeout=12) as resp:
             resp.read()
+        _limpiar_error_gist()
+    except urllib.error.HTTPError as e:
+        _registrar_error_gist("Gist Guardar Nómina", e)
     except Exception as e:
         print(f"[Gist Guardar Nómina] {e}")
 
