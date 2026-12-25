@@ -5070,6 +5070,72 @@ async def api_publicar_espejo_vivo_desde_pc(request: Request):
         "total": len(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"]),
     }
 
+from fastapi import HTTPException
+
+
+def _leer_memoria_cgroup_mb():
+    rutas_uso = [
+        "/sys/fs/cgroup/memory.current",               # cgroup v2
+        "/sys/fs/cgroup/memory/memory.usage_in_bytes", # cgroup v1
+    ]
+    rutas_limite = [
+        "/sys/fs/cgroup/memory.max",                   # cgroup v2
+        "/sys/fs/cgroup/memory/memory.limit_in_bytes", # cgroup v1
+    ]
+
+    usado_bytes = None
+    for ruta in rutas_uso:
+        if os.path.exists(ruta):
+            try:
+                with open(ruta, "r", encoding="utf-8") as f:
+                    usado_bytes = int(f.read().strip())
+                break
+            except Exception:
+                pass
+
+    limite_bytes = None
+    for ruta in rutas_limite:
+        if os.path.exists(ruta):
+            try:
+                raw = open(ruta, "r", encoding="utf-8").read().strip()
+                if raw != "max":
+                    val = int(raw)
+                    if val < (1 << 50):
+                        limite_bytes = val
+                break
+            except Exception:
+                pass
+
+    if usado_bytes is None and os.path.exists("/proc/self/status"):
+        try:
+            with open("/proc/self/status", "r", encoding="utf-8") as f:
+                for linea in f:
+                    if linea.startswith("VmRSS:"):
+                        kb = int(linea.split()[1])
+                        usado_bytes = kb * 1024
+                        break
+        except Exception:
+            pass
+
+    usado_mb = round(usado_bytes / (1024 * 1024), 2) if usado_bytes is not None else None
+    limite_mb = round(limite_bytes / (1024 * 1024), 2) if limite_bytes is not None else 512.0
+    pct = round((usado_mb / limite_mb) * 100, 1) if (usado_mb is not None and limite_mb) else None
+    libre_mb = round(max(0.0, limite_mb - usado_mb), 2) if (usado_mb is not None and limite_mb) else None
+
+    return {
+        "usado_mb": usado_mb,
+        "libre_mb": libre_mb,
+        "limite_mb": limite_mb,
+        "porcentaje": pct,
+    }
+
+
+@app.get("/api/salud-memoria")
+async def api_salud_memoria(request: Request):
+    user = _verificar_sesion_unificada_utee(request)
+    if not user or str(user.get("rol") or "").lower().strip() not in ROLES_ADMIN_SEGURIDAD:
+        raise HTTPException(status_code=403, detail="Solo Creadora o Comandante")
+    return {"ok": True, **_leer_memoria_cgroup_mb()}
 
 if __name__ == "__main__":
     import uvicorn
