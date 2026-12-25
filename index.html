@@ -2200,10 +2200,12 @@
             }
         }
 
-        function inicializarMapaMundial() {
+       function inicializarMapaMundial() {
             const contenedor = document.getElementById("map");
             if (!contenedor || typeof L === "undefined") return;
-            if (map) map.remove();
+            if (map && typeof map.remove === "function") {
+                try { map.remove(); } catch (_) {}
+            }
 
             const capaSateliteColor = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 18, attribution: "Tiles &copy; Esri | UTEE Sucre" });
             const capaEtiquetasTerritorio = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 18, opacity: 0.95, attribution: "Boundaries &amp; Places &copy; Esri" });
@@ -2224,15 +2226,32 @@
                 { "Fronteras y Nombres": capaEtiquetasTerritorio, "Vías y Carreteras": capaCarreteras }
             ).addTo(map);
 
-            capaEventosNacionalesMap = L.layerGroup().addTo(map);
+            capaEventosNacionalesMap = L.layerGroup();
+            if (typeof agregarCapaSegura === "function") {
+                agregarCapaSegura(capaEventosNacionalesMap, map);
+            } else if (map && typeof map.addLayer === "function") {
+                capaEventosNacionalesMap.addTo(map);
+            }
+
             setInterval(refrescarEventosNacionalesEnMapa, 30000);
-            setTimeout(() => map.invalidateSize(), 250);
+            setTimeout(() => { if (map && typeof map.invalidateSize === "function") map.invalidateSize(); }, 250);
         }
 
         function refrescarEventosNacionalesEnMapa() {
-            if (!map || !capaEventosNacionalesMap) return;
+            if (!map || typeof map.addLayer !== "function") return;
+            if (!capaEventosNacionalesMap || typeof capaEventosNacionalesMap.addLayer !== "function") {
+                capaEventosNacionalesMap = L.layerGroup();
+                if (typeof agregarCapaSegura === "function") {
+                    agregarCapaSegura(capaEventosNacionalesMap, map);
+                } else {
+                    capaEventosNacionalesMap.addTo(map);
+                }
+            }
+
             const ahora = Date.now();
-            eventosNacionalesMapa = eventosNacionalesMapa.filter(ev => (ahora - ev.creadoMs) < SEIS_HORAS_MS && Number.isFinite(ev.lat) && Number.isFinite(ev.lon));
+            eventosNacionalesMapa = eventosNacionalesMapa.filter(
+                ev => (ahora - ev.creadoMs) < SEIS_HORAS_MS && Number.isFinite(ev.lat) && Number.isFinite(ev.lon)
+            );
             capaEventosNacionalesMap.clearLayers();
 
             eventosNacionalesMapa.forEach(ev => {
@@ -2244,82 +2263,49 @@
                     iconSize: [30, 30],
                     iconAnchor: [15, 15]
                 });
-                const marker = L.marker([ev.lat, ev.lon], { icon: icono }).addTo(capaEventosNacionalesMap);
+                const marker = L.marker([ev.lat, ev.lon], { icon: icono });
+                capaEventosNacionalesMap.addLayer(marker);
                 marker.bindPopup("<b>[NACIONAL • " + info.simbolo + "] " + ev.titulo + "</b><br><span>" + ev.ubicacion + "</span><br><small>Vigencia en mapa: 6h</small>");
             });
-        }
 
-        function volverMapaAVenezuela() {
-            if (!map) return;
-            if (marcadorEventoInternacional) {
+            if (marcadorEventoInternacional && typeof map.removeLayer === "function") {
                 map.removeLayer(marcadorEventoInternacional);
                 marcadorEventoInternacional = null;
             }
-            const stMap = document.getElementById("mapStatus");
-            if (stMap) {
-                stMap.innerText = "● VENEZUELA EN VIVO";
-                stMap.style.color = "var(--accent-green)";
-            }
-            const contenedor = document.getElementById("map");
-            if (contenedor && contenedor.offsetWidth > 0 && contenedor.offsetHeight > 0) {
-                map.invalidateSize();
-                map.setView(CENTRO_VENEZUELA, ZOOM_VENEZUELA, { animate: true });
-            }
-        }
 
-        function ubicarAlertaEnMapa(lat, lon, titulo, subtitulo, categoria = "ONDAS / VAGUADAS", ambito = "Nacional") {
-            const latNum = parseFloat(lat);
-            const lonNum = parseFloat(lon);
-            if (!map || !Number.isFinite(latNum) || !Number.isFinite(lonNum)) return;
+            if (typeof latNum === "number" && typeof lonNum === "number" && Number.isFinite(latNum) && Number.isFinite(lonNum)) {
+                const infoInt = (typeof info !== "undefined" && info) ? info : { simbolo: "•", color: "#00a8ff" };
+                const iconoInt = L.divIcon({
+                    className: "",
+                    html: "<div class='marcador-evento-map' style='background:" + infoInt.color + ";'>" + infoInt.simbolo + "</div>",
+                    iconSize: [30, 30],
+                    iconAnchor: [15, 15]
+                });
 
-            const contenedor = document.getElementById("map");
-            const mapaVisible = Boolean(contenedor && contenedor.offsetWidth > 0 && contenedor.offsetHeight > 0);
-            const canon = canonizarCategoriaEvento(categoria);
-            const info = ESTILO_EVENTOS[canon] || { simbolo: "•", color: "#00a8ff", label: canon };
-            const encabezadoPopup = formatearTituloConCategoria(info.label, titulo);
-
-            if (String(ambito).toLowerCase() === "nacional") {
-                eventosNacionalesMapa.push({ lat: latNum, lon: lonNum, titulo: encabezadoPopup, ubicacion: subtitulo, categoria: canon, creadoMs: Date.now() });
-                refrescarEventosNacionalesEnMapa();
-                if (mapaVisible && !temporizadorRetornoVenezuela) {
-                    map.invalidateSize();
-                    map.setView(CENTRO_VENEZUELA, ZOOM_VENEZUELA, { animate: true });
+                const markerInt = L.marker([latNum, lonNum], { icon: iconoInt });
+                if (typeof agregarCapaSegura === "function" ? agregarCapaSegura(markerInt, map) : (markerInt.addTo(map), true)) {
+                    marcadorEventoInternacional = markerInt;
+                    marcadorEventoInternacional.bindPopup("<b>[INTERNACIONAL • " + infoInt.simbolo + "] " + encabezadoPopup + "</b><br><span>" + subtitulo + "</span><br><small>Vista temporal: 2 min</small>");
                 }
-                return;
+
+                const stMap = document.getElementById("mapStatus");
+                if (stMap) {
+                    stMap.innerText = "● VISTA INTERNACIONAL (2 MIN)";
+                    stMap.style.color = "var(--accent-yellow)";
+                }
+
+                if (mapaVisible && marcadorEventoInternacional) {
+                    map.invalidateSize();
+                    marcadorEventoInternacional.openPopup();
+                    map.flyTo([latNum, lonNum], 6, { duration: 1.0 });
+                }
+
+                if (temporizadorRetornoVenezuela) clearTimeout(temporizadorRetornoVenezuela);
+                temporizadorRetornoVenezuela = setTimeout(() => {
+                    temporizadorRetornoVenezuela = null;
+                    volverMapaAVenezuela();
+                }, DOS_MINUTOS_MS);
             }
-
-            if (marcadorEventoInternacional) {
-                map.removeLayer(marcadorEventoInternacional);
-                marcadorEventoInternacional = null;
-            }
-
-            const iconoInt = L.divIcon({
-                className: "",
-                html: "<div class='marcador-evento-map' style='background:" + info.color + ";'>" + info.simbolo + "</div>",
-                iconSize: [30, 30],
-                iconAnchor: [15, 15]
-            });
-
-            marcadorEventoInternacional = L.marker([latNum, lonNum], { icon: iconoInt }).addTo(map);
-            marcadorEventoInternacional.bindPopup("<b>[INTERNACIONAL • " + info.simbolo + "] " + encabezadoPopup + "</b><br><span>" + subtitulo + "</span><br><small>Vista temporal: 2 min</small>");
-
-            const stMap = document.getElementById("mapStatus");
-            if (stMap) {
-                stMap.innerText = "● VISTA INTERNACIONAL (2 MIN)";
-                stMap.style.color = "var(--accent-yellow)";
-            }
-
-            if (mapaVisible) {
-                map.invalidateSize();
-                marcadorEventoInternacional.openPopup();
-                map.flyTo([latNum, lonNum], 6, { duration: 1.0 });
-            }
-
-            if (temporizadorRetornoVenezuela) clearTimeout(temporizadorRetornoVenezuela);
-            temporizadorRetornoVenezuela = setTimeout(() => {
-                temporizadorRetornoVenezuela = null;
-                volverMapaAVenezuela();
-            }, DOS_MINUTOS_MS);
         }
 
         function cambiarVista(vista) {
