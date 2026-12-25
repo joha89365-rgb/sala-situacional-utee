@@ -44,7 +44,35 @@ GIST_DESC_NOMINA = "UTEE_REPLIEGUE_NOMINA_PERSISTENTE"
 _GIST_ID_CACHE: Optional[str] = os.getenv("GITHUB_GIST_ID", "").strip() or None
 _NOMINA_HIDRATADA_DESDE_NUBE = False
 
+import urllib.error
 
+_GIST_COOLDOWN_HASTA_TS: float = 0.0
+_GIST_FALLOS_CONSECUTIVOS: int = 0
+
+
+def _gist_en_cooldown() -> bool:
+    return time.time() < _GIST_COOLDOWN_HASTA_TS
+
+
+def _registrar_error_gist(contexto: str, exc: Exception) -> None:
+    global _GIST_COOLDOWN_HASTA_TS, _GIST_FALLOS_CONSECUTIVOS
+    codigo = getattr(exc, "code", None)
+    if codigo in (401, 403):
+        _GIST_FALLOS_CONSECUTIVOS += 1
+        minutos_pausa = min(60, 15 * _GIST_FALLOS_CONSECUTIVOS)
+        _GIST_COOLDOWN_HASTA_TS = time.time() + (minutos_pausa * 60)
+        print(f"[{contexto}] HTTP {codigo}: pausa de Gist por {minutos_pausa} min (respaldo local activo).")
+    elif codigo == 409:
+        _GIST_COOLDOWN_HASTA_TS = time.time() + 15
+        print(f"[{contexto}] HTTP 409: conflicto temporal, reintento diferido.")
+    else:
+        print(f"[{contexto}] {exc}")
+
+
+def _limpiar_error_gist() -> None:
+    global _GIST_COOLDOWN_HASTA_TS, _GIST_FALLOS_CONSECUTIVOS
+    _GIST_COOLDOWN_HASTA_TS = 0.0
+    _GIST_FALLOS_CONSECUTIVOS = 0
 def _buscar_o_crear_gist_nomina_sync(contenido_inicial: Optional[str] = None) -> Optional[str]:
     global _GIST_ID_CACHE
     if not GIST_TOKEN_NOMINA:
