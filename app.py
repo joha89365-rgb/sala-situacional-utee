@@ -2839,14 +2839,12 @@ def _reiniciar_sistema_inicio_anio_hlv(ahora_ve: datetime) -> None:
 async def _bucle_cortes_diarios_telegram():
     tz_ve = timezone(timedelta(hours=-4))
     enviados_hoy = set()
-    reinicios_anio = set()
     ultimo_monitoreo_autonomo_ts = 0.0
     regiones_clima_cache = []
 
     while True:
         try:
             ahora_ts = time.time()
-            # 1. Monitoreo autónomo en la nube cada 10 min (mantiene datos frescos aunque todas las PCs estén apagadas)
             if (ahora_ts - ultimo_monitoreo_autonomo_ts) >= 600:
                 ultimo_monitoreo_autonomo_ts = ahora_ts
                 try:
@@ -2858,29 +2856,28 @@ async def _bucle_cortes_diarios_telegram():
 
             ahora = datetime.now(tz_ve)
             clave_dia = ahora.strftime("%Y-%m-%d")
-            hora_min = ahora.strftime("%H:%M")
+            enviados_hoy = {k for k in enviados_hoy if k.startswith(clave_dia)}
 
-            if ahora.hour == 0 and ahora.minute == 1:
-                enviados_hoy = {k for k in enviados_hoy if k.startswith(clave_dia)}
-
-            # 2. Cortes programados 06:00 HLV y 21:00 HLV (ventana de seguridad de 3 min + candado en Gist)
             for h_obj, corte_lbl, encabezado in (
                 (6, "CORTE 06:00", "🌅🛡️ REPORTE MATUTINO UTEE — CORTE 06:00"),
                 (21, "CORTE 21:00", "🌙🛡️ REPORTE NOCTURNO UTEE — CORTE 21:00"),
             ):
                 marca = f"{clave_dia}_{corte_lbl}"
                 if ahora.hour == h_obj and 0 <= ahora.minute <= 2 and marca not in enviados_hoy:
-                    rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
-                    if not isinstance(rem, dict):
-                        rem = {}
-                    cortes_gist = rem.get("cortes_diarios_enviados") if isinstance(rem.get("cortes_diarios_enviados"), dict) else {}
-                    if cortes_gist.get(marca):
+                    async with _LOCK_SYNC_GLOBAL_UTEE:
+                        cierres_disco = _leer_cierres_tg_disco() if "_leer_cierres_tg_disco" in globals() else {}
+                        rem = await asyncio.to_thread(_leer_estado_gist_global_sync)
+                        cortes_gist = rem.get("cortes_diarios_enviados") if isinstance(rem, dict) and isinstance(rem.get("cortes_diarios_enviados"), dict) else {}
+
+                        if cierres_disco.get(marca) or cortes_gist.get(marca):
+                            enviados_hoy.add(marca)
+                            continue
+
                         enviados_hoy.add(marca)
-                        continue
+                        cierres_disco[marca] = ahora.isoformat()
+                        if "_guardar_cierres_tg_disco" in globals():
+                            _guardar_cierres_tg_disco(cierres_disco)
 
-                    enviados_hoy.add(marca)
-
-                    # Refrescar monitoreo justo antes de armar el parte oficial
                     try:
                         datos_frescos = await monitoreo_nacional()
                         if isinstance(datos_frescos, dict) and isinstance(datos_frescos.get("clima_regiones"), list):
