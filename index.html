@@ -10350,54 +10350,89 @@ window.enviarCompendioActualTelegramUTEE = async function () {
     const canalSel = document.getElementById("filtroRssCanal")?.value || "TODOS";
     const catSel = document.getElementById("filtroRssCat")?.value || "TODOS";
 
+    const reVe = /\b(venezuela|caracas|maracay|palo negro|valencia|maracaibo|barquisimeto|m[eé]rida|t[aá]chira|zulia|sucre|monagas|anzo[aá]tegui|lara|carabobo|aragua|miranda|la guaira|guayana|bol[ií]var|apure|barinas|falc[oó]n|trujillo|nueva esparta|funvisis|inameh|redi)\b/i;
+    const reExtPais = /\b(georgia|paraguay|per[uú]|bolivia|congo|rd congo|cuba|caricom|ee\.uu\.|estados unidos|bogot[aá]|queensland|baja california|m[eé]xico|afganist[aá]n|pap[uú]a|londrina|providencia|tumbes|lima)\b/i;
+    const reRuido = /\b(resultados en vivo|f[uú]tbol|liga|cl[aá]sico|gol|fichaje|hurac[aá]n por un grande|navidad|regalo|juguete|vivienda)\b/i;
+    const reSismoTxt = /\b(earthquake|sismo|mag\.)\b/i;
+
+    const esRealmenteNacional = (it) => {
+        const txt = `${it.titulo || ""} ${it.ubicacion || ""} ${it.fuente || ""}`;
+        const amb = String(it.ambito || "").toLowerCase();
+        if (reExtPais.test(txt) && !reVe.test(txt)) return false;
+        return reVe.test(txt) || amb.startsWith("nac");
+    };
+
+    const canalVisible = (it) => {
+        const canalRaw = String(it.canal || "Canal Oficial");
+        const fuenteRaw = String(it.fuente || "");
+        const esPrensa = /^(Prensa|ReliefWeb|Google News)/i.test(canalRaw);
+        if (esPrensa) return fuenteRaw || canalRaw;
+        if (/^(FUNVISIS|INAMEH|OMS \/ OPS|Open-Meteo)$/i.test(canalRaw) && !reVe.test(`${it.titulo || ""} ${fuenteRaw}`)) {
+            return fuenteRaw || "Prensa / RSS";
+        }
+        return canalRaw;
+    };
+
     const filtradas = (window._noticiasRssUTEE || []).filter((it) => {
-      const amb = /^nac/i.test(String(it.ambito || "")) ? "Nacional" : "Internacional";
-      if (ambitoRss !== "TODOS" && amb !== ambitoRss) return false;
-      const esCanalPrensa = /^(Prensa|ReliefWeb|Google News)/i.test(String(it.canal || ""));
-      if (canalSel === "SOLO_PRENSA" && !esCanalPrensa) return false;
-      if (canalSel !== "TODOS" && canalSel !== "SOLO_PRENSA" && String(it.canal || "") !== canalSel) return false;
-      if (catSel !== "TODOS" && String(it.categoria || "") !== catSel) return false;
-      if (q && !`${it.titulo || ""} ${it.fuente || ""} ${it.canal || ""} ${it.categoria || ""}`.toLowerCase().includes(q)) return false;
-      return true;
+        const txt = `${it.titulo || ""} ${it.fuente || ""} ${it.canal || ""}`;
+        if (reRuido.test(txt)) return false;
+
+        const amb = esRealmenteNacional(it) ? "Nacional" : "Internacional";
+        if (ambitoRss !== "TODOS" && amb !== ambitoRss) return false;
+
+        const esCanalPrensa = /^(Prensa|ReliefWeb|Google News)/i.test(String(it.canal || ""));
+        if (canalSel === "SOLO_PRENSA" && !esCanalPrensa) return false;
+        if (canalSel !== "TODOS" && canalSel !== "SOLO_PRENSA" && String(it.canal || "") !== canalSel) return false;
+
+        const catEfectiva = (String(it.categoria || "").toUpperCase() === "VOLCÁN" && reSismoTxt.test(it.titulo || "") && !/ash|volc[aá]n|erupt/i.test(it.titulo || ""))
+            ? "SISMO"
+            : String(it.categoria || "");
+        if (catSel !== "TODOS" && catEfectiva !== catSel) return false;
+
+        if (q && !`${it.titulo || ""} ${it.fuente || ""} ${it.canal || ""} ${catEfectiva}`.toLowerCase().includes(q)) return false;
+        return true;
     });
 
     if (!filtradas.length) {
-      cont.innerHTML = `<div style="padding:12px;color:#94a3b8;font-size:0.76rem;">Sin boletines recientes (últimas 24–36h) para este filtro.</div>`;
-      return;
+        cont.innerHTML = `<div style="padding:12px;color:#94a3b8;font-size:0.76rem;">Sin boletines recientes (últimas 24–36h) para este filtro.</div>`;
+        return;
     }
 
     const esc = (s) => String(s || "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const renderBloque = (arr, colorBorde) => arr.map((it, i) => {
-      const linkHtml = it.link
-        ? ` • <a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;text-decoration:none;font-weight:700;">Abrir fuente ↗</a>`
-        : "";
-      return `<div style="padding:8px 10px;border-radius:7px;background:#0a1324;border:1px solid #1e2d4a;border-left:3px solid ${colorBorde};margin-bottom:6px;">` +
-        `<div style="margin-bottom:4px;display:flex;gap:4px;flex-wrap:wrap;align-items:center;">` +
-          `<span class="utee-rss-chip-canal">${esc(it.canal || "Canal Oficial")}</span>` +
-          `<span class="utee-rss-chip-cat">${esc(it.categoria || "EVENTO")}</span>` +
-        `</div>` +
-        `<div style="font-size:0.75rem;font-weight:700;color:#f8fafc;line-height:1.35;">${i + 1}. ${esc(it.titulo)}</div>` +
-        `<div style="font-size:0.68rem;color:#94a3b8;margin-top:4px;">📡 ${esc(it.fuente)} • 🕒 ${esc(it.fecha || "Reciente")}${linkHtml}</div>` +
-      `</div>`;
+        const catEfectiva = (String(it.categoria || "").toUpperCase() === "VOLCÁN" && reSismoTxt.test(it.titulo || "") && !/ash|volc[aá]n|erupt/i.test(it.titulo || ""))
+            ? "SISMO"
+            : (it.categoria || "EVENTO");
+        const linkHtml = it.link
+            ? ` • <a href="${esc(it.link)}" target="_blank" rel="noopener noreferrer" style="color:#38bdf8;text-decoration:none;font-weight:700;">Abrir fuente ↗</a>`
+            : "";
+        return `<div style="padding:8px 10px;border-radius:7px;background:#0a1324;border:1px solid #1e2d4a;border-left:3px solid ${colorBorde};margin-bottom:6px;">` +
+            `<div style="margin-bottom:4px;display:flex;gap:4px;flex-wrap:wrap;align-items:center;">` +
+                `<span class="utee-rss-chip-canal">${esc(canalVisible(it))}</span>` +
+                `<span class="utee-rss-chip-cat">${esc(catEfectiva)}</span>` +
+            `</div>` +
+            `<div style="font-size:0.75rem;font-weight:700;color:#f8fafc;line-height:1.35;">${i + 1}. ${esc(it.titulo)}</div>` +
+            `<div style="font-size:0.68rem;color:#94a3b8;margin-top:4px;">📡 ${esc(it.fuente)} • 🕒 ${esc(it.fecha || "Reciente")}${linkHtml}</div>` +
+        `</div>`;
     }).join("");
 
-    const nac = filtradas.filter((x) => /^nac/i.test(String(x.ambito || "")));
-    const intl = filtradas.filter((x) => !/^nac/i.test(String(x.ambito || "")));
+    const nac = filtradas.filter((x) => esRealmenteNacional(x));
+    const intl = filtradas.filter((x) => !esRealmenteNacional(x));
 
     let html = "";
     if (ambitoRss !== "Internacional") {
-      html += `<div style="font-size:0.71rem;font-weight:800;color:#00e676;margin:2px 0 6px;">🇻🇪 NACIONALES (${nac.length})</div>`;
-      html += nac.length ? renderBloque(nac, "#00e676") : `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px;">Sin novedades nacionales recientes en este canal.</div>`;
+        html += `<div style="font-size:0.71rem;font-weight:800;color:#00e676;margin:2px 0 6px;">🇻🇪 NACIONALES (${nac.length})</div>`;
+        html += nac.length ? renderBloque(nac, "#00e676") : `<div style="font-size:0.72rem;color:#64748b;margin-bottom:6px;">Sin novedades nacionales recientes en este canal.</div>`;
     }
     if (ambitoRss === "TODOS") {
-      html += `<div style="height:12px;"></div>`; // Espacio en blanco entre Nacionales e Internacionales
+        html += `<div style="height:12px;"></div>`;
     }
     if (ambitoRss !== "Nacional") {
-      html += `<div style="font-size:0.71rem;font-weight:800;color:#38bdf8;margin:2px 0 6px;">🌐 INTERNACIONALES (${intl.length})</div>`;
-      html += intl.length ? renderBloque(intl, "#38bdf8") : `<div style="font-size:0.72rem;color:#64748b;">Sin novedades internacionales recientes en este canal.</div>`;
+        html += `<div style="font-size:0.71rem;font-weight:800;color:#38bdf8;margin:2px 0 6px;">🌐 INTERNACIONALES (${intl.length})</div>`;
+        html += intl.length ? renderBloque(intl, "#38bdf8") : `<div style="font-size:0.72rem;color:#64748b;">Sin novedades internacionales recientes en este canal.</div>`;
     }
     cont.innerHTML = html;
-  }
+}
 
   async function sincronizarRssMulticanal(manual = false) {
     construirPanelRssMulticanal();
