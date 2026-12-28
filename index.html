@@ -12019,42 +12019,45 @@ window.enviarCompendioActualTelegramUTEE = async function () {
 })();
 </script>
 <!-- ==================== FIN MÓDULO UNIFICADO PC ==================== -->
- <script>
-  // Respaldo aditivo: evita ReferenceError si el botón se pulsa antes o sin la función original
-  if (typeof window.volverMapaVenezuela !== "function") {
-    window.volverMapaVenezuela = function () {
-      try {
-        // Reutiliza la función original si apareció con otro nombre
-        if (typeof window.centrarVenezuela === "function") {
-          return window.centrarVenezuela();
-        }
-        if (typeof window.resetMapaVenezuela === "function") {
-          return window.resetMapaVenezuela();
-        }
+<script id="uteeRespaldoMapaVenezuelaUnico">
+(function () {
+  function recentrarMapaVenezuela() {
+    try {
+      const mapa =
+        (typeof map !== "undefined" && map) ||
+        window.mapaUTEE ||
+        window.map ||
+        window.mapa ||
+        window.mapaGeoint ||
+        window.leafletMap ||
+        null;
 
-        // Busca una instancia de Leaflet conocida en window
-        const mapa =
-          window.map ||
-          window.mapa ||
-          window.mapaGeoint ||
-          window.leafletMap ||
-          null;
-
-        if (mapa && typeof mapa.setView === "function") {
-          mapa.setView([7.5, -66.5], 6);
-          if (typeof mapa.invalidateSize === "function") {
-            setTimeout(() => mapa.invalidateSize(), 120);
-          }
-          return;
+      if (mapa && typeof mapa.setView === "function") {
+        const centro = Array.isArray(window.CENTRO_VENEZUELA) ? window.CENTRO_VENEZUELA : [7.8, -66.5];
+        const zoom = Number.isFinite(Number(window.ZOOM_VENEZUELA)) ? Number(window.ZOOM_VENEZUELA) : 6;
+        mapa.setView(centro, zoom);
+        if (typeof mapa.invalidateSize === "function") {
+          setTimeout(() => { try { mapa.invalidateSize(); } catch (_) {} }, 150);
         }
-
-        // Fallback seguro si el mapa aún no terminó de montarse
-        window.dispatchEvent(new CustomEvent("utee:volver-mapa-venezuela"));
-      } catch (err) {
-        console.warn("[UTEE] Respaldo volverMapaVenezuela:", err);
+        const st = document.getElementById("mapStatus");
+        if (st) {
+          st.innerText = "● VENEZUELA EN VIVO";
+          st.style.color = "var(--accent-green)";
+        }
+        return;
       }
-    };
+
+      if (typeof window.centrarVenezuela === "function") return window.centrarVenezuela();
+      if (typeof window.resetMapaVenezuela === "function") return window.resetMapaVenezuela();
+      window.dispatchEvent(new CustomEvent("utee:volver-mapa-venezuela"));
+    } catch (err) {
+      console.warn("[UTEE] Respaldo mapa Venezuela:", err);
+    }
   }
-</script>       
+
+  window.volverMapaVenezuela = recentrarMapaVenezuela;
+  window.volverMapaAVenezuela = recentrarMapaVenezuela;
+})();
+</script>
 </body>
 </html>
