@@ -3034,7 +3034,7 @@ async def _bucle_cortes_diarios_telegram():
                 )
         except Exception as e:
             print(f"[Cron Diario Telegram] {e}")
-        await asyncio.sleep(30)
+        await asyncio.sleep(300)
 
 async def _bucle_vigilancia_mapa_inameh(intervalo_segundos: int = 1800):
     await asyncio.sleep(20)
