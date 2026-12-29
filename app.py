@@ -3123,7 +3123,7 @@ async def _iniciar_puente_sam_at_en_nube():
                     await client.disconnect()
                 except Exception:
                     pass
-        await asyncio.sleep(90)
+        await asyncio.sleep(300)
 
 @app.on_event("startup")
 async def iniciar_tareas_programadas_utee():
