@@ -3610,7 +3610,7 @@ async def _bucle_cierres_excel_telegram_utee():
                     _guardar_json_persistente(ARCHIVO_ESTADO_CIERRES_TG, estado, sync_gh=True, msg="Cierre Anual TG [skip ci]")
         except Exception as e:
             print(f"[Cierres Excel TG] {e}")
-        await asyncio.sleep(30)
+        await asyncio.sleep(300)
 
 
 # 5. MONITOREO RSS MULTICANAL (GOOGLE NEWS + PRENSA + 11 CANALES TÉCNICOS — 24H)
@@ -4374,7 +4374,7 @@ async def _bucle_cierre_forzoso_0900_sala_servidor():
                     cortes_aplicados.add(fecha_clave)
         except Exception as e:
             print(f"[Relevo 09:00 Servidor] {e}")
-        await asyncio.sleep(15)
+        await asyncio.sleep(60)
 
 
 @app.on_event("startup")
@@ -5043,10 +5043,9 @@ async def api_publicar_espejo_vivo_desde_pc(request: Request):
 
         _CACHE_ESPEJO_EVENTOS_VIVOS["version_ts"] = now_ts
 
-        ultimo_save = float(_CACHE_ESPEJO_EVENTOS_VIVOS.get("ultimo_gist_ts") or 0)
-        if (now_ts - ultimo_save) > 60 or es_pc_master_creadora:
-            if (now_ts - ultimo_save) > 25:
-                _CACHE_ESPEJO_EVENTOS_VIVOS["ultimo_gist_ts"] = now_ts
+       ultimo_save = float(_CACHE_ESPEJO_EVENTOS_VIVOS.get("ultimo_gist_ts") or 0)
+        if (now_ts - ultimo_save) > 600:
+            _CACHE_ESPEJO_EVENTOS_VIVOS["ultimo_gist_ts"] = now_ts
                 evs_copy = list(_CACHE_ESPEJO_EVENTOS_VIVOS["eventos"][:900])
                 cnt_copy = dict(_CACHE_ESPEJO_EVENTOS_VIVOS["contadores_pc"])
 
