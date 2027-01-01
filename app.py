@@ -5133,6 +5133,48 @@ async def api_salud_memoria(request: Request):
         raise HTTPException(status_code=403, detail="Solo Creadora o Comandante")
     return {"ok": True, **_leer_memoria_cgroup_mb()}
 
+# ================= PARCHE ADITIVO AHORRO: SIN RSS, SIN MAPA INAMEH, SIN FOTOS TELEGRAM =================
+CANALES_RSS_MULTIAMENAZA_UTEE = []
+if "_CACHE_RSS_MULTICANAL" in globals() and isinstance(_CACHE_RSS_MULTICANAL, dict):
+    _CACHE_RSS_MULTICANAL["ts"] = float("inf")
+    _CACHE_RSS_MULTICANAL["items"] = []
+
+async def _leer_un_canal_rss_ahorro(*args, **kwargs):
+    return []
+
+_leer_un_canal_rss = _leer_un_canal_rss_ahorro
+
+async def obtener_alertas_rss_multicanal_utee():
+    return {"ok": True, "total": 0, "items": [], "ahorro_rss": True}
+
+async def obtener_imagen_mapa_riesgo_inameh_ahorro():
+    return None
+
+obtener_imagen_mapa_riesgo_inameh = obtener_imagen_mapa_riesgo_inameh_ahorro
+
+async def verificar_y_enviar_mapa_inameh_ahorro(forzar: bool = False):
+    return {"ok": True, "enviado": False, "motivo": "Desactivado por ahorro de ancho de banda"}
+
+verificar_y_enviar_mapa_inameh = verificar_y_enviar_mapa_inameh_ahorro
+
+async def _enviar_foto_mapa_inameh_telegram_ahorro(img_bytes: bytes, caption: str):
+    return False, "Envío de fotos a Telegram desactivado por ahorro"
+
+_enviar_foto_mapa_inameh_telegram = _enviar_foto_mapa_inameh_telegram_ahorro
+
+async def _bucle_vigilancia_mapa_inameh_ahorro(intervalo_segundos: int = 1800):
+    return
+
+_bucle_vigilancia_mapa_inameh = _bucle_vigilancia_mapa_inameh_ahorro
+
+async def _iniciar_puente_sam_at_en_nube_ahorro():
+    print("[SAM-AT] Puente de fotos desactivado por ahorro de ancho de banda.")
+    return
+
+_iniciar_puente_sam_at_en_nube = _iniciar_puente_sam_at_en_nube_ahorro
+# ===================================================================================================
+
+
 if __name__ == "__main__":
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
