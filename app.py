@@ -5174,7 +5174,6 @@ async def _iniciar_puente_sam_at_en_nube_ahorro():
 _iniciar_puente_sam_at_en_nube = _iniciar_puente_sam_at_en_nube_ahorro
 # ===================================================================================================
 
-
 if __name__ == "__main__":
     import uvicorn
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
